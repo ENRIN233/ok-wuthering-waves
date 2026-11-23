@@ -2,6 +2,45 @@
 
 Release history starts at v3.0.0.
 
+## v3.8.13 (2026-11-23)
+
+- “3.8 拉海洛方块·逆转”: no longer crashes when a stage clears more blocks than predicted (explosive and faulty blocks).
+- “3.8 拉海洛方块·逆转”: closes the mechanic manuals that appear over the board in the new stages, and recognizes boards with four piece trays.
+- “3.8 拉海洛方块·逆转”: recognizes the board even when its top border sits a few pixels higher or lower.
+
+## v3.8.12 (2026-11-22)
+
+- Moved Daily Task back to the top of the task list.
+- The command-line docs now start tasks by class name (for example `-t DailyTask -e`) instead of list position, and list the common task class names.
+
+## v3.8.11 (2026-11-22)
+
+- Publishes the v3.8.10 changes listed below; the v3.8.10 build was not released. No additional user-facing changes.
+
+## v3.8.10 (2026-11-22)
+
+- Added the manual task “Cultivation Resource Farm”, which follows the Guidebook cultivation target: it clears the echo set Nightmare Nest (no Waveplates), farms Resonator Ascension and Skill Materials first (respecting the 3 weekly Skill Material claims), then spends the remaining Waveplates on the echo set Tacet Suppression. Supports the Simplified Chinese game UI at 16:9 only.
+- Added “Cultivation Target” to the Daily Task “Which to Farm” option; it farms with the Cultivation Resource Farm task settings.
+- Added an Export Logs button to the Log tab (ok-script 3.0.10).
+
+## v3.8.9 (2026-11-20)
+
+- Fixed “3.8 GalGame” getting stuck on additional first-time tutorials, including the save-button prompt (`点击【档案存储】`), multi-page help popups (`「疲劳」`), and the commission-tab tutorial triggered while switching schedule tabs.
+
+## v3.8.8 (2026-11-20)
+
+- Fixed the “3.8 GalGame” task getting stuck on the first-time schedule rest tutorial (`执行【休息】类行为后，会【减少】疲劳`) and closing the save-management overlay (`档案管理`) if it blocks opening event reward pages.
+
+## v3.8.7 (2026-11-20)
+
+- Fixed the “3.8 GalGame” task failing to open or return from event reward pages during menu transitions.
+- Updated Daily Task to run Nightmare Nest after stamina farming, claiming daily rewards first when Tacet Suppression rewards were collected.
+- Improved Tacet Suppression to resume combat when the reward is not yet available during active combat, and to locate the Rechallenge button by text recognition with a fallback position.
+
+## v3.8.6 (2026-11-20)
+
+- Added the “3.8 GalGame” task under Daily Activities for the Simplified Chinese client. Start on the Second Solaris event page to advance the semester and claim available event rewards.
+
 ## v3.8.5 (2026-11-20)
 
 - Added the Simplified Chinese Windows PC task “3.8 拉海洛方块·逆转” at the top of Daily Activities. Open the event stage list and keep the game in the foreground. The task attempts unlocked, uncleared difficulties and returns to the list after each clear.
