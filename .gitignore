@@ -28,8 +28,10 @@ thread_dumps.txt
 .claude/
 CLAUDE.md
 # C extensions
-ok
-ok/
+# 注意：上游把 ok / ok/ 当 pip 依赖忽略，但本 fork 把 ok-script 当源码 vendored
+# 进仓库（282 个文件已跟踪）。保留这两条会让 ok/ 下**新增**的文件静默丢失
+# （v3.9.6 升 3.0.15b2 时漏了 16 个，导致 install 后 ok/ 缺模块起不来），
+# 也会让安装目录的 ok/ 永远不随版本更新。故删除。
 pyappify
 *.cpp
 *.pyx
