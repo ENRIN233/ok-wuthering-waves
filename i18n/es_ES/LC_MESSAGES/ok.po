@@ -2275,3 +2275,51 @@ msgstr "Tarea interrumpida"
 #: src/task/TrayNotifier.py:0
 msgid "Notification"
 msgstr "Notificación"
+
+#: config.py:0
+msgid "Tray Notification"
+msgstr "Notificaciones en la bandeja"
+
+#: config.py:0
+msgid "Windows tray balloons for task start / complete / interruption. Errors already notify by default."
+msgstr "Muestra globos en la bandeja de Windows al iniciar, completar o interrumpir una tarea. Los avisos de error ya aparecen por defecto."
+
+#: config.py:0
+msgid "Enable Enhanced Tray Notification"
+msgstr "Activar notificaciones mejoradas en la bandeja"
+
+#: config.py:0
+msgid "Notify On Task Start"
+msgstr "Notificar al iniciar la tarea"
+
+#: config.py:0
+msgid "Notify On Task Complete"
+msgstr "Notificar al completar la tarea"
+
+#: config.py:0
+msgid "Notify On Task Interrupted"
+msgstr "Notificar al interrumpir la tarea"
+
+#: config.py:0
+msgid "Notify On Other Alerts"
+msgstr "Notificar también otros avisos"
+
+#: config.py:0
+msgid "Master switch for fork-enhanced tray balloons (off by default)"
+msgstr "Interruptor principal de los globos mejorados de esta bifurcación (desactivado por defecto)"
+
+#: config.py:0
+msgid "Pop a tray balloon when a task starts"
+msgstr "Muestra un globo al iniciar una tarea"
+
+#: config.py:0
+msgid "Pop a tray balloon when a task finishes"
+msgstr "Muestra un globo al terminar una tarea"
+
+#: config.py:0
+msgid "Pop a tray balloon when a task is stopped/interrupted"
+msgstr "Muestra un globo cuando una tarea se detiene o se interrumpe"
+
+#: config.py:0
+msgid "Also pop for other non-error alerts (may be chatty)"
+msgstr "Muestra también otros avisos que no son errores (puede resultar molesto)"

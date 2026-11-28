@@ -2715,3 +2715,51 @@ msgstr "工作已中斷"
 #: src/task/TrayNotifier.py:0
 msgid "Notification"
 msgstr "通知"
+
+#: config.py:0
+msgid "Tray Notification"
+msgstr "托盤通知"
+
+#: config.py:0
+msgid "Windows tray balloons for task start / complete / interruption. Errors already notify by default."
+msgstr "任務開始 / 完成 / 中斷時彈出 Windows 托盤氣泡；錯誤通知預設就有，這裡不會重複。"
+
+#: config.py:0
+msgid "Enable Enhanced Tray Notification"
+msgstr "啟用增強托盤通知"
+
+#: config.py:0
+msgid "Notify On Task Start"
+msgstr "任務開始時通知"
+
+#: config.py:0
+msgid "Notify On Task Complete"
+msgstr "任務完成時通知"
+
+#: config.py:0
+msgid "Notify On Task Interrupted"
+msgstr "任務中斷時通知"
+
+#: config.py:0
+msgid "Notify On Other Alerts"
+msgstr "其它提醒也通知"
+
+#: config.py:0
+msgid "Master switch for fork-enhanced tray balloons (off by default)"
+msgstr "本分支增強托盤氣泡的總開關（預設關閉）"
+
+#: config.py:0
+msgid "Pop a tray balloon when a task starts"
+msgstr "任務開始時彈出托盤氣泡"
+
+#: config.py:0
+msgid "Pop a tray balloon when a task finishes"
+msgstr "任務完成時彈出托盤氣泡"
+
+#: config.py:0
+msgid "Pop a tray balloon when a task is stopped/interrupted"
+msgstr "任務被停止 / 中斷時彈出托盤氣泡"
+
+#: config.py:0
+msgid "Also pop for other non-error alerts (may be chatty)"
+msgstr "非錯誤的其它提醒也彈氣泡（可能比較頻繁）"

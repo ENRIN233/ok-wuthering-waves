@@ -2230,3 +2230,51 @@ msgstr "작업 중단"
 #: src/task/TrayNotifier.py:0
 msgid "Notification"
 msgstr "알림"
+
+#: config.py:0
+msgid "Tray Notification"
+msgstr "트레이 알림"
+
+#: config.py:0
+msgid "Windows tray balloons for task start / complete / interruption. Errors already notify by default."
+msgstr "작업 시작 / 완료 / 중단 시 Windows 트레이 알림을 표시합니다. 오류 알림은 기본으로 표시되므로 중복되지 않습니다."
+
+#: config.py:0
+msgid "Enable Enhanced Tray Notification"
+msgstr "확장 트레이 알림 사용"
+
+#: config.py:0
+msgid "Notify On Task Start"
+msgstr "작업 시작 시 알림"
+
+#: config.py:0
+msgid "Notify On Task Complete"
+msgstr "작업 완료 시 알림"
+
+#: config.py:0
+msgid "Notify On Task Interrupted"
+msgstr "작업 중단 시 알림"
+
+#: config.py:0
+msgid "Notify On Other Alerts"
+msgstr "기타 알림도 표시"
+
+#: config.py:0
+msgid "Master switch for fork-enhanced tray balloons (off by default)"
+msgstr "이 포크의 확장 트레이 알림 마스터 스위치(기본 꺼짐)"
+
+#: config.py:0
+msgid "Pop a tray balloon when a task starts"
+msgstr "작업이 시작될 때 트레이 알림 표시"
+
+#: config.py:0
+msgid "Pop a tray balloon when a task finishes"
+msgstr "작업이 완료될 때 트레이 알림 표시"
+
+#: config.py:0
+msgid "Pop a tray balloon when a task is stopped/interrupted"
+msgstr "작업이 중지 / 중단될 때 트레이 알림 표시"
+
+#: config.py:0
+msgid "Also pop for other non-error alerts (may be chatty)"
+msgstr "오류가 아닌 기타 알림도 표시(너무 잦을 수 있음)"

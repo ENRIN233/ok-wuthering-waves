@@ -2224,3 +2224,51 @@ msgstr "タスク中断"
 #: src/task/TrayNotifier.py:0
 msgid "Notification"
 msgstr "通知"
+
+#: config.py:0
+msgid "Tray Notification"
+msgstr "トレイ通知"
+
+#: config.py:0
+msgid "Windows tray balloons for task start / complete / interruption. Errors already notify by default."
+msgstr "タスクの開始 / 完了 / 中断時に Windows のトレイ通知を表示します。エラー通知は既定で表示されるため重複しません。"
+
+#: config.py:0
+msgid "Enable Enhanced Tray Notification"
+msgstr "拡張トレイ通知を有効化"
+
+#: config.py:0
+msgid "Notify On Task Start"
+msgstr "タスク開始時に通知"
+
+#: config.py:0
+msgid "Notify On Task Complete"
+msgstr "タスク完了時に通知"
+
+#: config.py:0
+msgid "Notify On Task Interrupted"
+msgstr "タスク中断時に通知"
+
+#: config.py:0
+msgid "Notify On Other Alerts"
+msgstr "その他の通知も表示"
+
+#: config.py:0
+msgid "Master switch for fork-enhanced tray balloons (off by default)"
+msgstr "このフォークの拡張トレイ通知のマスタースイッチ（既定はオフ）"
+
+#: config.py:0
+msgid "Pop a tray balloon when a task starts"
+msgstr "タスク開始時にトレイ通知を表示"
+
+#: config.py:0
+msgid "Pop a tray balloon when a task finishes"
+msgstr "タスク完了時にトレイ通知を表示"
+
+#: config.py:0
+msgid "Pop a tray balloon when a task is stopped/interrupted"
+msgstr "タスクが停止 / 中断されたときにトレイ通知を表示"
+
+#: config.py:0
+msgid "Also pop for other non-error alerts (may be chatty)"
+msgstr "エラー以外の通知も表示（頻繁になる場合があります）"
