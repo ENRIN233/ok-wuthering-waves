@@ -68,6 +68,8 @@ ok-pyside-minimal==6.12.0.post2
     # via
     #   ok-script
     #   ok-ww (pyproject.toml)
+ok-d3dshot==0.1.5
+    # via ok-script
 onnxocr-ppocrv6==0.0.1
     # via
     #   ok-script
@@ -76,6 +78,8 @@ opencv-python==5.0.0.93
     # via ok-ww (pyproject.toml)
 opentelemetry-api==1.45.2
     # via mcp
+opencc==1.2.0
+    # via ok-script
 openvino==2026.3.0
     # via ok-ww (pyproject.toml)
 openvino-telemetry==2025.2.0
