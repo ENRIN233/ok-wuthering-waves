@@ -193,6 +193,14 @@ config = {
     'config_folder': 'configs',
     'blur_area': blur_area,
     'gui_icon': 'icons/icon.png',
+    # 自定义页签（本体内置，不再走 ok_import 插件通道）。
+    # 上游 v3.7.16 把 CharacterCodeTab 从 custom_tabs 摘掉，页面代码仍在
+    # src/gui/CharacterCodeTab.py；这里的子类负责重新挂回并修工坊数据源。
+    'custom_tabs': [
+        ["src.plugins.character_code.tab", "CharacterCodeTab"],
+        ["src.plugins.toolbox.backup", "BackupTab"],
+        ["src.plugins.toolbox.mirror", "MirrorTab"],
+    ],
     'global_configs': [basic_config_option, key_config_option, char_config_option, monthly_card_config_option, tray_notification_config_option],
     'ocr': {
         'lib': 'onnxocr',
