@@ -1,6 +1,7 @@
 import re
 
 from ok import BaseTask
+from ok.device.interaction_methods.browser import BrowserInteraction
 from ok.device.interaction_methods.pynput import PynputInteraction
 
 from src.task.rahai_blocks import HEIGHT, WIDTH, canonical_frame, choose_move, clear_lines, preview_matches, read_board
@@ -23,6 +24,23 @@ class RahaiBlocksTask(BaseTask):
         self.group_name = "Daily Activities"
         self.group_icon = task_icon("category-daily")
         self.supported_languages = ["zh_CN"]
+
+    def _make_interaction(self):
+        """Pick the input channel by device.
+
+        - Cloud (browser): BrowserInteraction drives the page through CDP, so it
+          does not need the OS window to be focused.
+        - PC client: PynputInteraction sends real mouse/keyboard to the window.
+        """
+        capture = self.executor.device_manager.capture_method
+        if self.is_browser():
+            return BrowserInteraction(capture)
+        return PynputInteraction(capture, self.hwnd)
+
+    def _clickable(self, interaction):
+        # Browser input goes through CDP and needs no OS focus; only the PC
+        # client's Pynput requires the window to be the foreground window.
+        return True if self.is_browser() else interaction.clickable()
 
     def _event_title(self):
         return self.ocr(.045, .04, .2, .09, match=re.compile(r"拉海洛方块"))
@@ -51,7 +69,7 @@ class RahaiBlocksTask(BaseTask):
         return self._event_title() and self.ocr(.68, .43, .82, .48, match="关卡目标")
 
     def _scroll_stages(self, interaction, direction, stages):
-        if not interaction.clickable():
+        if not self._clickable(interaction):
             raise RuntimeError("请将鸣潮窗口保持在前台。")
         left = round(self.width * .34)
         right = round(self.width * .81)
@@ -144,15 +162,18 @@ class RahaiBlocksTask(BaseTask):
 
     def run(self):
         self.next_frame()
-        if not self.hwnd or not self.hwnd.exists or canonical_frame(self.frame) is None:
-            raise RuntimeError("拉海洛方块需要 16:9 的 Windows PC 客户端。")
+        # Cloud (browser) has no PC window handle; only check it on the local client.
+        if not self.is_browser() and (not self.hwnd or not self.hwnd.exists):
+            raise RuntimeError("拉海洛方块需要 16:9 的 Windows PC 客户端，或云鸣潮云游戏。")
+        if canonical_frame(self.frame) is None:
+            raise RuntimeError("拉海洛方块需要 16:9 的游戏画面（PC 客户端或云鸣潮 1920x1080）。")
         stages = self.wait_until(self._stage_list, time_out=5)
         if not stages:
             raise RuntimeError("请先打开简体中文的「拉海洛方块·逆转」活动关卡列表。")
-        interaction = PynputInteraction(self.executor.device_manager.capture_method, self.hwnd)
-        if not interaction.clickable():
+        interaction = self._make_interaction()
+        if not self._clickable(interaction):
             self.hwnd.bring_to_front()
-            if not self.wait_until(interaction.clickable, time_out=3):
+            if not self.wait_until(lambda: self._clickable(interaction), time_out=3):
                 raise RuntimeError("请将鸣潮窗口切到前台后再次启动任务。")
 
         stages = self._first_page(interaction, stages)
@@ -243,7 +264,7 @@ class RahaiBlocksTask(BaseTask):
             return round(xy[0] * width / WIDTH), round(xy[1] * height / HEIGHT)
 
         def move_cursor(xy):
-            if not interaction.clickable():
+            if not self._clickable(interaction):
                 raise RuntimeError("Game lost foreground focus during a drag")
             interaction.move(*point(xy))
 
@@ -265,7 +286,7 @@ class RahaiBlocksTask(BaseTask):
             self.sleep(.15)
 
             def rotate():
-                if not interaction.clickable():
+                if not self._clickable(interaction):
                     raise RuntimeError("Game lost foreground focus during a drag")
                 interaction.send_key('r', down_time=.08)
                 move_cursor((dx + 5, dy))
@@ -280,7 +301,7 @@ class RahaiBlocksTask(BaseTask):
                 for ox, oy in ((0, 0), (0, -12), (-12, 0), (12, 0), (0, 12)):
                     move_cursor((dx + ox, dy + oy))
                     self.sleep(.16)
-                    if interaction.clickable() and preview_matches(canonical_frame(self.next_frame()), board, move):
+                    if self._clickable(interaction) and preview_matches(canonical_frame(self.next_frame()), board, move):
                         release_at_target = True
                         return True
             if not release_at_target:
@@ -288,7 +309,7 @@ class RahaiBlocksTask(BaseTask):
                                  f"row={move.row}, col={move.col}")
             return release_at_target
         finally:
-            if interaction.clickable():
+            if self._clickable(interaction):
                 if not release_at_target:
                     # No task sleep here: cancellation must still release the button.
                     interaction.move(*point(source))
@@ -319,7 +340,7 @@ class RahaiBlocksTask(BaseTask):
                 misses = 0
                 rejected.clear()
                 continue
-            if not interaction.clickable():
+            if not self._clickable(interaction):
                 raise RuntimeError("Game lost foreground focus; no further moves were sent.")
             move = choose_move(board, excluded=rejected)
             if move is None:
