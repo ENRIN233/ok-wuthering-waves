@@ -310,6 +310,11 @@ class GalGameTask(BaseTask):
         self._skipped_commissions = set()
         self._too_tired_rooms = set()
         self._current_room = None
+        # Invite fallback: a room whose "邀约出行" keeps showing after several clicks is
+        # locked (e.g. affinity capped before joining the student council). Count attempts
+        # per (date, room) and stop inviting there so the task does not loop forever.
+        self._invite_attempts = {}
+        self._invite_blocked = set()
 
     def verify_start_state(self):
         return bool(self.wait_until(lambda: self._resume_state(self._read()), time_out=8))
@@ -608,7 +613,21 @@ class GalGameTask(BaseTask):
         if commission and (self._active_date, room) in self._skipped_commissions:
             commission = None
         invite = self._label(boxes, "邀约出行", (.2, .3, .52, .66), contains=True)
+        invite_key = (self._active_date, room)
+        if invite and invite_key in self._invite_blocked:
+            # This room's invite is known to be locked; leave it alone so courses/gifts
+            # below can still run, and fall through to the normal return path.
+            invite = None
         if action := commission or invite:
+            if invite and not commission:
+                # Track repeated invites. A working invite opens a dialogue, so the same
+                # room asking again means the button is locked in place.
+                self._invite_attempts[invite_key] = self._invite_attempts.get(invite_key, 0) + 1
+                if self._invite_attempts[invite_key] > 3:
+                    self._invite_blocked.add(invite_key)
+                    self.log_info(f"邀约无响应，本地点跳过邀约：{room}")
+                    self.click(.954, .068, after_sleep=.65)
+                    return True
             self.click(action, after_sleep=.65)
             return True
         fatigue = self._fatigue(boxes)
@@ -912,6 +931,12 @@ class GalGameTask(BaseTask):
                 order = sorted(COURSES, key=lambda name: self._friend_levels.get(name, 0))
             if self._need_shop_buy and self._shop_buys < 3:
                 order = ("学院商店", *(name for name in order if name != "学院商店"))
+            # Rooms whose invite is locked still allow courses, but visit them last so a
+            # working invite/room is preferred first.
+            blocked_rooms = {room for (_, room) in self._invite_blocked}
+            if blocked_rooms:
+                order = tuple(n for n in order if n not in blocked_rooms) + \
+                        tuple(n for n in order if n in blocked_rooms)
             for name in order:
                 if name in self._too_tired_rooms:
                     continue
@@ -944,6 +969,8 @@ class GalGameTask(BaseTask):
                     self._finished_lottery = False
                     self._lottery_index = 0
                     self._too_tired_rooms.clear()
+                    self._invite_attempts.clear()
+                    self._invite_blocked.clear()
                     self.log_info(f"学期进度 {date[0]:02}/{date[1]:02}")
                 if self._lobby(boxes):
                     boxes = self._collect_rewards(boxes, self._lobby)
@@ -965,6 +992,8 @@ class GalGameTask(BaseTask):
                         self._finished_lottery = False
                         self._skipped_commissions.clear()
                         self._too_tired_rooms.clear()
+                        self._invite_attempts.clear()
+                        self._invite_blocked.clear()
                         self._current_room = None
                         recent.clear()
                         resume = None

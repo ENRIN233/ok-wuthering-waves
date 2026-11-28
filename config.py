@@ -156,6 +156,21 @@ monthly_card_config_option = ConfigOption('Monthly Card Config', {
     'Monthly Card Time': 'Your computer\'s local time when the monthly card will popup, hour in (1-24)'
 })
 
+tray_notification_config_option = ConfigOption('Tray Notification', {
+    'Enable Enhanced Tray Notification': False,
+    'Notify On Task Start': True,
+    'Notify On Task Complete': True,
+    'Notify On Task Interrupted': True,
+    'Notify On Other Alerts': False,
+}, description='Windows tray balloons for task start / complete / interruption. Errors already notify by default.',
+    config_description={
+        'Enable Enhanced Tray Notification': 'Master switch for fork-enhanced tray balloons (off by default)',
+        'Notify On Task Start': 'Pop a tray balloon when a task starts',
+        'Notify On Task Complete': 'Pop a tray balloon when a task finishes',
+        'Notify On Task Interrupted': 'Pop a tray balloon when a task is stopped/interrupted',
+        'Notify On Other Alerts': 'Also pop for other non-error alerts (may be chatty)',
+    })
+
 config = {
     'debug': False,  # Optional, default: False
     'custom_tasks': True,
@@ -178,7 +193,7 @@ config = {
     'config_folder': 'configs',
     'blur_area': blur_area,
     'gui_icon': 'icons/icon.png',
-    'global_configs': [basic_config_option, key_config_option, char_config_option, monthly_card_config_option],
+    'global_configs': [basic_config_option, key_config_option, char_config_option, monthly_card_config_option, tray_notification_config_option],
     'ocr': {
         'lib': 'onnxocr',
         'auto_simplify': True,

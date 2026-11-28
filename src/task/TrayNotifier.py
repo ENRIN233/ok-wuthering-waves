@@ -1,0 +1,142 @@
+"""Fork-side enhanced Windows tray notifications.
+
+Listens to the framework's existing task lifecycle signals and pops a tray
+balloon for task start / completion / interruption. Error notifications are
+already emitted with tray=True by the framework (TaskExecutor), so this module
+never duplicates them.
+
+All notification logic lives in the fork's src/ tree so the vendored ok/
+framework stays a pure upstream copy and survives future ok-script upgrades.
+"""
+from ok import Logger
+from ok.core.events import communicate
+
+logger = Logger.get_logger(__name__)
+
+CONFIG_NAME = 'Tray Notification'
+ENABLED = 'Enable Enhanced Tray Notification'
+ON_START = 'Notify On Task Start'
+ON_COMPLETE = 'Notify On Task Complete'
+ON_INTERRUPT = 'Notify On Task Interrupted'
+ON_OTHER = 'Notify On Other Alerts'
+
+DEFAULTS = {
+    ENABLED: False,
+    ON_START: True,
+    ON_COMPLETE: True,
+    ON_INTERRUPT: True,
+    ON_OTHER: False,
+}
+
+
+def _tr(key):
+    """Translate through the framework app when available."""
+    try:
+        from ok import og
+        app = getattr(og, 'app', None)
+        if app is not None:
+            return app.tr(key)
+    except Exception:
+        pass
+    return key
+
+
+class TrayNotifier:
+    """Connect task lifecycle signals and show tray balloons per config.
+
+    Instantiated from Globals (fork's my_app) so no change to ok/ is needed.
+    """
+
+    def __init__(self, global_config=None):
+        self._global_config = global_config
+        self._connected = False
+        try:
+            communicate.task.connect(self._on_task)
+            communicate.task_done.connect(self._on_task_done)
+            communicate.notification.connect(self._on_notification)
+            self._connected = True
+        except Exception as e:
+            logger.error(f'TrayNotifier signal connect failed: {e}')
+
+    def _config(self):
+        if self._global_config is not None:
+            return self._global_config.get_config(CONFIG_NAME)
+        try:
+            from ok import og
+            # og.global_config is the global singleton set by OK.__init__
+            # in both GUI and headless modes; app/main_window are fallbacks.
+            gc = getattr(og, 'global_config', None)
+            if gc is None:
+                app = getattr(og, 'app', None)
+                gc = getattr(app, 'global_config', None) if app else None
+            if gc is None:
+                window = getattr(og, 'main_window', None)
+                gc = getattr(window, 'global_config', None) if window else None
+            if gc is not None:
+                return gc.get_config(CONFIG_NAME)
+        except Exception:
+            pass
+        return None
+
+    def _enabled(self, key):
+        cfg = self._config()
+        if cfg is None:
+            return False
+        if not cfg.get(ENABLED, False):
+            return False
+        return bool(cfg.get(key, DEFAULTS.get(key, False)))
+
+    def _manager(self):
+        """Find the notification manager in both GUI and headless modes.
+
+        GUI mode: MainWindow owns the manager (with a TraySystemNotifier bound
+        to the visible Qt tray icon); og.app has no notification_manager.
+        Headless mode: HeadlessApp owns it (with WindowsSystemNotifier).
+        """
+        try:
+            from ok import og
+            window = getattr(og, 'main_window', None)
+            manager = getattr(window, 'notification_manager', None) if window else None
+            if manager is not None:
+                return manager
+            app = getattr(og, 'app', None)
+            return getattr(app, 'notification_manager', None) if app else None
+        except Exception:
+            return None
+
+    def _show(self, title, message, error=False):
+        try:
+            manager = self._manager()
+            if manager is None:
+                return
+            manager.notify_system(_tr(title) if title else '', _tr(message), error, True)
+        except Exception as e:
+            logger.debug(f'TrayNotifier show failed: {e}')
+
+    def _on_task(self, task):
+        # TaskExecutor emits task with running=True at start and running=False
+        # in _finish_task; GUI emits may carry objects without `running`.
+        if not getattr(task, 'running', False):
+            return
+        if self._enabled(ON_START):
+            name = getattr(task, 'name', '') or task.__class__.__name__
+            self._show(_tr('Task started'), name)
+
+    def _on_task_done(self, task):
+        if task is None or not self._enabled(ON_COMPLETE):
+            return
+        name = getattr(task, 'name', '') or task.__class__.__name__
+        self._show(_tr('Task completed'), name)
+
+    def _on_notification(self, message, title=None, error=False, tray=False,
+                         show_tab=None, params=None, images=None):
+        # The framework already pops a tray balloon for error=True notifications
+        # (TaskExecutor emits them with tray=True). Avoid duplicates.
+        if error:
+            return
+        if message == 'Stopped':
+            if self._enabled(ON_INTERRUPT):
+                self._show(_tr('Task interrupted'), title or '')
+            return
+        if not tray and self._enabled(ON_OTHER):
+            self._show(_tr('Notification'), title or '')

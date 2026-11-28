@@ -2212,3 +2212,15 @@ msgstr "音骸ボックスによるデイリー補完に失敗しました。デ
 #: src/task/DailyTask.py
 msgid "Could not return to the open world after the Echo box step: {error}"
 msgstr "音骸ボックスの操作後にフィールドへ戻れませんでした：{error}"
+
+#: src/task/TrayNotifier.py:0
+msgid "Task started"
+msgstr "タスク開始"
+
+#: src/task/TrayNotifier.py:0
+msgid "Task interrupted"
+msgstr "タスク中断"
+
+#: src/task/TrayNotifier.py:0
+msgid "Notification"
+msgstr "通知"

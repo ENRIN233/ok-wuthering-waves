@@ -2263,3 +2263,15 @@ msgstr ""
 msgid "Could not return to the open world after the Echo box step: {error}"
 msgstr ""
 "No se pudo volver al mundo abierto tras el paso de la caja de Eco: {error}"
+
+#: src/task/TrayNotifier.py:0
+msgid "Task started"
+msgstr "Tarea iniciada"
+
+#: src/task/TrayNotifier.py:0
+msgid "Task interrupted"
+msgstr "Tarea interrumpida"
+
+#: src/task/TrayNotifier.py:0
+msgid "Notification"
+msgstr "Notificación"

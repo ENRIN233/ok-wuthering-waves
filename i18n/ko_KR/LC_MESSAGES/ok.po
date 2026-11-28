@@ -2218,3 +2218,15 @@ msgstr "에코 상자로 일일 활동을 보충하지 못했습니다. 일일 �
 #: src/task/DailyTask.py
 msgid "Could not return to the open world after the Echo box step: {error}"
 msgstr "에코 상자 단계 후 오픈 월드로 돌아가지 못했습니다: {error}"
+
+#: src/task/TrayNotifier.py:0
+msgid "Task started"
+msgstr "작업 시작"
+
+#: src/task/TrayNotifier.py:0
+msgid "Task interrupted"
+msgstr "작업 중단"
+
+#: src/task/TrayNotifier.py:0
+msgid "Notification"
+msgstr "알림"

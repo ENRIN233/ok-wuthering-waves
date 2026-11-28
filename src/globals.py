@@ -13,6 +13,8 @@ class Globals:
         self._yolo_model = None
         self.mini_map_arrow = None
         self.logged_in = False
+        from src.task.TrayNotifier import TrayNotifier
+        self.tray_notifier = TrayNotifier()
 
     @property
     def yolo_model(self):

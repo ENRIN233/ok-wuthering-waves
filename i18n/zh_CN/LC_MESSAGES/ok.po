@@ -2624,3 +2624,15 @@ msgstr "声骸箱子日常补足失败，继续每日任务：{error}"
 #: src/task/DailyTask.py
 msgid "Could not return to the open world after the Echo box step: {error}"
 msgstr "声骸箱子流程结束后返回大世界失败：{error}"
+
+#: src/task/TrayNotifier.py:0
+msgid "Task started"
+msgstr "任务已开始"
+
+#: src/task/TrayNotifier.py:0
+msgid "Task interrupted"
+msgstr "任务已中断"
+
+#: src/task/TrayNotifier.py:0
+msgid "Notification"
+msgstr "通知"
