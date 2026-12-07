@@ -2684,3 +2684,7 @@ msgstr "任务被停止 / 中断时弹出托盘气泡"
 #: config.py:0
 msgid "Also pop for other non-error alerts (may be chatty)"
 msgstr "非错误的其它提醒也弹气泡（可能比较频繁）"
+
+#: src/task/DailyTask.py
+msgid "Cultivation Target requires Simplified Chinese; farming Tacet Suppression instead."
+msgstr "培养目标仅支持简体中文，改为刷无音区。"

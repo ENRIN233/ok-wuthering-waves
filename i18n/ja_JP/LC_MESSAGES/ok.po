@@ -2272,3 +2272,7 @@ msgstr "タスクが停止 / 中断されたときにトレイ通知を表示"
 #: config.py:0
 msgid "Also pop for other non-error alerts (may be chatty)"
 msgstr "エラー以外の通知も表示（頻繁になる場合があります）"
+
+#: src/task/DailyTask.py
+msgid "Cultivation Target requires Simplified Chinese; farming Tacet Suppression instead."
+msgstr "育成目標は簡体字中国語のみ対応しています。代わりに無音区を周回します。"

@@ -2323,3 +2323,7 @@ msgstr "Muestra un globo cuando una tarea se detiene o se interrumpe"
 #: config.py:0
 msgid "Also pop for other non-error alerts (may be chatty)"
 msgstr "Muestra también otros avisos que no son errores (puede resultar molesto)"
+
+#: src/task/DailyTask.py
+msgid "Cultivation Target requires Simplified Chinese; farming Tacet Suppression instead."
+msgstr "El Objetivo de mejora requiere chino simplificado; se usará Supresión Tácita en su lugar."

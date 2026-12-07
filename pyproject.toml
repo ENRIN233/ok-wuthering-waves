@@ -26,5 +26,5 @@ docs = [
     "mkdocs-material>=9.5,<10",
 ]
 web-test = [
-    "ok-script[web]==3.0.5",
+    "ok-script==3.0.19",
 ]

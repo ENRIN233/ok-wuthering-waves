@@ -2278,3 +2278,7 @@ msgstr "작업이 중지 / 중단될 때 트레이 알림 표시"
 #: config.py:0
 msgid "Also pop for other non-error alerts (may be chatty)"
 msgstr "오류가 아닌 기타 알림도 표시(너무 잦을 수 있음)"
+
+#: src/task/DailyTask.py
+msgid "Cultivation Target requires Simplified Chinese; farming Tacet Suppression instead."
+msgstr "육성 목표는 중국어 간체에서만 지원됩니다. 대신 무음 구역을 파밍합니다."
