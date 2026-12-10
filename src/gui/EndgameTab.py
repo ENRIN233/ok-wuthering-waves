@@ -47,7 +47,7 @@ from ok.util.config import Config
 from src.char.BaseChar import Elements
 from src.endgame.axis_catalog import (
     KIND_ADVANCED, KIND_FILL, KIND_GENERIC, KIND_LABELS, KIND_NATIVE, KIND_NORMAL, KIND_WHEELCHAIR, MODE_MATRIX,
-    MODE_TOWER, MODE_WASTES, build_catalog, load_cached_workshop_codes, refresh_workshop_codes,
+    MODE_TOWER, MODE_WASTES, build_catalog, legacy_cached_codes, load_cached_workshop_codes, refresh_workshop_codes,
 )
 from src.endgame.characters import (
     ELEMENT_ZH, ROVER, ROVER_FORM_ZH, ROVER_FORMS, all_characters, member_zh, short_names, team_zh, zh_name,
@@ -1702,7 +1702,7 @@ class EndgameTab(CustomTab):
 
     @staticmethod
     def _catalog_summary():
-        return '' if load_cached_workshop_codes() else '还没拉过工坊索引, 点「刷新工坊索引」'
+        return '' if load_cached_workshop_codes() or legacy_cached_codes() else '还没拉过工坊索引, 点「刷新工坊索引」'
 
     def _replan(self):
         if self.catalog is None:

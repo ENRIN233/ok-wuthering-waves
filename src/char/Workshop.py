@@ -12,6 +12,7 @@ from urllib.parse import quote
 from urllib.request import Request
 
 from ok import Logger
+from ok.util.config import Config
 from src.char.CustomCharLoader import get_english_char_name, inspect_team_archive, normalize_team
 from src.net_ssl import open_url
 
@@ -19,14 +20,29 @@ WORKSHOP_REPO = "wk321425/coco-ww-char-code"
 WORKSHOP_BRANCH = "main"
 # 同一份仓库内容的几个入口, 按顺序试。第一个是 GitHub 自己的, 内容最新(几分钟内), 国内常连不上;
 # 后面的 jsDelivr 是尽力而为的备用: 国内能连, 但分支内容最长缓存 12 小时, 它自己回源失败时也会报 404/503。
-WORKSHOP_BASE_URLS = (
-    f"https://raw.githubusercontent.com/{WORKSHOP_REPO}/{WORKSHOP_BRANCH}/",
-    f"https://cdn.jsdelivr.net/gh/{WORKSHOP_REPO}@{WORKSHOP_BRANCH}/",
-    f"https://fastly.jsdelivr.net/gh/{WORKSHOP_REPO}@{WORKSHOP_BRANCH}/",
-)
 WORKSHOP_TIMEOUT = 8
 WORKSHOP_USER_AGENT = "coco-ww"
+# 老工坊(角色代码页在用)的本地镜像: okww-toolbox 的「工坊离线缓存」把 zip 存在这里, 打本下载先看它,
+# 已经有缓存就不联网。
+LOCAL_MIRROR_CODES = "workshop_cache/codes"
 logger = Logger.get_logger(__name__)
+
+
+def workshop_base_urls(repo=WORKSHOP_REPO, branch=WORKSHOP_BRANCH):
+    return (
+        f"https://raw.githubusercontent.com/{repo}/{branch}/",
+        f"https://cdn.jsdelivr.net/gh/{repo}@{branch}/",
+        f"https://fastly.jsdelivr.net/gh/{repo}@{branch}/",
+    )
+
+
+def mirrored_archive(filename):
+    """okww-toolbox 镜像里已经下过的 zip; 没有返回 None。"""
+    try:
+        path = Path(Config.config_folder) / LOCAL_MIRROR_CODES / Path(str(filename)).name
+    except Exception:
+        return None
+    return path if path.is_file() else None
 
 
 def _tr(message):
@@ -47,11 +63,11 @@ def workshop_team_slug(team):
     return "_".join(names)
 
 
-def fetch_workshop_file(path, max_bytes):
+def fetch_workshop_file(path, max_bytes, repo=WORKSHOP_REPO, branch=WORKSHOP_BRANCH):
     """从工坊仓库取一个文件(path 相对仓库根), 几个入口挨个试; 仓库里没有这个文件返回 None。"""
     last_error = None
     quoted = quote(path, safe="/_-.")
-    for index, base in enumerate(WORKSHOP_BASE_URLS):
+    for index, base in enumerate(workshop_base_urls(repo, branch)):
         url = base + quoted
         logger.info(f"char code workshop request: {url}")
         try:
@@ -100,15 +116,20 @@ def parse_workshop_index(payload):
     return sorted(all_codes, key=lambda code: int(code.get("timestamp") or 0), reverse=True)
 
 
-def fetch_all_workshop_teams():
-    content = fetch_workshop_file("teams.json", 5_000_000)
+def fetch_all_workshop_teams(repo=WORKSHOP_REPO, branch=WORKSHOP_BRANCH):
+    content = fetch_workshop_file("teams.json", 5_000_000, repo=repo, branch=branch)
     if content is None:
         return []
     try:
         payload = json.loads(content.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise ValueError(_tr("Workshop returned invalid JSON.")) from error
-    return parse_workshop_index(payload)
+    codes = parse_workshop_index(payload)
+    # 每条记着自己是哪个仓库的: 下载时按仓库走, 老工坊(角色代码页)的队伍也能用
+    for code in codes:
+        code.setdefault("repo", repo)
+        code.setdefault("branch", branch)
+    return codes
 
 
 def fetch_workshop_codes(team):
@@ -144,12 +165,18 @@ def team_workshop_members(team):
 def download_workshop_archive(code):
     """下载索引里一条代码的 zip 并拆开校验, 返回 inspect_team_archive 的结果。只做联网和解析, 可以放后台线程。
 
-    只认索引里的文件名, 一律从工坊仓库的 codes/ 下载; 索引里写的下载地址不用,
-    这样索引是旧的、或者是从别的仓库抄来的, 也不会被带去别的站点下载。"""
+    先看 okww-toolbox 的离线镜像(已缓存过的 zip 不联网), 没有才按条目所属仓库的 codes/ 下载;
+    索引里写的下载地址不用, 这样索引是旧的、或者是从别的仓库抄来的, 也不会被带去别的站点下载。"""
     filename = Path(str(code.get("filename") or "")).name
     if not filename.lower().endswith(".zip"):
         raise ValueError(_tr("Workshop download URL is invalid."))
-    content = fetch_workshop_file(f"codes/{filename}", 20_000_000)
+    mirrored = mirrored_archive(filename)
+    if mirrored is not None:
+        logger.info(f"char code workshop use mirrored archive: {mirrored}")
+        return inspect_team_archive(mirrored)
+    repo = str(code.get("repo") or WORKSHOP_REPO)
+    branch = str(code.get("branch") or WORKSHOP_BRANCH)
+    content = fetch_workshop_file(f"codes/{filename}", 20_000_000, repo=repo, branch=branch)
     if content is None:
         raise ValueError(f"工坊里找不到 {filename}, 可能刚被删掉或改名, 关掉工坊重新打开再试。")
     with tempfile.TemporaryDirectory() as temp_dir:

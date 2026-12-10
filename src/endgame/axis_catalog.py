@@ -9,12 +9,14 @@
 类别和号位、命座、漂泊者形态都是从工坊名字和说明里读出来的(作者写法五花八门, 见 parse_*), 读不准的在
 src/endgame/axis_overrides.json 里按文件名手工校正。
 """
+import ast
 import json
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from ok import Logger
+from ok.util.config import Config
 
 from src.char.BaseChar import Elements
 from src.char.CharFactory import char_dict
@@ -65,6 +67,12 @@ FARM_KEYWORDS = ('4C', '4c', '速刷', '刷图', '单人刷', '刷声骸')
 
 OVERRIDES_FILE = Path(__file__).with_name('axis_overrides.json')
 WORKSHOP_CACHE = Path('cache') / 'endgame' / 'workshop_codes.json'
+# 角色代码页的工坊(ok-ww 格式, 不需要 MacroKit)。它的索引和 zip 由 okww-toolbox 的
+# 「工坊离线缓存」镜像到 configs/workshop_cache; 打本配队把它一起算进轴目录, 已有的缓存
+# 不联网就能用。
+LEGACY_WORKSHOP_REPO = 'yamadafz/ok-ww-char-code'
+LEGACY_WORKSHOP_BRANCH = 'main'
+LEGACY_CACHE_FOLDER = 'workshop_cache'
 
 # 内置代码的标准队(压测工具 tools/char_fuzz.py 也用这份)。顺序无所谓, 号位见 NATIVE_POSITIONS
 NATIVE_STANDARD_TEAMS = [
@@ -459,6 +467,26 @@ def _entry_from_text(members, source, name, author, version, description, **extr
     )
 
 
+def _member_list(code):
+    """索引里的队伍成员: 列表, 或字符串化的列表("['A', 'B']"), 或逗号串。"""
+    raw = code.get('members') or code.get('team')
+    if isinstance(raw, str):
+        text = raw.strip()
+        if text.startswith('['):
+            try:
+                raw = ast.literal_eval(text)
+            except (ValueError, SyntaxError):
+                raw = text.strip('[]').split(',')
+        else:
+            raw = text.split(',')
+    members = []
+    for member in raw or ():
+        name = str(member).strip().strip("'\"")
+        if name:
+            members.append(name)
+    return members
+
+
 def workshop_entries(codes, overrides=None):
     """工坊索引(fetch_all_workshop_teams 的结果) -> 条目。队里有框架没登记的角色就跳过(加载不了)。"""
     overrides = load_overrides() if overrides is None else overrides
@@ -466,8 +494,8 @@ def workshop_entries(codes, overrides=None):
     for code in codes or ():
         if not isinstance(code, dict):
             continue
-        raw_members = code.get('members') or str(code.get('team') or '').split(',')
-        members = [class_from_display(member) for member in raw_members if str(member).strip()]
+        raw_members = _member_list(code)
+        members = [class_from_display(member) for member in raw_members]
         if len(members) != 3 or any(member is None for member in members) or len(set(members)) != 3:
             continue
         filename = Path(str(code.get('filename') or '')).name
@@ -574,7 +602,8 @@ def merge_local_into_workshop(workshop, local):
 
 def build_catalog(workshop_codes=None, include_local=True, include_native=True, overrides=None):
     """全部候选(工坊 + 本地 + 内置), 刷图类也在里面, 由配队去筛。"""
-    codes = load_cached_workshop_codes() if workshop_codes is None else workshop_codes
+    codes = _merge_codes(load_cached_workshop_codes(), legacy_cached_codes()) \
+        if workshop_codes is None else workshop_codes
     workshop = workshop_entries(codes, overrides)
     local = local_entries() if include_local else []
     entries = merge_local_into_workshop(workshop, local)
@@ -588,6 +617,52 @@ def build_catalog(workshop_codes=None, include_local=True, include_native=True, 
 def load_cached_workshop_codes(path=WORKSHOP_CACHE):
     payload = _read_json_list(path)
     return [code for code in payload if isinstance(code, dict)]
+
+
+def _legacy_index_path():
+    return Path(Config.config_folder) / LEGACY_CACHE_FOLDER / 'teams.json'
+
+
+def legacy_cached_codes(path=None):
+    """角色代码页工坊的本地镜像索引(configs/workshop_cache/teams.json) -> 工坊条目。
+
+    老索引里 members 是字符串化的列表("['A', 'B']"), team 是逗号分隔的字符串,
+    这里统一成和 coco 工坊一样的列表, 后面的 workshop_entries 就不用分两套。
+    每条带上源仓库, 下载时按仓库走。
+    """
+    payload = _read_json(_legacy_index_path() if path is None else path)
+    teams = payload.get('teams')
+    if not isinstance(teams, list):
+        return []
+    codes = []
+    for team in teams:
+        if not isinstance(team, dict):
+            continue
+        for code in team.get('codes') or ():
+            if not isinstance(code, dict):
+                continue
+            item = dict(code)
+            item.setdefault('team', team.get('team'))
+            item.setdefault('members', team.get('members'))
+            item.setdefault('repo', LEGACY_WORKSHOP_REPO)
+            item.setdefault('branch', LEGACY_WORKSHOP_BRANCH)
+            codes.append(item)
+    return codes
+
+
+def _merge_codes(*groups):
+    """几份索引合起来, 同一仓库的同一个文件只留一份(前面的优先)。"""
+    merged, seen = [], set()
+    for group in groups:
+        for code in group or ():
+            if not isinstance(code, dict):
+                continue
+            key = (str(code.get('repo') or ''), str(Path(str(code.get('filename') or '')).name))
+            if key in seen:
+                continue
+            seen.add(key)
+            merged.append(code)
+    return merged
 
 
 def _read_json_list(path):
@@ -607,9 +682,29 @@ def save_workshop_codes(codes, path=WORKSHOP_CACHE):
 
 
 def refresh_workshop_codes(path=WORKSHOP_CACHE):
-    """联网拉一次工坊索引并缓存(要联网, 放后台线程)。返回条数。"""
+    """联网拉一次工坊索引并缓存(要联网, 放后台线程)。
+
+    两个工坊都拉: coco 的(自动打本自己的)和角色代码页的(ok-ww 格式, 不需要 MacroKit)。
+    某个连不上就用它的本地缓存, 两个都失败才报错。返回合并后的条数。"""
     from src.char.Workshop import fetch_all_workshop_teams
-    codes = fetch_all_workshop_teams()
+    codes = load_cached_workshop_codes(path)
+    errors = []
+    try:
+        codes = _merge_codes(fetch_all_workshop_teams(), codes)
+    except Exception as error:  # noqa: BLE001 一个仓库连不上不影响另一个
+        errors.append(error)
+        logger.warning(f'endgame: workshop index refresh failed: {error}')
+    try:
+        codes = _merge_codes(
+            fetch_all_workshop_teams(repo=LEGACY_WORKSHOP_REPO, branch=LEGACY_WORKSHOP_BRANCH),
+            legacy_cached_codes(), codes,
+        )
+    except Exception as error:  # noqa: BLE001
+        errors.append(error)
+        logger.warning(f'endgame: legacy workshop index refresh failed: {error}')
+        codes = _merge_codes(legacy_cached_codes(), codes)
+    if errors and not codes:
+        raise errors[0]
     save_workshop_codes(codes, path)
     return len(codes)
 

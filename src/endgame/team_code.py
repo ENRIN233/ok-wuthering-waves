@@ -48,7 +48,22 @@ def code_status(entry):
 
 
 def code_status_label(entry):
-    return CODE_STATUS_LABELS[code_status(entry)]
+    status = code_status(entry)
+    if status == CODE_DOWNLOAD and _mirrored(entry):
+        return '本地镜像(不用联网)'
+    return CODE_STATUS_LABELS[status]
+
+
+def _mirrored(entry):
+    """工坊轴的 zip 是否已经在 okww-toolbox 的离线镜像里(装的时候不联网)。"""
+    filename = Path(str((entry.code or {}).get('filename') or '')).name
+    if not filename:
+        return False
+    try:
+        from src.char.Workshop import mirrored_archive
+    except Exception:
+        return False
+    return mirrored_archive(filename) is not None
 
 
 def ensure_local_copy(entry):
