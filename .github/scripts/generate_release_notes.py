@@ -11,15 +11,10 @@ from pathlib import Path
 from typing import Sequence
 
 WARNING_TEXT = "**使用本工具存在封号风险。如果你不清楚自己在做什么，请不要使用。**"
-DOWNLOAD_MIRRORS_SECTION = (
-    "### 其他下载源 / Other download sources\n\n"
-    "* [百度网盘](https://pan.baidu.com/s/102Mh1djq2B1T-cIJhct9Gg?pwd=okww) 免费下载\n"
-    "* [夸克网盘](https://pan.quark.cn/s/80730a808d0e) 免费下载"
-)
+# fork: self-use fork, do not surface the upstream mirror links
 INSTALL_FROM_SOURCE_SECTION = (
-    "### Install from source\n\n"
-    "See the [source installation guide]"
-    "(https://github.com/ok-oldking/ok-wuthering-waves/blob/master/docs/development/contributing.md)."
+    "### Install from source / 源码安装\n\n"
+    "See the [README](https://github.com/ENRIN233/ok-wuthering-waves#readme) of this fork."
 )
 
 
@@ -177,7 +172,6 @@ def build_release_notes(
     if contributors_section:
         sections.append(contributors_section)
 
-    sections.append(DOWNLOAD_MIRRORS_SECTION)
     sections.append(INSTALL_FROM_SOURCE_SECTION)
     return "\n\n".join(sections) + "\n"
 

@@ -1,3 +1,10 @@
+> [!WARNING]
+> **本仓库是个人二改版本（fork），仅供作者本人自用，不是官方发布。**
+> 与上游 [ok-oldking/ok-wuthering-waves](https://github.com/ok-oldking/ok-wuthering-waves) 无隶属关系，不提供任何担保、不保证可用性，不接受功能请求，请勿用于商业用途或对外分发。
+>
+> **This is a personal fork maintained for the author's own use, not an official release.**
+> It is unrelated to the upstream project, comes with no warranty, is not supported, and is not intended for redistribution or commercial use.
+
 <div align="center">
   <h1 align="center">
     <img src="icons/icon.png" width="200" alt="ok-ww logo"/>
