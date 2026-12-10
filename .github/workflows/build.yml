@@ -88,7 +88,12 @@ jobs:
             Remove-Item "Env:\$_" -ErrorAction SilentlyContinue
           }
 
-          Get-ChildItem -Path ".\tests\*.py" | ForEach-Object {
+          # fork-ci: tolerate missing tests (this fork keeps tests/ empty)
+          $testFiles = @(Get-ChildItem -Path ".\tests\*.py" -ErrorAction SilentlyContinue)
+          if ($testFiles.Count -eq 0) {
+            Write-Host "No test files under .\tests, skipping."
+          }
+          $testFiles | ForEach-Object {
             Write-Host "Running tests in $($_.FullName)"
             python -u run_test.py $_.FullName
 
@@ -106,6 +111,11 @@ jobs:
       start_tag: ${{ steps.sync.outputs.start_tag }}
       end_tag: ${{ steps.sync.outputs.end_tag }}
       changes: ${{ steps.sync.outputs.changes_with_asterisk }}
+
+    # fork-ci: this fork has no distribution-repo tokens, skip the sync step when they are absent
+    env:
+      CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+      OK_GH: ${{ secrets.OK_GH }}
 
     steps:
       - name: Configure runner
@@ -154,6 +164,7 @@ jobs:
 
       - name: Synchronize update repositories
         id: sync
+        if: env.CNB_TOKEN != '' && env.OK_GH != ''
         uses: ok-oldking/partial-sync-repo@master
         with:
           repos: |
@@ -388,6 +399,10 @@ jobs:
     needs: [ synchronize, package ]
     runs-on: ubuntu-latest
 
+    # fork-ci: skip mirrorchyan upload triggers when this fork has no MirrorChyan token
+    env:
+      MIRRORCHYAN_TOKEN: ${{ secrets.MirrorChyanUploadToken }}
+
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -430,7 +445,7 @@ jobs:
           files: pyappify_dist/*
 
       - name: Trigger distribution workflows
-        if: needs.synchronize.outputs.is_release == 'true'
+        if: needs.synchronize.outputs.is_release == 'true' && env.MIRRORCHYAN_TOKEN != ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
