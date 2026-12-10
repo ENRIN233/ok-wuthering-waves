@@ -202,6 +202,8 @@ config = {
         ["src.plugins.toolbox.mirror", "MirrorTab"],
         # 跑轴复盘（coco-ww v2.0.0 内置版，从 ok_import 插件升级而来）
         ["src.plugins.axis_recorder.RecorderTab", "AxisRecorderTab"],
+        # 自动打本：角色库、深塔/矩阵/海墟推荐配队、下载要用的轮椅轴、一键开打
+        ["src.gui.EndgameTab", "EndgameTab"],
     ],
     'global_configs': [basic_config_option, key_config_option, char_config_option, monthly_card_config_option, tray_notification_config_option],
     'ocr': {
@@ -325,6 +327,10 @@ config = {
         ["src.task.ChangeEchoTask", "ChangeEchoTask"],
         ["src.task.GardenTask", "GardenTask"],
         ["src.task.TacetEliminationTask", "TacetEliminationTask"],
+        # 自动打本（coco-ww）：不上任务页，从「自动打本」页启动
+        ["src.task.TowerTask", "TowerTask"],
+        ["src.task.MatrixTask", "MatrixTask"],
+        ["src.task.WastesTask", "WastesTask"],
         # ["src.task.DiagnosisTask", "DiagnosisTask"],
     ], 'trigger_tasks': [
         ["src.task.AutoCombatTask", "AutoCombatTask"],

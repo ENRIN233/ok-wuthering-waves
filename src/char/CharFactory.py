@@ -58,7 +58,7 @@ from src.char.Youhu import Youhu
 from src.char.Yuanwu import Yuanwu
 from src.char.Zani import Zani
 from src.char.Zhezhi import Zhezhi
-from src.char.CustomCharLoader import load_team_char_class, normalize_team
+from src.char.CustomCharLoader import get_team_key, load_team_char_class, normalize_team
 
 _char_dict_raw = {
     Labels.char_aalto: {'cls': Aalto, 'char_type': CharType.SUB_DPS,
@@ -185,11 +185,11 @@ def _apply_char_config(task, char, info):
     return char
 
 
-def _find_registered_char(task, box, info):
+def _find_registered_char(task, box, info, threshold=0.6):
     template_names = info['template_names']
     if len(template_names) == 1:
-        return task.find_one(template_names[0], box=box, threshold=0.6)
-    return task.find_best_match_in_box(box, template_names, threshold=0.6)
+        return task.find_one(template_names[0], box=box, threshold=threshold)
+    return task.find_best_match_in_box(box, template_names, threshold=threshold)
 
 
 def get_char_by_pos(task, box, index, old_char):
@@ -241,8 +241,16 @@ def apply_team_char_classes(task, chars):
         team = normalize_team(builtin_classes)
     except ValueError:
         return chars
+    team_key = get_team_key(team)
+    same_team_prefix = f'ok_ww_team_{team_key}_'
+    # 打本任务的代码覆盖 {队伍键: 存档目录 / 'builtin'}: 临时用轮椅版或内置代码, 不动队伍目录
+    overrides = getattr(task, 'team_code_overrides', None)
+    folder = overrides.get(team_key) if isinstance(overrides, dict) else None
     for index, (char, builtin_cls) in enumerate(zip(chars, builtin_classes)):
-        desired_cls = load_team_char_class(builtin_cls, team)
+        if folder:
+            desired_cls = load_team_char_class(builtin_cls, team, folder)
+        else:
+            desired_cls = load_team_char_class(builtin_cls, team)
         if type(char) is desired_cls:
             continue
         replacement = desired_cls(
@@ -254,7 +262,8 @@ def apply_team_char_classes(task, chars):
             char_type=char.char_type,
             buff_time=char.buff_time,
         )
-        replacement.__dict__.update(char.__dict__)
+        if type(char) is builtin_cls or type(char).__module__.startswith(same_team_prefix):
+            replacement.__dict__.update(char.__dict__)
         chars[index] = replacement
     return chars
 
