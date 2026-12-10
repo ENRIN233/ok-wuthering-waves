@@ -46,8 +46,9 @@ from ok.ui.qt.widget.CustomTab import CustomTab
 from ok.util.config import Config
 from src.char.BaseChar import Elements
 from src.endgame.axis_catalog import (
-    KIND_ADVANCED, KIND_FILL, KIND_GENERIC, KIND_LABELS, KIND_NATIVE, KIND_NORMAL, KIND_WHEELCHAIR, MODE_MATRIX,
-    MODE_TOWER, MODE_WASTES, build_catalog, legacy_cached_codes, load_cached_workshop_codes, refresh_workshop_codes,
+    KIND_ADVANCED, KIND_FARM, KIND_FILL, KIND_GENERIC, KIND_LABELS, KIND_NATIVE, KIND_NORMAL, KIND_WHEELCHAIR, MODE_MATRIX,
+    MODE_TOWER, MODE_WASTES, build_catalog, default_order, legacy_cached_codes, load_cached_workshop_codes,
+    local_entries, refresh_workshop_codes, version_key,
 )
 from src.endgame.characters import (
     ELEMENT_ZH, ROVER, ROVER_FORM_ZH, ROVER_FORMS, all_characters, member_zh, short_names, team_zh, zh_name,
@@ -55,7 +56,7 @@ from src.endgame.characters import (
 from src.endgame.planner import (
     COPY_LABELS, COPY_NONE, COPY_TO_3, COPY_TOWERS, MATRIX_LABELS, MATRIX_MAX_TEAMS, MATRIX_SINGULARITY,
     MATRIX_STABLE, NATIVE_PICK, TOWER_LABELS, WASTES_ALL_LEVELS, WASTES_ENDLESS, WASTES_UPPER, CopiedRow,
-    PlanOptions, TeamPick, axis_fits_team,
+    Candidate, PlanOptions, TeamPick, axis_fits_team,
     axis_id, matrix_team_counts, parse_team_value, plan_mode, release_rank, same_team, slot_id, suggested_picks,
     team_value,
 )
@@ -374,6 +375,7 @@ VALUE_ROLE = Qt.ItemDataRole.UserRole
 DETAIL_ROLE = Qt.ItemDataRole.UserRole + 1
 TAG_ROLE = Qt.ItemDataRole.UserRole + 2
 GROUP_ROLE = Qt.ItemDataRole.UserRole + 3
+AXIS_ROLE = Qt.ItemDataRole.UserRole + 4  # 这行点了顺便钉住的轴(本地配队行)
 PICK_QSS = '''
 QToolButton#pickHead {{ background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 1px; }}
 QToolButton#pickHead:hover {{ background: {hover}; }}
@@ -812,6 +814,7 @@ class TeamChoice:
     detail: str  # 分最高的那份轴, 一共几份
     tag: str  # 类别
     tip: str
+    axis: str = ''  # 本地配队行: 点了这行顺便把这格钉到这份本地代码上
 
 
 class TeamPicker(Popover):
@@ -819,7 +822,7 @@ class TeamPicker(Popover):
     下面列带着已经挑的人的现成的队(有轴的、内置标准队, 分高的在前), 点一行整队换上。
     搜名字按 Enter 加搜到的第一个。同一批位置里别的格子用了的人头像淡一点、悬停写在哪队(照样能挑, 重人会标在提示里)。
     「交回自动」清掉这格挑的人和指定的轴; 矩阵的格子还有「删掉这队」。"""
-    chosen = Signal(object, str)  # (位置键, 存的值: '' 交回自动 / planner.team_value)
+    chosen = Signal(object, str, str)  # (位置键, 存的值: '' 交回自动 / planner.team_value, 要钉住的轴或 '')
     removed = Signal(object)  # (位置键): 矩阵删掉这一队
 
     def __init__(self, parent):
@@ -1008,6 +1011,8 @@ class TeamPicker(Popover):
             item.setData(VALUE_ROLE, team.value)
             item.setData(DETAIL_ROLE, team.detail)
             item.setData(TAG_ROLE, team.tag)
+            if team.axis:
+                item.setData(AXIS_ROLE, team.axis)
             item.setToolTip(team.tip)
             self.list.addItem(item)
             if team is exact:
@@ -1043,14 +1048,14 @@ class TeamPicker(Popover):
         if item is None or not item.flags() & Qt.ItemFlag.ItemIsSelectable:
             return False
         value = item.data(VALUE_ROLE)
-        return bool(value) and self._emit(value)
+        return bool(value) and self._emit(value, item.data(AXIS_ROLE) or '')
 
-    def _emit(self, value):
+    def _emit(self, value, axis=''):
         key, self.key = self.key, None  # 单击和双击会各来一次, 只认第一次
         if key is None:
             return False
         self.close_popover()
-        self.chosen.emit(key, value)
+        self.chosen.emit(key, value, axis)
         return True
 
     def _remove_team(self):
@@ -1116,6 +1121,7 @@ class EndgameTab(CustomTab):
         self.suggested = {}  # {位置键: TeamPick}: 不算手选的、程序自己排的(提示「跟着换了」、建议那格悬停用)
         self._axis_groups = (None, {})  # (哪次配队, {(三个人, 漂泊者形态): 这队能用的轴}): 同一次配队的几格共用
         self._team_rows = (None, [])  # (哪次配队, 选人面板「现成的队」)
+        self._local_entries = (None, [])  # (目录是哪次刷新的, 本地队伍代码): 改命座重排不用重读文件
         self._buff_titles = {}  # 子模式 -> 增幅回路卡名(_show_plan 每次重读)
 
         # 三个本各一个页签; 用人三个本共用, 下面的配队、自动打跟着页签换成那个本的
@@ -1499,8 +1505,9 @@ class EndgameTab(CustomTab):
     def _row_for(self, key):
         return next((row for row in self.plan.rows if row.key == key), None) if self.plan is not None else None
 
-    def _on_team_chosen(self, key, value):
+    def _on_team_chosen(self, key, value, picked_axis=''):
         """选人面板: '' = 交回自动(连这格指定的轴一起清掉); 别的是挑的三个人(planner.team_value)。
+        本地配队行还带着那份本地代码的 id, 这格一起钉住(不钉的话自动可能挑工坊里分更高的那份)。
         换了人以后原来指定的轴不是这队的就清掉; 「原代码」留着(新的这队照样内置代码打)。"""
         slot = slot_id(key)
         teams, manual = self._manual_teams(), self._manual_picks()
@@ -1508,7 +1515,9 @@ class EndgameTab(CustomTab):
         if team is not None:
             teams[slot] = value
             axis = manual.get(slot)
-            if axis and axis != NATIVE_PICK and not axis_fits_team(axis, *team):
+            if picked_axis and axis_fits_team(picked_axis, *team):
+                manual[slot] = picked_axis
+            elif axis and axis != NATIVE_PICK and not axis_fits_team(axis, *team):
                 manual.pop(slot)
         else:
             teams.pop(slot, None)
@@ -1886,8 +1895,51 @@ class EndgameTab(CustomTab):
                     used.setdefault(name, row.slot)
         return used
 
+    def _local_team_rows(self, plan):
+        """「现成的队」里的本地配队: configs/custom_teams 和存档里的队, 「用人」里三个人都有的才列。
+
+        行上带着本地那份代码的 id(axis), 点了这行这格就钉住它 —— 不钉的话自动可能挑工坊里分更高的那份,
+        这行就名不副实了。刷图轴、这次用不了的轴(进阶没开、命座不够)都不列, 免得点了又换回自动。"""
+        roster = self._roster()
+        excluded = {axis_id(candidate.entry) for candidate in plan.excluded}
+        if self.catalog is None or self._local_entries[0] is not self.catalog:
+            try:
+                self._local_entries = (self.catalog, local_entries())
+            except Exception as e:  # noqa: BLE001 本地存档读不了就不列本地配队
+                logger.warning(f'endgame: list local entries failed: {e}')
+                self._local_entries = (self.catalog, [])
+        groups = {}
+        for entry in self._local_entries[1]:
+            if entry.kind == KIND_FARM or axis_id(entry) in excluded:
+                continue
+            form = entry.rover_form if ROVER in entry.members else None
+            if ROVER in entry.members and form is None:  # 认不出漂泊者形态的存不了「用谁」
+                continue
+            if not all(roster.has(name, form) for name in entry.members):
+                continue
+            if any(roster.chain(name, form) is not None and roster.chain(name, form) < need
+                   for name, need in entry.chain_reqs.items()):
+                continue
+            groups.setdefault((tuple(entry.members), form), []).append(entry)
+        rows = []
+        for (members, form), group in groups.items():
+            group.sort(key=lambda entry: (entry.is_live, version_key(entry.version), entry.timestamp), reverse=True)
+            entry = group[0]
+            order = default_order(members, entry.positions)
+            detail = f'{axis_text(entry) or "本地代码"}  ·  {code_status_label(entry)}'
+            if len(group) > 1:
+                detail += f'  · 共 {len(group)} 份'
+            rows.append(TeamChoice(value=team_value(members, form), order=order, rover_form=form,
+                                   units=frozenset(member_unit(name, form) for name in members),
+                                   title=f'{team_zh(order, form, entry.char_modes)}  {self._chains(order, form)}',
+                                   detail=detail, tag='本地配队',
+                                   tip=self._choice_tip(Candidate(entry=entry, order=order)),
+                                   axis=axis_id(entry)))
+        return rows
+
     def _team_choices(self, plan):
-        """选人面板下面「现成的队」: 有轴的队和内置标准队, 每队一行, 分高的在前; 同一次配队算一次。"""
+        """选人面板下面「现成的队」: 有轴的队和内置标准队, 每队一行, 分高的在前; 同一次配队算一次。
+        本地配队另列在最前面(带本地代码的 id, 点了钉住), 同一个三人组可以两行都有。"""
         if self._team_rows[0] is plan:
             return self._team_rows[1]
         groups = {}
@@ -1907,6 +1959,10 @@ class EndgameTab(CustomTab):
                                    units=frozenset(member_unit(name, form) for name in members),
                                    title=f'{team_zh(best.order, form, entry.char_modes)}  {self._chains(best.order, form)}',
                                    detail=detail, tag=entry.kind_label, tip=self._choice_tip(best)))
+        try:
+            rows = self._local_team_rows(plan) + rows
+        except Exception as e:  # noqa: BLE001 本地存档读不了不影响工坊的队
+            logger.warning(f'endgame: list local team rows failed: {e}')
         self._team_rows = (plan, rows)
         return rows
 
