@@ -2,6 +2,65 @@
 
 El historial comienza en v3.0.0.
 
+> v3.9.x es la línea de versiones de este fork, posterior a la v3.8.21 upstream.
+
+## v3.9.16 (2026-12-10)
+- Se restauraron los retratos de personajes (58 cabezas, 12 variantes de aspecto/Rover femenina, 3 cartas). Los avatares de la página de despeje automático y el reconocimiento de la lista de personajes vuelven a funcionar.
+- El selector de equipos de «Despeje automático» incluye filas «Equipo local»; al elegirlas también se fija ese eje local, para que no lo sustituya uno del taller con más puntuación.
+- Publicación: al subir una etiqueta v* se compila y publica un 7z portátil en GitHub Releases, sin necesidad de instalar Python.
+
+## v3.9.15 (2026-12-10)
+- La planificación prioriza el código local: +10 por copia local y +20 más si es el equipo personalizado activo. Un eje del taller solo gana si es una categoría mejor.
+- Si un eje del taller no se puede descargar, la planta recurre a otro eje local del mismo equipo o al código integrado, y lo registra en el log.
+
+## v3.9.14 (2026-12-10)
+- El despeje automático lee la caché del taller de códigos (yamadafz/ok-ww-char-code y el espejo sin conexión de okww-toolbox) como segunda fuente: el catálogo pasa de 39 a 118 entradas.
+- Los ejes ya espejados se instalan sin red y se marcan como «espejo local».
+
+## v3.9.13 (2026-12-10)
+- Se portó la formación automática y el endgame automático de coco-ww: nueva página «Despeje automático» para Torre, Marismas y Matriz.
+- Incluye lista de personajes con cadenas, equipos recomendados, selección manual, opciones por modo e inicio con un clic; el código de equipo cambia sin reiniciar.
+- El código puede venir del taller, de equipos locales o del código integrado.
+
+## v3.9.12 (2026-12-10)
+- Grabador de ejes integrado (coco-ww v2.0.0): diagnóstico de tiempos de cambio, comparación A/B, repetición estilo cine con velocidad, cámara lenta, salto de eventos y barras por vuelta, y calidad de grabación ajustable.
+- Las grabaciones antiguas (formato anterior a 0.4) siguen siendo legibles.
+
+## v3.9.11 (2026-12-07)
+- Sincronizado upstream v3.8.18 → v3.8.21 y ok-script integrado actualizado a 3.0.19.
+- Corregidos el rebloqueo sin espera, el OCR de enfriamiento entre ranuras, el umbral de la tarjeta mensual, el progreso de actividad por encima de 100, la reentrada tras morir y el panel de cuenta de la pantalla de título.
+
+## v3.9.10 (2026-11-28)
+- Traducidos los 12 textos del grupo de notificaciones de bandeja a los cinco idiomas; ya no queda inglés en la interfaz china.
+
+## v3.9.9 (2026-11-28)
+- Corregido .gitignore, que ocultaba 16 archivos integrados de ok-script. Las instalaciones nuevas de v3.9.6-v3.9.8 no arrancaban y la captura WebRTC de v3.9.6 nunca se aplicó.
+
+## v3.9.8 (2026-11-28)
+- 拉海洛 Bloques funciona en la nube mediante CDP: sin ventana de PC ni requisito de primer plano.
+
+## v3.9.7 (2026-11-28)
+- Notificaciones de bandeja al iniciar, completar o interrumpir tareas, con interruptores por evento.
+- Corregido el bucle de invitación de GalGame: una invitación que permanece tras el límite de afinidad se trata como bloqueada.
+
+## v3.9.6 (2026-11-28)
+- ok-script integrado actualizado a 3.0.15b2 y captura WebRTC en la nube activada: el navegador puede estar minimizado.
+
+## v3.9.5 (2026-11-28)
+- Sincronizado upstream v3.8.13 → v3.8.18: correcciones de personajes y tareas, 12 plantillas de cajas de ecos, ajustes de subsesión y captura del navegador.
+
+## v3.9.4 (2026-11-23)
+- Sincronizado upstream v3.8.5 → v3.8.13: nuevas tareas de Cultivo y GalGame, correcciones de diario, ecos y 拉海洛 Bloques.
+
+## v3.9.3 (2026-11-20)
+- Fusionado upstream v3.8.5: tarea 拉海洛 Bloques, reintento de puntos de ruta cuando los iconos se solapan, historiales y textos en seis idiomas.
+
+## v3.9.2 (2026-11-18)
+- Restaurados los textos chinos de la interfaz de códigos de personaje (113 entradas) y recompilados los catálogos.
+
+## v3.9.1 (2026-11-18)
+- Eliminada la fijación ok-script==3.0.6 sin publicar, que hacía fallar pip y devolvía el lanzador a v3.8.3.
+
 ## v3.8.21 (2026-12-07)
 - Se actualizó ok-script a 3.0.19. Los registros exportados ahora se limitan al último día y a 20 MB, y la escritura de registros se ejecuta fuera de los hilos que la invocan.
 - Se corrigió el reenfoque de enemigos para esperar brevemente tras pulsar el bloqueo y comprobar un fotograma nuevo antes de reintentar, evitando alternar repetidamente entre bloquear y desbloquear y la recursión de comprobación del pase mensual.

@@ -2,6 +2,66 @@
 
 Release history starts at v3.0.0.
 
+> v3.9.x is this fork's own version line; it continues after upstream v3.8.21.
+
+## v3.9.16 (2026-12-10)
+- Restored the character head assets (58 default heads, 12 skin/female-Rover variants, 3 card faces). Avatars in the auto-clear page and the in-game character-list recognition work again.
+- Auto Clear team picker: local custom teams are listed as "Local team" rows; choosing one also pins its local axis, so the run uses that code instead of a higher-scoring workshop axis.
+- Release workflow: pushing a v* tag now builds and publishes portable 7z packages to GitHub Releases, so the fork can be installed without a Python toolchain.
+
+## v3.9.15 (2026-12-10)
+- Endgame planning weighs local code higher: +10 for a local copy and +20 more when it is the custom team currently in effect. A workshop axis only wins when it is a full tier better.
+- When a workshop axis cannot be downloaded, the floor falls back to another local axis of the same team, or to built-in code, and logs the substitution instead of stopping the run.
+
+## v3.9.14 (2026-12-10)
+- Auto Clear now reads the role-code workshop cache (yamadafz/ok-ww-char-code and the okww-toolbox offline mirror) as a second source, growing the axis catalog from 39 to 118 entries.
+- Axes already mirrored locally install without network and are labelled "local mirror".
+
+## v3.9.13 (2026-12-10)
+- Ported coco-ww's auto team formation and auto endgame: a new "Auto Clear" page covers Tower of Adversity, Whimpering Wastes and the Matrix.
+- Includes a character roster with chains, recommended teams, manual picks, per-mode options and one-click start; team code switches without restarting the app.
+- Team code can come from the workshop, from local custom teams, or from built-in code.
+
+## v3.9.12 (2026-12-10)
+- Built in the axis recorder (coco-ww v2.0.0): HUD-aware switch-timing diagnostics, A/B run comparison, a cinema-style replay tab with speed control, slow motion, event jump and per-lap bars, and adjustable capture quality.
+- Old recordings (pre-0.4.x format) remain readable.
+
+## v3.9.11 (2026-12-07)
+- Synced upstream v3.8.18 -> v3.8.21 and upgraded the bundled ok-script to 3.0.19.
+- Fixed retargeting without waiting for lock-on, skill-cooldown OCR crossing slot boundaries, the monthly-card threshold, activity progress above 100, re-entry after death, and the title-screen account panel.
+- Kept the fork's area-based concerto detection and the character-code hot swap; the upstream angle-based rewrite is not merged.
+
+## v3.9.10 (2026-11-28)
+- Translated the tray notification settings group (12 strings) into all five UI languages; it no longer shows English in a Chinese UI.
+
+## v3.9.9 (2026-11-28)
+- Fixed .gitignore hiding 16 vendored ok-script files. Fresh installs of v3.9.6-v3.9.8 could not start, and the WebRTC cloud capture added in v3.9.6 was never actually shipped.
+
+## v3.9.8 (2026-11-28)
+- Rahai Blocks now runs on cloud gaming through CDP: no PC window and no foreground requirement.
+
+## v3.9.7 (2026-11-28)
+- Added tray notifications for task start, completion and interruption, with per-event switches under "Tray Notification".
+- Fixed the GalGame invite loop: an invite that stays on screen after the affinity cap is now treated as locked instead of repeating forever.
+
+## v3.9.6 (2026-11-28)
+- Upgraded the bundled ok-script to 3.0.15b2 and enabled WebRTC cloud-game capture: the browser can stay minimized.
+
+## v3.9.5 (2026-11-28)
+- Synced upstream v3.8.13 -> v3.8.18: character and task fixes, 12 echo-box templates, child-session and browser-capture settings.
+
+## v3.9.4 (2026-11-23)
+- Synced upstream v3.8.5 -> v3.8.13: new Cultivation and GalGame tasks, plus daily, echo and Rahai Blocks fixes.
+
+## v3.9.3 (2026-11-20)
+- Merged upstream v3.8.5: Rahai Blocks task, waypoint retry when map icons overlap, six-language changelogs and strings.
+
+## v3.9.2 (2026-11-18)
+- Restored the Chinese strings of the character-code UI (113 entries) and recompiled the catalogues.
+
+## v3.9.1 (2026-11-18)
+- Removed the unpublished ok-script==3.0.6 pin that made pip fail and the launcher roll back to v3.8.3.
+
 ## v3.8.21 (2026-12-07)
 - Updated ok-script to 3.0.19. Exported logs are now limited to the past 1 day and 20 MB, and log output runs off calling threads.
 - Fixed enemy retargeting to wait briefly after pressing lock-on and check a fresh frame before retrying, avoiding repeated lock/unlock toggling and monthly-card check recursion.
