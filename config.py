@@ -200,6 +200,8 @@ config = {
         ["src.plugins.character_code.tab", "CharacterCodeTab"],
         ["src.plugins.toolbox.backup", "BackupTab"],
         ["src.plugins.toolbox.mirror", "MirrorTab"],
+        # 跑轴复盘（coco-ww v2.0.0 内置版，从 ok_import 插件升级而来）
+        ["src.plugins.axis_recorder.RecorderTab", "AxisRecorderTab"],
     ],
     'global_configs': [basic_config_option, key_config_option, char_config_option, monthly_card_config_option, tray_notification_config_option],
     'ocr': {
@@ -331,6 +333,8 @@ config = {
         ["src.task.SkipDialogTask", "AutoDialogTask"],
         ["src.task.FastTravelTask", "FastTravelTask"],
         ["src.task.MouseResetTask", "MouseResetTask"],
+        # 跑轴记录（内置版，取代 ok_import/axis_recorder 插件）
+        ["src.plugins.axis_recorder.AxisRecorder", "AxisRecorderTask"],
     ], 'scene': ["src.scene.WWScene", "WWScene"],
     'update_pyappify': {
         'to_version': '1.2.3',
