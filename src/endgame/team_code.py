@@ -5,6 +5,7 @@
     本地正在生效的就是这份    → 不覆盖, 照常从 configs/custom_teams 加载
     本地存档里有              → 那个存档目录
     只有工坊有                → 先下到存档(不动生效的那份), 再用存档目录
+    下不下来                  → 同队本地还有别的代码就用那份, 一份都没有就用内置代码(打本不因为没网停掉)
 
 覆盖表挂在任务上: task.team_code_overrides = {队伍键: 目录 或 'builtin'}, CharFactory.apply_team_char_classes
 认人时按它加载。configs/custom_teams 一个文件都不碰, 任务结束清掉覆盖就恢复, 中途崩了也不会留下换过去的状态,
@@ -99,16 +100,58 @@ def override_for(entry):
     raise ValueError(f'{team_zh(entry.members)} 选的「{entry.title}」还没下到本地')
 
 
-def build_overrides(entries):
-    """要用的几份代码 -> 覆盖表。同一支队只能用一份, 选了两份不一样的直接报错(配队每队只出一份, 不该发生)。"""
-    chosen = {}
+def _fallback_local(entry):
+    """同队本地还有的别的代码: 刷图轴不要(打本用不上), 生效的优先, 再挑版本、时间新的。"""
+    from src.endgame.axis_catalog import KIND_FARM, local_entries, version_key
+    try:
+        others = [other for other in local_entries()
+                  if other.team_key == entry.team_key and other.kind != KIND_FARM]
+    except Exception as e:  # noqa: BLE001 本地存档读不了就只剩内置代码这条退路
+        logger.warning(f'endgame: list local code for fallback failed: {e}')
+        return None
+    others.sort(key=lambda other: (other.is_live, version_key(other.version), other.timestamp), reverse=True)
+    return others[0] if others else None
+
+
+def override_with_fallback(entry):
+    """一份代码落到覆盖表; 下不下来(没网、工坊删了、本地目录也被删了)时不让这一层直接失败:
+
+        同队本地还有别的代码      -> 用那份(生效的优先), 打本只是轴不一样
+        本地一份都没有            -> 用内置代码打这队, 至少编队和流程能走完
+
+    返回 (覆盖值, 提示); 提示 None 表示照计划用的就是这份, 没走退路。"""
+    try:
+        return override_for(ensure_local_copy(entry)), None
+    except Exception as error:  # noqa: BLE001 下载失败不该让整层/整队打不了
+        reason = f'「{entry.title}」准备不了: {error}'
+        fallback = _fallback_local(entry)
+        if fallback is not None:
+            try:
+                value = override_for(fallback)
+            except Exception as fallback_error:  # noqa: BLE001 存档目录刚好也没了
+                logger.warning(f'endgame: fallback {fallback.title} unusable: {fallback_error}')
+                fallback = None
+            else:
+                logger.warning(f'endgame: {reason}; use local code {fallback.title}')
+                return value, f'{reason}; 改用本地代码「{fallback.title}」'
+        logger.warning(f'endgame: {reason}; use built-in code')
+        return TEAM_CODE_OVERRIDE_BUILTIN, f'{reason}; 这队改用内置代码'
+
+
+def build_overrides_with_fallback(entries):
+    """要用的几份代码 -> 覆盖表: 每份先下(要的话), 下不下来用同队本地代码/内置代码顶上。
+
+    返回 (覆盖表, 提示列表)。同一支队两份不同代码仍然报错(配队每队只出一份, 不该发生)。"""
+    chosen, notes = {}, []
     for entry in entries:
-        value = override_for(entry)
+        value, note = override_with_fallback(entry)
+        if note:
+            notes.append(note)
         key = entry.team_key
         if key in chosen and chosen[key] != value:
             raise ValueError(f'{team_zh(entry.members)} 选了两份不同的代码')
         chosen[key] = value
-    return {key: value for key, value in chosen.items() if value is not None}
+    return {key: value for key, value in chosen.items() if value is not None}, notes
 
 
 @contextmanager

@@ -48,7 +48,7 @@ from src.endgame.planner import (
 )
 from src.endgame.roster import load_roster
 from src.endgame.settings import load_settings, matrix_stable, plan_options
-from src.endgame.team_code import build_overrides, ensure_local_copy, note_program_f_press, use_team_code
+from src.endgame.team_code import build_overrides_with_fallback, note_program_f_press, use_team_code
 from src.task.BaseCombatTask import BaseCombatTask, CharDeadException, NotInCombatException, TeamChangedException
 from src.task.TowerTask import (
     BOOK_LIST_BOX, BOOK_PANEL_BOX, CONFIRM_TEXT, EXIT_TEXT, GO_TEXT, LIST_MAX_PAGES, PAUSE_MENU_BOX, PROBE_MAX,
@@ -847,10 +847,12 @@ class MatrixTask(WWOneTimeTask, BaseCombatTask):
     def fight_team(self, job):
         """点前往 → 场内打 → 结算页。返回 MatrixResult; 没打成返回 None(已记, 已尽量退回矩阵页面)。"""
         try:
-            overrides = build_overrides([ensure_local_copy(job.entry)])
-        except Exception as e:  # noqa: BLE001 下载失败就停
-            self.record(job, '失败', f'轴下载不下来: {e}')
+            overrides, notes = build_overrides_with_fallback([job.entry])
+        except Exception as e:  # noqa: BLE001 同一队两份代码这种配队错误
+            self.record(job, '失败', f'队伍代码准备不了: {e}')
             return None
+        for note in notes:
+            self.log_info(f'{job.label}: {note}')
         self.info_set(self.name, f'{job.label} 开打')
         with use_team_code(self, overrides):
             if not self.click_go():

@@ -32,7 +32,7 @@ from src.endgame.last_runs import save_last_run
 from src.endgame.planner import WASTES_HALVES, WASTES_LABELS, WASTES_LOWER, WASTES_UPPER, plan_wastes, team_element
 from src.endgame.roster import load_roster
 from src.endgame.settings import load_settings, plan_options
-from src.endgame.team_code import build_overrides, ensure_local_copy, note_program_f_press, use_team_code
+from src.endgame.team_code import build_overrides_with_fallback, note_program_f_press, use_team_code
 from src.endgame.wastes_run import (
     CARRY_POINT, CLOSE_POINT, LEVEL_RE, MAP_DOWN, MAP_UP, MODE_BUTTON, MODE_TABS, NAME_BELOW, PAGE_DETAIL, PAGE_MAP,
     PAGE_MODES, PAGE_PICKER, PICKER_TITLE_X, PICKER_TRACK, PICKER_TRACK_TOP, START_POINT, TEAM_CIRCLES,
@@ -367,12 +367,13 @@ class WastesTask(WWOneTimeTask, BaseCombatTask):
             self.close_detail()
             return
         try:
-            entries = [ensure_local_copy(job.picks[half].entry) for half in WASTES_HALVES]
-            overrides = build_overrides(entries)
-        except Exception as e:  # noqa: BLE001 下载失败、两半同一队选了不同代码: 只跳过这层
+            overrides, notes = build_overrides_with_fallback([job.picks[half].entry for half in WASTES_HALVES])
+        except Exception as e:  # noqa: BLE001 两半同一队选了不同代码这种配队错误: 只跳过这层
             self.record(job, '失败', f'队伍代码准备不了: {e}')
             self.close_detail()
             return
+        for note in notes:
+            self.log_info(f'{job.label}: {note}')
         with use_team_code(self, overrides):
             outcome = self.fight_level(job)
         self.capture(f'{job.level}_result')

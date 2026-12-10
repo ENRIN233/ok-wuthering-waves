@@ -59,7 +59,11 @@ KIND_SCORES = {
     KIND_GENERIC: 10,
     KIND_FILL: 5,
 }
-LOCAL_BONUS = 5
+# 本地代码加权(12-10 用户要求「优先用本地代码」): 正在生效的那份就是游戏里现在装的, 打本不用换代码;
+# 本地存档里有的装过、不用联网, 也算自己的。本地生效的普通轴 70+30 追平工坊轮椅轴 100, 同分时
+# 本地在前(见 _rank_key); 本地存档的 80 仍低于工坊轮椅, 但高于工坊普通轴 70。
+LOCAL_BONUS = 10  # 本地存档里有这份代码
+LIVE_BONUS = 20  # 正在生效的队伍目录就是这份(额外再加 LOCAL_BONUS)
 MODE_BONUS = 10
 NEWNESS_BONUS = 10
 GENERIC_ELEMENT_BONUS = 3
@@ -252,6 +256,8 @@ def evaluate(entry, roster, mode, options=None):
     score = KIND_SCORES.get(entry.kind, 0)
     if entry.runs_custom_code and entry.local_folder:
         score += LOCAL_BONUS
+        if entry.is_live:
+            score += LIVE_BONUS
     if mode in entry.modes:
         score += MODE_BONUS
     score += NEWNESS_BONUS * newness(entry.members)
@@ -348,7 +354,8 @@ def _newest_versions(candidates):
 
 def _rank_key(candidate):
     entry = candidate.entry
-    return (round(candidate.score, 6), entry.local_folder is not None, entry.timestamp,
+    # 同分时本地在前(生效的那份再前一点), 再比时间、版本: 「优先用本地代码」不只靠加分
+    return (round(candidate.score, 6), entry.local_folder is not None, entry.is_live, entry.timestamp,
             version_key(entry.version), entry.team_key)
 
 

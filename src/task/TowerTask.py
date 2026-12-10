@@ -37,7 +37,7 @@ from src.endgame.last_runs import save_last_run
 from src.endgame.planner import TOWER_LABELS, TOWER_LEFT, TOWER_MIDDLE, TOWER_RIGHT, plan_tower
 from src.endgame.roster import load_roster
 from src.endgame.settings import load_settings, plan_options
-from src.endgame.team_code import build_overrides, ensure_local_copy, note_program_f_press, use_team_code
+from src.endgame.team_code import build_overrides_with_fallback, note_program_f_press, use_team_code
 from src.endgame.tower_run import (
     PAGE_FLOORS, PAGE_FORMATION, PAGE_OTHER_ZONE, PAGE_PERIODIC, PAGE_SELECT, PAGE_UNKNOWN, PAGE_WORLD,
     RESULT_FAILED, RESULT_SUCCESS, Page, floor_jobs, parse_title, read_result, towers_in,
@@ -209,9 +209,11 @@ class TowerTask(WWOneTimeTask, BaseCombatTask):
         return wanted
 
     def code_overrides(self, job):
-        """这一层的队伍代码覆盖表: 工坊才有的先下到存档(要联网)。"""
-        entry = ensure_local_copy(job.pick.entry)
-        return build_overrides([entry])
+        """这一层的队伍代码覆盖表: 工坊才有的先下到存档(要联网); 下不下来用同队本地代码/内置代码顶上。"""
+        overrides, notes = build_overrides_with_fallback([job.pick.entry])
+        for note in notes:
+            self.log_info(f'{job.label}: {note}')
+        return overrides
 
     # ---------------- 主流程 ----------------
 
@@ -252,8 +254,8 @@ class TowerTask(WWOneTimeTask, BaseCombatTask):
         retries = max(0, int(self.config.get(self.CONFIG_RETRY) or 0))
         try:
             overrides = self.code_overrides(job)
-        except Exception as e:  # noqa: BLE001 下载失败只跳过这层
-            self.record(job, '失败', f'轴下载不下来: {e}')
+        except Exception as e:  # noqa: BLE001 同一队两份代码这种配队错误只跳过这层
+            self.record(job, '失败', f'队伍代码准备不了: {e}')
             self.back_to_floors(job.tower)
             return
         with use_team_code(self, overrides):
