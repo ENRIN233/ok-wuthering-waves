@@ -1,10 +1,3 @@
-> [!WARNING]
-> **本仓库是个人二改版本（fork），仅供作者本人自用，不是官方发布。**
-> 与上游 [ok-oldking/ok-wuthering-waves](https://github.com/ok-oldking/ok-wuthering-waves) 无隶属关系，不提供任何担保、不保证可用性，不接受功能请求，请勿用于商业用途或对外分发。
->
-> **This is a personal fork maintained for the author's own use, not an official release.**
-> It is unrelated to the upstream project, comes with no warranty, is not supported, and is not intended for redistribution or commercial use.
-
 <div align="center">
   <h1 align="center">
     <img src="icons/icon.png" width="200" alt="ok-ww logo"/>
@@ -13,35 +6,28 @@
   </h1>
 
   <p>
-    一个基于图像识别的鸣潮自动化程序，支持后台运行，基于 <a href="https://ok-script.com">ok-script</a> 开发。
+    一个独立维护的《鸣潮》图像识别自动化工具，支持后台运行与多模式高难自动配队打本。
     <br />
-    An image-recognition-based automation tool for Wuthering Waves, with background mode support, developed with <a href="https://ok-script.com">ok-script</a>.
+    An independently maintained image-recognition automation tool for Wuthering Waves, featuring background mode, endgame auto-clear, axis recording, and hot-swappable team code.
   </p>
 
   <p><i>通过 Windows 接口模拟用户进行操作，无内存读取、无文件修改</i></p>
 </div>
 
-<!-- Badges -->
 <div align="center">
 
 ![平台](https://img.shields.io/badge/platform-Windows-blue)
-[![Discord](https://img.shields.io/discord/296598043787132928?color=5865f2&label=%20Discord)](https://discord.gg/vVyCatEBgA)
+![Python](https://img.shields.io/badge/python-3.12-blue)
 
 </div>
 
-<p align="center"><strong>官方网站：</strong> <a href="https://ok-script.com/ok-ww">https://ok-script.com/ok-ww</a></p>
-
-### [English](docs/en/index.md) | 中文说明 | [繁體中文](docs/zh-TW/index.md) | [日本語](docs/ja/index.md)
-
-**演示与教程:** [![YouTube](https://img.shields.io/badge/YouTube-%23FF0000.svg?style=for-the-badge&logo=YouTube&logoColor=white)](https://youtu.be/h6P1KWjdnB4)
-
 ---
 
-## ⚠️ 免责声明
+## 📌 项目定位与免责声明
 
-本软件为外部辅助工具，旨在自动化《鸣潮》的部分游戏流程。它完全通过模拟常规用户界面与游戏交互，遵循相关法律法规。本项目旨在简化用户的重复性操作，不会破坏游戏平衡或提供不公平优势，也绝不会修改任何游戏文件或数据。
+本项目是一个独立维护与演进的开源自动化项目，在原上游项目与 `coco-ww` 生态能力的基础上持续整合与独立迭代，提供开箱即用的便携打包发布与源码运行能力。
 
-本软件开源、免费，仅供个人学习与交流使用，请勿用于任何商业或营利性目的。开发者团队拥有本项目的最终解释权。因使用本软件而产生的任何问题，均与本项目及开发者无关。
+本软件开源、免费，仅供个人学习 Python 编程、计算机视觉与 UI 自动化技术交流使用，**请勿用于任何商业或营利性目的**。因使用本软件而产生的任何问题，均由使用者自行承担。
 
 请注意，根据库洛官方的《鸣潮》公平运营声明：
 > 严禁利用任何第三方工具破坏游戏体验。
@@ -50,47 +36,60 @@
 
 **使用本软件即表示您已阅读、理解并同意以上声明，并自愿承担一切潜在风险。**
 
+---
+
 ## ✨ 主要功能
-<img width="1774" height="1182" alt="QQ_1762960844719" src="https://github.com/user-attachments/assets/c5eb0145-0d45-44f9-85b3-184de0ef20bf" />
 
-*   **高分辨率支持**: 流畅运行于 4K 及以下所有 16:9 分辨率（最低 1280x720）。部分功能兼容 21:9 等超宽屏。
-*   **后台模式**: 支持游戏窗口最小化或被遮挡时在后台运行，不影响您使用电脑。
-*   **智能识别**: 全角色自动识别，无需手动配置技能序列，一键启动。
-*   **自动静音**: 在后台运行时，可自动将游戏静音。
-
-## 🔧 疑难解答 (Troubleshooting)
-
-如果遇到问题，请在提问前按以下步骤逐一排查：
-
-1.  **杀毒软件**：将软件的安装目录添加到您的杀毒软件（包括 Windows Defender）的**信任区或白名单**中，以防文件被误删或拦截。
-2.  **显示设置**：
-    *   一般可以开启游戏内滤镜。
-    *   可以开启 Windows HDR，但必须关闭 Auto HDR（自动 HDR）。
-    *   建议关闭显卡滤镜，例如 RTX HDR、RTX 动态亮丽（RTX Dynamic Vibrance）、AMD 锐化等。
-    *   使用游戏默认的亮度设置。
-    *   关闭任何在游戏画面上显示信息的叠加层（如 MSI Afterburner、Fraps 等显示的帧率）。
-3.  **自定义按键**：如果您修改了游戏内的默认按键，请务必在 `ok-ww` 的设置中进行同步配置。仅支持设置中列出的按键。
-4.  **软件版本**：检查并确保您使用的是最新版本的 `ok-ww`。
-5.  **游戏性能**：请确保游戏能稳定在 **60 FPS** 运行。如果帧率不稳定，请尝试降低游戏画质或分辨率。
-6.  **游戏断线**：在 `ok-ww` 设置中开启“启动后关闭启动器”，确保启动器进程未在运行；或者使用源码运行。
-7.  **OpenVINO 报错**：如果遇到 `0x000005` 报错，并且使用的是带 NPU 的 Intel CPU，请更新至 Intel 最新的 NPU 驱动。
-8.  **寻求帮助**：如果以上步骤都无法解决您的问题，请通过 Discord 提交详细的错误报告。
-9.  **关闭自动奔跑**：游戏设置里关闭自动奔跑。
-10. **为所有角色装备主声骸**：队伍中的每个角色都必须装备主声骸（画面右下角应显示声骸技能图标）。任何一个角色未装备主声骸时，自动战斗将无法正常运行，并可能反复锁定敌人而不攻击。
+* **高分辨率与超宽屏支持**：流畅运行于 4K 及以下所有 16:9 分辨率（最低 1280x720），部分功能兼容 21:9 等超宽屏。
+* **后台与云游戏支持**：支持游戏窗口最小化或被遮挡时后台运行（WGC / Windows 子会话），并支持通过 WebRTC / CDP 驱动云游戏；支持运行时自动静音。
+* **日常与养成自动化**：覆盖日常任务、特定无音区（`TacetEliminationTask`）、副本/大世界声骸刷取、培养目标以及各类限时活动（如拉海洛方块、GalGame 等）。
+* **自动打本与配队（Endgame）**：内置「自动打本」页面，覆盖深境再临（深塔）、冥歌海墟（海墟）与终焉矩阵（矩阵）；支持角色库链数配置、本地自定义配队优先、工坊缓存与离线镜像接入、推荐配队与一键自动挑战。
+* **内置跑轴记录（Axis Recorder）**：提供 HUD 感知的切人时机诊断、A/B 跑轴对比、影院式回放（倍速、慢放、事件跳转、每轮状态条）与可调录制画质。
+* **角色代码热切换与增强托盘通知**：内置「角色代码」与「工具箱」页面，支持队伍代码不重启热切换与面积法协奏检测，并支持任务开始、完成、中断事件的系统托盘通知。
 
 ---
 
-## 💻 开发者专区
+## 📥 获取与运行
 
-### 从源码运行
+### 方式一：便携版（推荐）
 
-开发环境、源码运行和贡献说明请参阅[贡献指南](docs/development/contributing.md)。
+前往本仓库的 [Releases](https://github.com/ENRIN233/ok-wuthering-waves/releases/latest) 页面下载便携压缩包，解压后即可直接运行，无需单独配置 Python 环境。
 
-### AI 技能
+### 方式二：从源码运行
 
-在支持项目技能的编码代理中打开本仓库，即可通过技能名称或自然语言提出相关请求。有关具体用法、准备工作和执行流程，请询问编码代理；技能的详细说明也可通过下面的链接查看。
+仓库已内置核心运行时框架目录 `ok/`，安装 `requirements.txt` 中的依赖后即可直接启动：
 
-使用队伍评估或改进技能前，请先选好队伍，并进入游戏中的「深境再临」或「终焉矩阵」。
+```powershell
+# 启动图形界面
+python main.py
+
+# 命令行自动化示例：启动后自动执行第 1 个任务并在完成后退出
+python main.py -t 1 -e
+```
+
+* `-t` / `--task`：启动后自动执行任务列表中的第 N 个任务（`1` 代表第一个）。
+* `-e` / `--exit`：任务执行完毕后自动退出程序。
+
+---
+
+## 🔧 疑难解答 (Troubleshooting)
+
+1. **杀毒软件**：请将软件所在目录添加到杀毒软件（包括 Windows Defender）的**信任区或白名单**中，避免组件被误删或拦截。
+2. **显示设置**：
+   * 一般可开启游戏内滤镜，支持开启 Windows HDR，但**必须关闭 Auto HDR（自动 HDR）**。
+   * 建议关闭显卡滤镜（如 RTX HDR、RTX 动态亮丽、AMD 锐化等），使用游戏默认亮度，并关闭帧率等屏幕叠加层（MSI Afterburner、Fraps 等）。
+3. **自定义按键**：若修改了游戏内默认按键，请务必在软件设置中同步配置。
+4. **游戏性能**：请确保游戏尽量稳定在 **60 FPS** 运行；帧率不稳定时建议适当降低画质或分辨率。
+5. **游戏断线**：在设置中开启“启动后关闭启动器”，确保官方启动器未同时在后台运行。
+6. **OpenVINO 报错**：若使用带 NPU 的 Intel CPU 并遇到 `0x000005` 等异常，请更新至最新 Intel NPU 驱动。
+7. **关闭自动奔跑**：请在游戏设置中关闭自动奔跑。
+8. **为所有角色装备主声骸**：队伍中的每个角色都必须装备主声骸（画面右下角显示声骸技能图标），否则自动战斗可能无法正常识别并卡在锁定循环。
+
+---
+
+## 💻 开发者与 AI 技能
+
+在支持项目技能的编码代理中打开本仓库，即可调用以下内置技能协助开发与调轴（使用队伍评估或改进技能前，请先选好队伍并进入「深境再临」或「终焉矩阵」）：
 
 | 技能 | 简介 |
 | --- | --- |
@@ -104,31 +103,16 @@
 | [deploy](.agents/skills/deploy/SKILL.md) | 提交已完成的修改，创建版本标签并发布。 |
 | [use-local-venv](.agents/skills/use-local-venv/SKILL.md) | 运行 Python 命令时优先使用仓库的本地虚拟环境。 |
 
-### 命令行参数
+---
 
-您可以通过命令行参数实现自动化启动。
+## ❤️ 致谢 (Acknowledgments)
 
-```powershell
-# 示例：启动后自动执行第一个任务（一条龙），并在任务完成后退出程序
-.\.venv\Scripts\python.exe main.py -t 1 -e
-```
+本项目得以成形与持续演进，离不开以下开源项目与作者的卓越贡献，在此一并致以诚挚感谢：
 
-*   `-t` 或 `--task`: 启动后自动执行第 N 个任务。`1` 代表任务列表中的第一个。
-*   `-e` 或 `--exit`: 任务执行完毕后自动退出程序。
-
-## 💬 加入我们
-
-*   **Discord**: [点击加入](https://discord.gg/vVyCatEBgA)
-
-本项目基于 [ok-script](https://ok-script.com) 框架开发，简单易维护。欢迎有兴趣的开发者使用 [ok-script](https://ok-script.com) 开发您自己的自动化项目。
-
-## ❤️ 赞助与致谢
-
-### 赞助商 (Sponsors)
-*   **EXE 签名**: Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-### 致谢
-*   [lazydog28/mc_auto_boss](https://github.com/lazydog28/mc_auto_boss)
-*   [ok-oldking/OnnxOCR](https://github.com/ok-oldking/OnnxOCR)
-*   [zhiyiYo/PyQt-Fluent-Widgets](https://github.com/zhiyiYo/PyQt-Fluent-Widgets)
-*   [Toufool/AutoSplit](https://github.com/Toufool/AutoSplit)
+* **特别致谢 `coco-ww` 项目**：感谢 `coco-ww`（v2.0.0）在自动配队与自动打本（深境再临 / 冥歌海墟 / 终焉矩阵）以及新一代跑轴记录器（Axis Recorder）方面的设计与实现，本项目已整合其核心能力并在此基础上持续适配演进。
+* **致谢原上游项目**：感谢 [ok-oldking/ok-wuthering-waves](https://github.com/ok-oldking/ok-wuthering-waves) 与 [ok-script](https://ok-script.com) 框架提供的底层图像识别、窗口捕获、任务调度引擎与《鸣潮》基础自动化体系。
+* **其他开源依赖与项目致谢**：
+  * [lazydog28/mc_auto_boss](https://github.com/lazydog28/mc_auto_boss)
+  * [ok-oldking/OnnxOCR](https://github.com/ok-oldking/OnnxOCR)
+  * [zhiyiYo/PyQt-Fluent-Widgets](https://github.com/zhiyiYo/PyQt-Fluent-Widgets)
+  * [Toufool/AutoSplit](https://github.com/Toufool/AutoSplit)

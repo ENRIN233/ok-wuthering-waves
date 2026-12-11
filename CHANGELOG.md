@@ -2,7 +2,12 @@
 
 Release history starts at v3.0.0.
 
-> v3.9.x is this fork's own version line; it continues after upstream v3.8.21.
+> v3.9.x is this project's own version line; it continues after upstream v3.8.21.
+
+## v3.9.17 (2026-12-12)
+- Synced upstream fixes from v3.8.21 to v3.8.26 and upgraded the bundled ok-script from 3.0.19 to 3.0.26: RDP GPU post-processing checks skip remote sessions and run asynchronously, WGC capture fallback race fixed, closing the app only signs out child sessions it started, and overflowing tab labels truncate with hover tooltips.
+- Ported fixes for Echo YOLO DirectML/OpenVINO fallback, skill cooldown dim-text OCR fallback, Cultivation Target absent/met Skill Materials rows, Daily Task leaving realm after relog, Fenrico domain Echo farming teleport skip, and 3.8 GalGame journey entry retries (while keeping area-based concerto detection, character-code hot swap, and TrayNotifier).
+- Updated README.md to position the repository as an independent project, crediting both coco-ww and the original upstream projects.
 
 ## v3.9.16 (2026-12-10)
 - Restored the character head assets (58 default heads, 12 skin/female-Rover variants, 3 card faces). Avatars in the auto-clear page and the in-game character-list recognition work again.
@@ -61,6 +66,21 @@ Release history starts at v3.0.0.
 
 ## v3.9.1 (2026-11-18)
 - Removed the unpublished ok-script==3.0.6 pin that made pip fail and the launcher roll back to v3.8.3.
+
+## v3.8.26 (2026-12-11)
+- Updated ok-script to 3.0.26. Closing ok-ww now signs out the Windows child session only if ok-ww started it, so it no longer ends a child session shared with OK-Manager and the game running in it. Tab labels that do not fit, such as the English task filter tabs, are now shortened with an ellipsis and show the full name on hover instead of being cut off.
+- README and docs: recommend OK-Manager for downloading and managing ok-ww, and show an animated tour of the current UI.
+
+## v3.8.25 (2026-12-10)
+- Updated ok-script to 3.0.24. GPU driver post-processing checks now skip RDP sessions and run asynchronously, and a WGC capture fallback race when switching window classes is fixed.
+- Daily Task: leaves a realm cleanly after relogging before opening the daily page, avoiding failures when a relog starts inside a realm.
+- Skill cooldown OCR: falls back to a dim-text threshold when cooldown digits are unreadable, and fixes crossed-slot re-OCR during dim fallback.
+
+## v3.8.24 (2026-12-09)
+- 3.8 GalGame: retry entering the journey up to 3 times until leaving the activity lobby, avoiding repeated reward-page clicks and false return-to-lobby errors when a click does not register.
+- 4C Echo farming: skip open-world boss teleportation for Fenrico when farming inside a domain so continuous domain restarts proceed normally.
+- Cultivation Target: skip absent or already-met Skill Materials rows instead of stopping when the row or weekly claims count is not shown.
+- Echo YOLO detection: fall back to OpenVINO with a warning when `onnxruntime` is unavailable with `use_openvino` turned off, and configure DirectML session options and float32 preprocessing in `OnnxYolo8Detect`.
 
 ## v3.8.21 (2026-12-07)
 - Updated ok-script to 3.0.19. Exported logs are now limited to the past 1 day and 20 MB, and log output runs off calling threads.
