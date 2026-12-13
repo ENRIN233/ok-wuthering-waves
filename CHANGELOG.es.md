@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.20 (2026-12-14)
+- Fixed the Toolbox tab dark background by using the app TabStrip with a transparent host instead of QTabWidget.
+
 ## v3.9.19 (2026-12-14)
 - Fixed the redemption-code settings page layout (description no longer squeezed into a vertical column on narrow windows).
 - Merged workshop offline mirror and team backup into one Toolbox tab; moved auto endgame to the Run section; folded character config into Settings.
