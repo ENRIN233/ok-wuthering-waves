@@ -12,9 +12,10 @@ import time
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, \
     QSortFilterProxyModel, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QImage, QKeySequence, QPainter, QPen, QShortcut
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QImage, QKeySequence, QLinearGradient, QPainter, \
+    QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView, QMenu, QSizePolicy, QSplitter, \
-    QStackedWidget, QTableWidgetItem, QToolTip, QVBoxLayout, QWidget
+    QTableWidgetItem, QToolButton, QToolTip, QVBoxLayout, QWidget
 
 from .diagnostics import analyze_run, compare_runs, format_diagnostics
 from .feedback import (FEEDBACK_DIR, FRAMES_KEEP, FRAMES_NONE, FRAMES_STANDARD, FeedbackPlan, build_feedback,
@@ -35,9 +36,12 @@ from ok.ui.qt.kit.buttons import Button as PushButton
 from ok.ui.qt.kit.cards import Card
 from ok.ui.qt.kit.dialogs import confirm
 from ok.ui.qt.kit.feedback import show_toast
+from ok.ui.qt.kit.icons import icon as kit_icon
 from ok.ui.qt.kit.inputs import ComboBox
 from ok.ui.qt.kit.labels import Label as BodyLabel
-from ok.ui.qt.kit.theme import theme
+from ok.ui.qt.kit.motion import AnimatedStackedWidget
+from ok.ui.qt.kit.tabs import TabStrip
+from ok.ui.qt.kit.theme import MONO_FONT_FAMILY, rgba, theme
 
 # 下面几个名字是 qfluentwidgets 才有的, 留成 None 让旧的分支判断照常走原生那一路
 FluentIcon = SegmentedWidget = MessageBoxBase = SubtitleLabel = None
@@ -202,7 +206,9 @@ class TimelineCanvas(QWidget):
     def _resize(self):
         duration = self.run.duration if self.run is not None else 0
         height = self.content_height() if self.lanes else 120
-        self.resize(int(self.label_w + max(1.0, duration) * self.pps + 60), int(height))
+        vw = self.scroll_area.viewport().width() if self.scroll_area else 0
+        width = max(vw, int(self.label_w + max(1.0, duration) * self.pps + 60))
+        self.resize(width, int(height))
 
     def set_zoom(self, pps, anchor_t=None):
         bar = self.scroll_area.horizontalScrollBar()
@@ -253,19 +259,19 @@ class TimelineCanvas(QWidget):
     # ---------- 画 ----------
 
     def _colors(self):
-        dark = isDarkTheme()
         return {
-            'bg': QColor('#202020' if dark else '#FFFFFF'),
-            'lane': QColor('#2A2A2A' if dark else '#F5F6F8'),
-            'text': QColor('#E6E6E6' if dark else '#202020'),
-            'dim': QColor('#8C8C8C' if dark else '#8A8F98'),
-            'grid': QColor('#3A3A3A' if dark else '#E3E5E8'),
-            'header': QColor('#262626' if dark else '#FAFAFB'),
-            'off': QColor('#555555' if dark else '#D5D8DD'),
+            'bg': theme.color('surface'),
+            'lane': theme.color('surface_alt'),
+            'text': theme.color('text'),
+            'dim': theme.color('text_tertiary'),
+            'grid': theme.color('border'),
+            'header': theme.color('surface'),
+            'off': theme.color('border_strong'),
         }
 
     def paintEvent(self, event):
         painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
         colors = self._colors()
         rect = event.rect()
         painter.fillRect(rect, colors['bg'])
@@ -284,13 +290,21 @@ class TimelineCanvas(QWidget):
         for lane in self.lanes:
             if lane.y > rect.bottom() or lane.y + lane.h < rect.top():
                 continue
-            painter.fillRect(QRectF(max(rect.left(), self.label_w), lane.y, rect.width(), lane.h), colors['lane'])
+            lane_x0 = max(rect.left(), self.label_w)
+            lane_rect = QRectF(lane_x0, lane.y, rect.right() - lane_x0 + 2, lane.h)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(colors['lane'])
+            painter.drawRoundedRect(lane_rect, 4.0, 4.0)
             draw = getattr(self, '_draw_' + lane.kind)
             for item in self._visible(lane, t_lo, t_hi):
                 draw(painter, colors, metrics, lane, item)
         if self.cursor_t is not None:
-            painter.setPen(QPen(QColor('#E04848'), 1))
             x = self.x_at(self.cursor_t)
+            halo = QColor('#E04848')
+            halo.setAlpha(45)
+            painter.setPen(QPen(halo, 5))
+            painter.drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()))
+            painter.setPen(QPen(QColor('#F87171' if isDarkTheme() else '#E04848'), 1.5))
             painter.drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()))
         self._draw_sticky(painter, colors, metrics, t_lo, t_hi)
 
@@ -338,29 +352,38 @@ class TimelineCanvas(QWidget):
     def _draw_field(self, painter, colors, metrics, lane, span):
         color = QColor(HIDDEN_COLOR if span.value == HUD_HIDDEN else SLOT_COLORS[span.value % len(SLOT_COLORS)])
         rect = self._span_rect(lane, span.t0, span.t1)
+        radius = min(3.5, rect.width() / 2)
+        painter.setPen(Qt.NoPen)
         if span.shaky:
-            painter.fillRect(rect, QBrush(color, Qt.Dense5Pattern))
+            painter.setBrush(QBrush(color, Qt.Dense5Pattern))
+            painter.drawRoundedRect(rect, radius, radius)
             self._text_in(painter, colors['text'], metrics, rect, span.label)
             return
         if span.seen < span.t1 - 0.02:
             # 最后一次看到之后轴没再看 HUD, 这一截画淡: 实际可能早就变了
             faded = QColor(color)
             faded.setAlpha(70)
-            painter.fillRect(rect, faded)
+            painter.setBrush(faded)
+            painter.drawRoundedRect(rect, radius, radius)
             seen = self._span_rect(lane, span.t0, span.seen)
-            painter.fillRect(seen, color)
+            painter.setBrush(color)
+            painter.drawRoundedRect(seen, min(3.5, seen.width() / 2), min(3.5, seen.width() / 2))
             self._text_in(painter, QColor('#FFFFFF') if seen.width() >= 30 else colors['text'], metrics, rect,
                           span.label)
             return
-        painter.fillRect(rect, color)
+        painter.setBrush(color)
+        painter.drawRoundedRect(rect, radius, radius)
         self._text_in(painter, QColor('#FFFFFF'), metrics, rect, span.label)
 
     def _draw_perform(self, painter, colors, metrics, lane, span):
         slot = span.event.get('i') if span.event else 0
         color = QColor(SLOT_COLORS[(slot or 0) % len(SLOT_COLORS)])
-        color.setAlpha(110)
+        color.setAlpha(115)
         rect = self._span_rect(lane, span.t0, span.t1)
-        painter.fillRect(rect, color)
+        radius = min(3.0, rect.width() / 2)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(color)
+        painter.drawRoundedRect(rect, radius, radius)
         self._text_in(painter, colors['text'], metrics, rect, span.label + (f' ({span.value})' if span.value else ''))
 
     def _key_color(self, label):
@@ -379,9 +402,11 @@ class TimelineCanvas(QWidget):
     def _draw_input(self, painter, colors, metrics, lane, item):
         if isinstance(item, Span):
             color = self._key_color(item.label)
-            color.setAlpha(90)
+            color.setAlpha(95)
             rect = self._span_rect(lane, item.t0, item.t1)
-            painter.fillRect(rect, color)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(color)
+            painter.drawRoundedRect(rect, min(3.0, rect.width() / 2), min(3.0, rect.width() / 2))
             self._text_in(painter, colors['text'], metrics, rect, item.label)
             return
         color = self._key_color(item.label)
@@ -390,9 +415,12 @@ class TimelineCanvas(QWidget):
             # 连按: 起止之间一条淡底, 标 ×N
             band = QColor(color)
             band.setAlpha(55)
-            painter.fillRect(self._span_rect(lane, item.t, item.t1), band)
-        painter.setPen(QPen(color, 2))
-        painter.drawLine(QPointF(x, lane.y + 1), QPointF(x, lane.y + lane.h - 1))
+            brect = self._span_rect(lane, item.t, item.t1)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(band)
+            painter.drawRoundedRect(brect, min(3.0, brect.width() / 2), min(3.0, brect.width() / 2))
+        painter.setPen(QPen(color, 2, Qt.SolidLine, Qt.RoundCap))
+        painter.drawLine(QPointF(x, lane.y + 3), QPointF(x, lane.y + lane.h - 3))
         if self.pps >= 25 and (item.label != 'A' or item.count > 1):
             # 切人只写名字前几个字母, 免得压住紧跟着的 E/R; 全名在悬停提示里
             text = '切' + item.label[1:5] if item.label.startswith('切') else item.label
@@ -453,17 +481,27 @@ class TimelineCanvas(QWidget):
         hbar = self.scroll_area.horizontalScrollBar().value()
         vbar = self.scroll_area.verticalScrollBar().value()
         viewport = self.scroll_area.viewport()
-        # 左边的泳道名
+        dark = isDarkTheme()
+        # 左边的泳道名 + 右侧滚动渐变遮罩
         painter.fillRect(QRectF(hbar, vbar, self.label_w, viewport.height()), colors['header'])
+        fade_x = hbar + self.label_w
+        hgrad = QLinearGradient(fade_x, vbar, fade_x + 8, vbar)
+        hgrad.setColorAt(0.0, QColor(0, 0, 0, 48 if dark else 22))
+        hgrad.setColorAt(1.0, QColor(0, 0, 0, 0))
+        painter.fillRect(QRectF(fade_x, vbar + RULER_H, 8, viewport.height() - RULER_H), hgrad)
         for lane in self.lanes:
             if lane.y + lane.h < vbar + RULER_H or lane.y > vbar + viewport.height():
                 continue
-            rect = QRectF(hbar + 6, lane.y, self.label_w - 10, lane.h)
+            rect = QRectF(hbar + 8, lane.y, self.label_w - 12, lane.h)
             painter.setPen(colors['text'] if lane.kind != 'read' else colors['dim'])
             painter.drawText(rect, Qt.AlignVCenter | Qt.AlignLeft,
                              metrics.elidedText(lane.label, Qt.ElideMiddle, int(rect.width())))
-        # 顶上的时间刻度
+        # 顶上的时间刻度 + 底部滚动渐变遮罩
         painter.fillRect(QRectF(hbar, vbar, viewport.width(), RULER_H), colors['header'])
+        vgrad = QLinearGradient(hbar, vbar + RULER_H, hbar, vbar + RULER_H + 6)
+        vgrad.setColorAt(0.0, QColor(0, 0, 0, 45 if dark else 20))
+        vgrad.setColorAt(1.0, QColor(0, 0, 0, 0))
+        painter.fillRect(QRectF(fade_x, vbar + RULER_H, viewport.width() - self.label_w, 6), vgrad)
         step = self._tick_step()
         t = int(t_lo / step) * step
         painter.setPen(colors['dim'])
@@ -475,12 +513,30 @@ class TimelineCanvas(QWidget):
                 painter.drawText(QPointF(x + 3, vbar + RULER_H - 8), label)
             t += step
         if self.cursor_t is not None and self.x_at(self.cursor_t) >= hbar + self.label_w:
-            painter.setPen(QColor('#E04848'))
-            painter.drawText(QPointF(self.x_at(self.cursor_t) + 3, vbar + 10), f'{self.cursor_t:.3f}s')
+            cx = self.x_at(self.cursor_t)
+            playhead_color = QColor('#F87171' if dark else '#E04848')
+            # 播放头顶部游标与时间戳微胶囊
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(playhead_color)
+            cap = QPainterPath()
+            cap.moveTo(cx - 5, vbar + 2)
+            cap.lineTo(cx + 5, vbar + 2)
+            cap.lineTo(cx + 5, vbar + 9)
+            cap.lineTo(cx, vbar + 14)
+            cap.lineTo(cx - 5, vbar + 9)
+            cap.closeSubpath()
+            painter.drawPath(cap)
+            t_txt = f'{self.cursor_t:.3f}s'
+            tw = metrics.horizontalAdvance(t_txt) + 10
+            pill = QRectF(cx + 7, vbar + 3, tw, 16)
+            painter.setBrush(QColor(224, 72, 72, 38))
+            painter.drawRoundedRect(pill, 4, 4)
+            painter.setPen(playhead_color)
+            painter.drawText(pill, Qt.AlignCenter, t_txt)
         painter.fillRect(QRectF(hbar, vbar, self.label_w, RULER_H), colors['header'])
         if self.label_w >= 150:
             painter.setPen(colors['dim'])
-            painter.drawText(QRectF(hbar + 6, vbar, self.label_w - 10, RULER_H), Qt.AlignVCenter | Qt.AlignLeft,
+            painter.drawText(QRectF(hbar + 8, vbar, self.label_w - 12, RULER_H), Qt.AlignVCenter | Qt.AlignLeft,
                              'Ctrl+滚轮缩放  点或拖红线定位')
 
     # ---------- 鼠标 ----------
@@ -839,12 +895,22 @@ class FrameView(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        stage_rect = QRectF(self.rect())
+        clip = QPainterPath()
+        clip.addRoundedRect(stage_rect.adjusted(0.5, 0.5, -0.5, -0.5), 10.0, 10.0)
+        painter.setClipPath(clip)
         painter.fillRect(self.rect(), QColor(STAGE_BG))
         target = self.image_rect()
         if target is None:
-            painter.setPen(QColor('#8C8C8C'))
-            painter.drawText(self.rect().adjusted(12, 0, -12, 0), Qt.AlignCenter | Qt.TextWordWrap, self.message)
+            cam = kit_icon('camera', 'text_tertiary').pixmap(QSize(32, 32), self.devicePixelRatioF())
+            cx = (self.width() - 32) / 2
+            cy = max(12.0, self.height() / 2 - 36)
+            painter.drawPixmap(QPointF(cx, cy), cam)
+            painter.setPen(theme.color('text_tertiary'))
+            painter.drawText(self.rect().adjusted(24, int(cy + 40), -24, 0),
+                             Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap, self.message)
         else:
             painter.drawImage(target, self.image)
             if self.source_w and self.show_boxes:
@@ -853,6 +919,10 @@ class FrameView(QWidget):
                 self._paint_minimap(painter)
         if self.show_overlay and (self.overlay or self.frame_note):
             self._paint_overlay(painter)
+        painter.setClipping(False)
+        painter.setPen(QPen(theme.color('border'), 1))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRoundedRect(stage_rect.adjusted(0.5, 0.5, -0.5, -0.5), 10.0, 10.0)
 
     def _paint_minimap(self, painter):
         mini = self.minimap_rect()
@@ -913,10 +983,13 @@ class FrameView(QWidget):
             return
         width = min(limit, max(w for _, _, w in rows)) + 2 * pad
         height = sum(h for _, h, _ in rows) + gap * (len(rows) - 1) + 2 * pad - 2
-        box = QRectF(10, 10, width, height)
-        painter.setPen(QPen(QColor(255, 255, 255, 22), 1))
-        painter.setBrush(QColor(12, 12, 16, 205))
-        painter.drawRoundedRect(box, 9, 9)
+        box = QRectF(12, 12, width, height)
+        painter.setPen(QPen(QColor(255, 255, 255, 26), 1))
+        painter.setBrush(QColor(16, 16, 22, 214))
+        painter.drawRoundedRect(box, 11, 11)
+        # 玻璃顶部微高光边
+        painter.setPen(QPen(QColor(255, 255, 255, 42), 1))
+        painter.drawLine(QPointF(box.left() + 10, box.top() + 0.5), QPointF(box.right() - 10, box.top() + 0.5))
         y = box.y() + pad - 1
         x0 = box.x() + pad
         for kind, h, _ in rows:
@@ -983,7 +1056,7 @@ class FrameView(QWidget):
                 painter.setPen(Qt.NoPen)
                 painter.setBrush(QColor(255, 255, 255, 36))
                 painter.drawRoundedRect(bar, 2, 2)
-                painter.setBrush(QColor('#C9C9D3'))
+                painter.setBrush(theme.accent())
                 painter.drawRoundedRect(QRectF(bar.x(), bar.y(), bar.width() * max(0.0, min(1.0, frac)), 4), 2, 2)
                 painter.setPen(text_color)
                 painter.drawText(QRectF(bar.right() + 8, y, fm.horizontalAdvance(text) + 4, h),
@@ -1034,7 +1107,12 @@ class CropView(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor('#1A1A1A' if isDarkTheme() else '#E9EBEE'))
+        painter.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect())
+        clip = QPainterPath()
+        clip.addRoundedRect(r, 8.0, 8.0)
+        painter.setClipPath(clip)
+        painter.fillRect(self.rect(), theme.color('window'))
         if self.image is None or self.image.isNull():
             return
         iw, ih = self.image.width(), self.image.height()
@@ -1042,6 +1120,10 @@ class CropView(QWidget):
         scale = max(1, int(fit)) if fit >= 1 else fit
         w, h = iw * scale, ih * scale
         painter.drawImage(QRectF((self.width() - w) / 2, (self.height() - h) / 2, w, h), self.image)
+        painter.setClipping(False)
+        painter.setPen(QPen(theme.color('border'), 1))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 8.0, 8.0)
 
 
 class FramePanel(QWidget):
@@ -1063,7 +1145,10 @@ class FramePanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
         # 缩放这一排: 全图 + 常看的几处, 右边是放大倍数和这局存的分辨率
-        zoom_bar = QHBoxLayout()
+        zoom_holder = QFrame()
+        zoom_holder.setObjectName('stageBar')
+        zoom_bar = QHBoxLayout(zoom_holder)
+        zoom_bar.setContentsMargins(6, 4, 10, 4)
         zoom_bar.setSpacing(4)
         self.zoom_buttons = []
         for text, region in [('全图', None)] + ZOOM_PRESETS:
@@ -1073,15 +1158,18 @@ class FramePanel(QWidget):
             zoom_bar.addWidget(button)
             self.zoom_buttons.append(button)
         zoom_bar.addStretch(1)
-        self.zoom_label = BodyLabel('')
+        self.zoom_label = BodyLabel('', role='mono')
         zoom_bar.addWidget(self.zoom_label)
-        layout.addLayout(zoom_bar)
+        layout.addWidget(zoom_holder)
         self.view = FrameView()
         layout.addWidget(self.view, 1)
 
-        bar = QHBoxLayout()
+        bar_holder = QFrame()
+        bar_holder.setObjectName('stageBar')
+        bar = QHBoxLayout(bar_holder)
+        bar.setContentsMargins(6, 4, 10, 4)
         bar.setSpacing(4)
-        self.prev_event = PushButton('◀ 事件', size='small')
+        self.prev_event = PushButton('上一事件', icon='chevron-left', size='small')
         self.prev_event.setToolTip('跳到上一个事件: 切人上场、按键、松开按住的键、打点')
         self.prev_button = PushButton('', icon='chevron-left', size='small')
         self.prev_button.setToolTip('上一帧 (←)')
@@ -1089,7 +1177,7 @@ class FramePanel(QWidget):
         self.play_button.setToolTip('从红线处往后播 / 暂停 (空格)')
         self.next_button = PushButton('', icon='chevron-right', size='small')
         self.next_button.setToolTip('下一帧 (→)')
-        self.next_event = PushButton('事件 ▶', size='small')
+        self.next_event = PushButton('下一事件', icon='chevron-right', size='small')
         self.next_event.setToolTip('跳到下一个事件: 切人上场、按键、松开按住的键、打点')
         self.prev_event.clicked.connect(lambda: self.eventStep.emit(-1))
         self.next_event.clicked.connect(lambda: self.eventStep.emit(1))
@@ -1098,7 +1186,13 @@ class FramePanel(QWidget):
         self.play_button.clicked.connect(self.playToggled.emit)
         for button in (self.prev_event, self.prev_button, self.play_button, self.next_button, self.next_event):
             bar.addWidget(button)
-        bar.addSpacing(8)
+        sep1 = QFrame()
+        sep1.setFrameShape(QFrame.VLine)
+        sep1.setFixedHeight(18)
+        sep1.setObjectName('stageDivider')
+        bar.addSpacing(4)
+        bar.addWidget(sep1)
+        bar.addSpacing(4)
         self.speed_buttons = {}
         for speed in SPEEDS:
             button = PushButton(f'{speed:g}×', variant='subtle', size='small')
@@ -1106,22 +1200,36 @@ class FramePanel(QWidget):
             button.clicked.connect(lambda _=False, s=speed: self.set_speed(s))
             bar.addWidget(button)
             self.speed_buttons[speed] = button
-        bar.addSpacing(8)
-        self.boxes_check = CheckBox('读屏框')
+        sep2 = QFrame()
+        sep2.setFrameShape(QFrame.VLine)
+        sep2.setFixedHeight(18)
+        sep2.setObjectName('stageDivider')
+        bar.addSpacing(4)
+        bar.addWidget(sep2)
+        bar.addSpacing(4)
+        self.boxes_check = QToolButton()
+        self.boxes_check.setObjectName('stageChip')
+        self.boxes_check.setText('读屏框')
+        self.boxes_check.setCheckable(True)
         self.boxes_check.setChecked(True)
+        self.boxes_check.setCursor(Qt.CursorShape.PointingHandCursor)
         self.boxes_check.setToolTip('画面上叠这一刻前后 0.15 秒读过的框')
         self.boxes_check.toggled.connect(self._toggle_boxes)
-        self.info_check = CheckBox('此刻信息')
+        self.info_check = QToolButton()
+        self.info_check.setObjectName('stageChip')
+        self.info_check.setText('此刻信息')
+        self.info_check.setCheckable(True)
         self.info_check.setChecked(True)
+        self.info_check.setCursor(Qt.CursorShape.PointingHandCursor)
         self.info_check.setToolTip('画面左上角叠第几圈、谁在场、这一段多久、按住什么')
         self.info_check.toggled.connect(self._toggle_info)
         bar.addWidget(self.boxes_check)
         bar.addWidget(self.info_check)
         bar.addStretch(1)
-        self.frame_label = BodyLabel('')
+        self.frame_label = BodyLabel('', role='mono')
         self.frame_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         bar.addWidget(self.frame_label)
-        layout.addLayout(bar)
+        layout.addWidget(bar_holder)
         self.view.zoomChanged.connect(lambda _: self._update_zoom_label())
         self.set_speed(DEFAULT_SPEED)
 
@@ -1362,8 +1470,8 @@ class LapStrip(QWidget):
         painter.setRenderHint(QPainter.Antialiasing)
         h = self.height()
         painter.setPen(Qt.NoPen)
-        painter.setBrush(theme.color('control'))
-        painter.drawRoundedRect(QRectF(self.rect()), 5, 5)
+        painter.setBrush(theme.color('surface_alt'))
+        painter.drawRoundedRect(QRectF(self.rect()), 6, 6)
         k = self._k()
         if not k:
             return
@@ -1373,31 +1481,38 @@ class LapStrip(QWidget):
         metrics = QFontMetrics(small)
         dark = isDarkTheme()
         for t0, t1, text, slow, _, slot in self.segments:
-            rect = QRectF(t0 * k, 0, max(1.0, (t1 - t0) * k - 1), h)
+            rect = QRectF(t0 * k + 0.5, 2, max(1.0, (t1 - t0) * k - 1.5), h - 4)
             if slot is not None:
                 color = QColor(HIDDEN_COLOR if slot == HUD_HIDDEN else SLOT_COLORS[slot % len(SLOT_COLORS)])
-                color.setAlpha(150)
+                color.setAlpha(155)
                 ink = theme.color('text')
             elif slow:
-                color, ink = QColor(248, 113, 113, 70), QColor('#F8A5A5' if dark else '#C2410C')
+                color, ink = QColor(248, 113, 113, 72), QColor('#FCA5A5' if dark else '#C2410C')
             elif text and text != '开场':
                 color, ink = theme.color('control_hover'), theme.color('text_secondary')
             else:
-                color, ink = theme.color('surface_alt'), theme.color('text_tertiary')
-            painter.fillRect(rect, color)
+                color, ink = theme.color('control'), theme.color('text_tertiary')
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(color)
+            r = min(4.0, rect.width() / 2)
+            painter.drawRoundedRect(rect, r, r)
+            if slow and rect.height() > 6:
+                bar_col = QColor('#F87171' if dark else '#DC2626')
+                painter.setBrush(bar_col)
+                painter.drawRoundedRect(QRectF(rect.x(), rect.y(), rect.width(), 2.0), 1.0, 1.0)
             if text and rect.width() >= 14:
                 painter.setPen(ink)
                 painter.drawText(rect, Qt.AlignCenter, metrics.elidedText(text, Qt.ElideRight, int(rect.width() - 4)))
         if self.view is not None:
             v0, v1 = self.view
             box = QRectF(v0 * k, 1, max(4.0, (v1 - v0) * k), h - 2)
-            fill = theme.color('text')
-            fill.setAlpha(22)
+            fill = theme.accent()
+            fill.setAlpha(32)
             painter.setBrush(fill)
-            painter.setPen(QPen(theme.color('text'), 1.5))
-            painter.drawRoundedRect(box, 4, 4)
+            painter.setPen(QPen(theme.accent(), 1.5))
+            painter.drawRoundedRect(box, 5, 5)
         if self.cursor_t is not None:
-            painter.setPen(QPen(QColor('#E04848'), 2))
+            painter.setPen(QPen(QColor('#F87171' if dark else '#E04848'), 2))
             x = self.cursor_t * k
             painter.drawLine(QPointF(x, 0), QPointF(x, h))
 
@@ -1481,12 +1596,12 @@ class NowPanel(Card):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         head = QHBoxLayout()
-        head.setContentsMargins(14, 10, 14, 4)
+        head.setContentsMargins(14, 12, 14, 6)
         head.setSpacing(8)
-        head.addWidget(BodyLabel('此刻', role='strong'))
-        self.time_label = BodyLabel('', role='secondary')
-        head.addWidget(self.time_label)
+        head.addWidget(BodyLabel('此刻', role='subtitle'))
         head.addStretch(1)
+        self.time_label = BodyLabel('', role='mono')
+        head.addWidget(self.time_label)
         outer.addLayout(head)
 
         scroll = ScrollArea()
@@ -1496,49 +1611,58 @@ class NowPanel(Card):
         scroll.setStyleSheet('QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }')
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(14, 4, 14, 10)
-        layout.setSpacing(4)
+        layout.setContentsMargins(12, 4, 12, 10)
+        layout.setSpacing(8)
 
-        def section(title):
-            label = BodyLabel(title, role='section')
-            layout.addSpacing(6)
-            layout.addWidget(label)
-            return label
+        def make_card(title):
+            card = QFrame()
+            card.setObjectName('nowSectionCard')
+            cl = QVBoxLayout(card)
+            cl.setContentsMargins(10, 8, 10, 8)
+            cl.setSpacing(4)
+            lbl = BodyLabel(title, role='section')
+            cl.addWidget(lbl)
+            layout.addWidget(card)
+            return card, cl, lbl
 
-        def text_label():
+        def text_label(parent_layout):
             label = BodyLabel('')
             label.setTextFormat(Qt.RichText)
             label.setWordWrap(True)
             label.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.LinksAccessibleByMouse)
-            layout.addWidget(label)
+            parent_layout.addWidget(label)
             return label
 
-        section('读屏')
-        self.reads_label = text_label()
-        self.more_label = text_label()
+        _, reads_cl, _ = make_card('读屏')
+        self.reads_label = text_label(reads_cl)
+        self.more_label = text_label(reads_cl)
         self.more_label.setWordWrap(False)
         self.more_label.linkActivated.connect(lambda _: self.set_lanes(True))
-        section(f'前后 {NOW_LOG_WINDOW:g} 秒日志')
-        self.logs_label = text_label()
-        section('接下来')
-        self.next_label = text_label()
-        self.crop_title = section('读屏原图')
+
+        _, logs_cl, _ = make_card(f'前后 {NOW_LOG_WINDOW:g} 秒日志')
+        self.logs_label = text_label(logs_cl)
+
+        _, next_cl, _ = make_card('接下来')
+        self.next_label = text_label(next_cl)
+
+        self.crop_card, crop_cl, self.crop_title = make_card('读屏原图')
         self.crop_view = CropView()
-        layout.addWidget(self.crop_view)
+        crop_cl.addWidget(self.crop_view)
         self.crop_text = BodyLabel('', role='secondary')
         self.crop_text.setWordWrap(True)
         self.crop_text.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        layout.addWidget(self.crop_text)
+        crop_cl.addWidget(self.crop_text)
         layout.addStretch(1)
         scroll.setWidget(body)
         outer.addWidget(scroll, 1)
 
         buttons = QHBoxLayout()
-        buttons.setContentsMargins(14, 6, 14, 10)
-        self.events_button = PushButton('事件表', size='small')
+        buttons.setContentsMargins(12, 6, 12, 12)
+        buttons.setSpacing(6)
+        self.events_button = PushButton('事件表', icon='tasks', size='small')
         self.events_button.setToolTip('在下面展开事件表(能过滤)和分圈对比')
         self.events_button.clicked.connect(lambda: self.set_drawer(not self.drawer_on))
-        self.lanes_button = PushButton('全部泳道', size='small')
+        self.lanes_button = PushButton('全部泳道', icon='layers', size='small')
         self.lanes_button.setToolTip('时间线画全: 出招、鼠标单独一条、每一处读屏、全部日志')
         self.lanes_button.clicked.connect(lambda: self.set_lanes(not self.lanes_on))
         for button in (self.events_button, self.lanes_button):
@@ -1659,11 +1783,13 @@ class NowPanel(Card):
         self.crop_text.setText(text)
         self.crop_text.setVisible(bool(text))
         self.crop_title.setVisible(bool(text))
+        self.crop_card.setVisible(bool(text))
 
     def show_event(self, event):
         if not isinstance(event, dict) or event.get('e') not in ('read', 'mark') or self.media is None:
             return
         entry, exact = self.media.crop_for(event)
+        self.crop_card.setVisible(True)
         self.crop_title.setVisible(True)
         if entry is None:
             self._clear_crop(f"{event.get('name')}: 这一处没存原图(框太大、没给框、或者这局没开「存读屏那块原图」)。")
@@ -1804,8 +1930,8 @@ class AxisRecorderTab(QWidget):
         refresh.clicked.connect(lambda: self.refresh(force=True))
         self.pack_button = PushButton('打包反馈', variant='tonal')
         self.pack_button.clicked.connect(self._pack_feedback)
-        self.more_button = PushButton('⋯')
-        self.more_button.setToolTip('打开反馈包、打开文件夹、清空导出原图')
+        self.more_button = PushButton('', icon='gear')
+        self.more_button.setToolTip('更多操作: 打开反馈包、打开文件夹、清空导出原图')
         self.more_menu = QMenu(self)
         self.import_action = self.more_menu.addAction('打开反馈包…', self._open_feedback)
         self.import_action.setToolTip('选别人发来的反馈包 zip, 解压到记录目录下的 imported 文件夹(只留最近 10 个)直接打开看,\n'
@@ -1824,11 +1950,18 @@ class AxisRecorderTab(QWidget):
             top.addWidget(widget)
         layout.addLayout(top)
 
-        # 常驻一行: 总时长、结束原因、分圈; 队伍/分辨率/按键读屏次数/各角色统计放悬停提示
+        # 常驻一条摘要信息条: 总时长、结束原因、分圈; 队伍/分辨率/按键读屏次数/各角色统计放悬停提示
+        summary_bar = QFrame()
+        summary_bar.setObjectName('recorderSummaryBar')
+        summary_layout = QHBoxLayout(summary_bar)
+        summary_layout.setContentsMargins(12, 6, 12, 6)
+        summary_layout.setSpacing(8)
         self.summary = BodyLabel('', role='secondary')
         self.summary.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.summary.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        layout.addWidget(self.summary)
+        summary_layout.addWidget(self.summary, 1)
+        self.summary_bar = summary_bar
+        layout.addWidget(summary_bar)
 
         # 中间: 画面(主角) | 此刻
         self.frame_panel = FramePanel()
@@ -1879,23 +2012,23 @@ class AxisRecorderTab(QWidget):
         # 收着的: 事件表(能过滤) / 分圈对比 / 两局对比
         self.drawer = QWidget()
         bottom_layout = QVBoxLayout(self.drawer)
-        bottom_layout.setContentsMargins(0, 0, 0, 0)
+        bottom_layout.setContentsMargins(0, 2, 0, 0)
+        bottom_layout.setSpacing(6)
         bar = QHBoxLayout()
-        self.pages = QStackedWidget()
-        if SegmentedWidget is not None:
-            self.switch = SegmentedWidget()
-            self.switch.addItem('events', '事件', lambda: self._show_page(0))
-            self.switch.addItem('laps', '分圈对比', lambda: self._show_page(1))
-            self.switch.addItem('compare', '两局对比', lambda: self._show_page(2))
-            self.switch.setCurrentItem('events')
-        else:
-            self.switch = ComboBox()
-            self.switch.addItems(['事件', '分圈对比', '两局对比'])
-            self.switch.currentIndexChanged.connect(self._show_page)
-        self.switch.setFixedWidth(270)
+        bar.setSpacing(8)
+        self.pages = AnimatedStackedWidget(Qt.Orientation.Horizontal)
+        self.switch = TabStrip('pill')
+        self._page_keys = ('events', 'laps', 'compare')
+        self.switch.add_tab('events', '事件')
+        self.switch.add_tab('laps', '分圈对比')
+        self.switch.add_tab('compare', '两局对比')
+        self.switch.set_current('events')
+        self.switch.current_changed.connect(lambda key: self._show_page(self._page_keys.index(key)))
         bar.addWidget(self.switch)
         self.filter = SearchLineEdit()
         self.filter.setPlaceholderText('过滤: 输入角色名、按键、模板名、函数名、日志内容…')
+        self.filter.setClearButtonEnabled(True)
+        self.filter.addAction(kit_icon('search', 'text_tertiary'), SearchLineEdit.ActionPosition.LeadingPosition)
         bar.addWidget(self.filter, 100)
         bar.addStretch(1)  # 分圈页把过滤框藏起来时撑住, 免得切换条被拉满一整行
         bottom_layout.addLayout(bar)
@@ -1910,10 +2043,12 @@ class AxisRecorderTab(QWidget):
         self.table = TableView()
         self.table.setModel(self.proxy)
         self.table.setWordWrap(False)
+        self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(26)
+        self.table.verticalHeader().setDefaultSectionSize(28)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.Interactive)
         header.setStretchLastSection(True)
@@ -1923,11 +2058,13 @@ class AxisRecorderTab(QWidget):
         lap_page = QWidget()
         lap_layout = QVBoxLayout(lap_page)
         lap_layout.setContentsMargins(0, 0, 0, 0)
-        self.lap_hint = BodyLabel()
+        self.lap_hint = BodyLabel('', role='secondary')
         self.lap_hint.setWordWrap(True)
         lap_layout.addWidget(self.lap_hint)
         self.lap_table = TableWidget()
         self.lap_table.setWordWrap(False)
+        self.lap_table.setShowGrid(False)
+        self.lap_table.setAlternatingRowColors(True)
         self.lap_table.verticalHeader().setVisible(False)
         self.lap_table.verticalHeader().setDefaultSectionSize(28)
         self.lap_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -1946,15 +2083,15 @@ class AxisRecorderTab(QWidget):
         self.compare_box.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.compare_box.currentIndexChanged.connect(self._on_compare_selected)
         compare_bar.addWidget(self.compare_box, 1)
-        self.compare_refresh = PushButton('刷新对比')
+        self.compare_refresh = PushButton('刷新对比', icon='refresh', size='small')
         self.compare_refresh.clicked.connect(lambda: self._update_compare(force=True))
-        self.compare_copy = PushButton('复制文本')
+        self.compare_copy = PushButton('复制文本', icon='file', size='small')
         self.compare_copy.clicked.connect(self._copy_compare)
         for widget in (self.compare_refresh, self.compare_copy):
             widget.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             compare_bar.addWidget(widget)
         compare_layout.addLayout(compare_bar)
-        self.compare_hint = BodyLabel()
+        self.compare_hint = BodyLabel('', role='secondary')
         self.compare_hint.setWordWrap(True)
         self.compare_hint.setTextInteractionFlags(Qt.TextSelectableByMouse)
         compare_layout.addWidget(self.compare_hint)
@@ -1962,8 +2099,10 @@ class AxisRecorderTab(QWidget):
         self.compare_table.setColumnCount(4)
         self.compare_table.setHorizontalHeaderLabels(['指标', '基准(A)', '当前(B)', '变化(B-A)'])
         self.compare_table.setWordWrap(False)
+        self.compare_table.setShowGrid(False)
+        self.compare_table.setAlternatingRowColors(True)
         self.compare_table.verticalHeader().setVisible(False)
-        self.compare_table.verticalHeader().setDefaultSectionSize(26)
+        self.compare_table.verticalHeader().setDefaultSectionSize(28)
         self.compare_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.compare_table.setSelectionMode(QAbstractItemView.SingleSelection)
         compare_header = self.compare_table.horizontalHeader()
@@ -1999,8 +2138,62 @@ class AxisRecorderTab(QWidget):
         self.timer.setInterval(TICK_MS)
         self.timer.timeout.connect(self._tick)
         self.timer.start()
+        self._apply_local_qss()
+        theme.changed.connect(self._on_theme_changed)
         self._fit_progress()
         self.refresh(force=True)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.canvas._resize()
+
+    def _on_theme_changed(self):
+        self._apply_local_qss()
+        self.canvas.update()
+        self.lap_strip.update()
+        self.now_panel.crop_view.update()
+        self.frame_panel.view.update()
+
+    def _apply_local_qss(self):
+        accent = theme.accent()
+        tokens = theme.tokens()
+        qss = f'''
+QFrame#recorderSummaryBar {{
+    background: {tokens['surface_alt']};
+    border: 1px solid {tokens['border']};
+    border-radius: 8px;
+}}
+QFrame#stageBar {{
+    background: {tokens['surface']};
+    border: 1px solid {tokens['border']};
+    border-radius: 9px;
+}}
+QFrame#stageDivider {{
+    color: {tokens['border_strong']};
+}}
+QToolButton#stageChip {{
+    background: {tokens['control']};
+    border: 1px solid {tokens['border']};
+    border-radius: 7px;
+    padding: 3px 9px;
+    font-size: 12px;
+    color: {tokens['text_secondary']};
+}}
+QToolButton#stageChip:hover {{ background: {tokens['control_hover']}; color: {tokens['text']}; }}
+QToolButton#stageChip:checked {{
+    background: {rgba(accent, 0.16)};
+    border-color: {rgba(accent, 0.6)};
+    color: {tokens['text']};
+    font-weight: 600;
+}}
+QFrame#nowSectionCard {{
+    background: {tokens['surface_alt']};
+    border: 1px solid {tokens['border']};
+    border-radius: 10px;
+}}
+'''
+        for w in (self.frame_panel, self.now_panel, self.summary_bar):
+            w.setStyleSheet(qss)
 
     # ---------- 数据 ----------
 

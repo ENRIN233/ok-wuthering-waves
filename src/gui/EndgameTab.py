@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QLayout, QLineEdit,
     QListWidget, QListWidgetItem, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget, QTableWidgetItem,
@@ -35,13 +35,15 @@ from PySide6.QtWidgets import (
 
 from ok import Logger, og
 from ok.ui.qt.kit.buttons import Button
+from ok.ui.qt.kit.cards import Card as KitCard, SettingGroup, SettingRow
 from ok.ui.qt.kit.feedback import show_toast
 from ok.ui.qt.kit.icons import icon
 from ok.ui.qt.kit.inputs import ComboBox, NumberBox
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.popover import Popover
+from ok.ui.qt.kit.switch import Switch
 from ok.ui.qt.kit.tabs import TabStrip
-from ok.ui.qt.kit.theme import rgba, theme
+from ok.ui.qt.kit.theme import rgba, set_style_property, theme
 from ok.ui.qt.widget.CustomTab import CustomTab
 from ok.util.config import Config
 from src.char.BaseChar import Elements
@@ -81,27 +83,32 @@ logger = Logger.get_logger(__name__)
 
 MODES = (MODE_TOWER, MODE_MATRIX, MODE_WASTES)
 MODE_TABS = {MODE_TOWER: '深塔', MODE_MATRIX: '矩阵', MODE_WASTES: '海墟'}
-PLAN_COLUMNS = ('位置', '建议', '队伍(一二三号位)', '用哪份轴', '增幅', '类别/来源', '代码', '提示')
-SUGGEST_COLUMN = 1  # 这格实际要上的队(和「队伍」那格一致), 只画头像
-TEAM_COLUMN = 2  # 点开挑人
-AXIS_COLUMN = 3  # 点开挑这队的轴
-BUFF_COLUMN = 4  # 矩阵: 每队选哪张增幅回路; 海墟: 每队带哪个信物; 深塔藏起来
+MODE_TITLES = {
+    MODE_TOWER: '深境 & 逆境深塔',
+    MODE_MATRIX: '奇点矩阵 · 多队攻坚',
+    MODE_WASTES: '冥歌海墟 · 航道讨伐',
+}
+MODE_RUN_LABELS = {MODE_TOWER: '开始自动深塔', MODE_MATRIX: '开始自动矩阵', MODE_WASTES: '开始自动海墟'}
+PLAN_COLUMNS = ('位置', '队伍(一二三号位)', '用哪份轴', '增幅', '类别 · 代码', '提示')
+TEAM_COLUMN = 1  # 点开挑人
+AXIS_COLUMN = 2  # 点开挑这队的轴
+BUFF_COLUMN = 3  # 矩阵: 每队选哪张增幅回路; 海墟: 每队带哪个信物; 深塔藏起来
 BUFF_HEADERS = {MODE_MATRIX: '增幅', MODE_WASTES: '信物'}
 WASTES_LEVEL_TIPS = {**{level: '禁忌海域' for level in range(1, 7)}, 7: '再生海域(复写到第 8 层)',
                      8: '再生海域(复写到第 8 层)', WASTES_ENDLESS: '按分算, 信物不限次数'}  # 9~11: 再生海域
-KIND_COLUMN = 5
-CODE_COLUMN = 6
-HINT_COLUMN = 7
+KIND_COLUMN = 4
+HINT_COLUMN = 5
 HEAD_FOLDER = Path('assets') / 'char_heads'
-HEAD_SIZE = 56
-TILE_WIDTH = 92
+HEAD_SIZE = 54
+TILE_WIDTH = 80
 TEAM_HEAD_SIZE = 32
 TEAM_HEAD_GAP = 2
 MEMBER_ICON_SIZE = 20
 CHAIN_ITEMS = ['?'] + [f'{chain}链' for chain in range(7)]
 AXIS_TITLE_CHARS = 26
 TEAM_CELL_HEAD = 26  # 「队伍」那格的头像
-PICK_COMBO_CHARS = 30  # 「用哪份轴」那格的宽度(字数); 全名看选轴面板和悬停提示
+PICK_COMBO_CHARS = 28  # 「用哪份轴」那格的宽度(字数); 全名看选轴面板和悬停提示
+ROSTER_PREVIEW_MAX = 14
 # 漂泊者形态角标: 元素色圆点 + 一个字
 ELEMENT_COLORS = {
     Elements.SPECTRO: '#D9A520', Elements.WIND: '#2FA67A', Elements.HAVOC: '#B4306A', Elements.ELECTRIC: '#8457E0',
@@ -190,19 +197,29 @@ def screen_ratio(widget=None):
 
 
 def head_pixmap(class_name, size=HEAD_SIZE, ratio=1.0, rover_form=None):
-    """size 是逻辑像素: 按 ratio 倍的物理像素从 128x128 原图缩下来再标上倍率, 高缩放屏上不会被放大发糊。"""
+    """size 是逻辑像素: 按 ratio 倍的物理像素从 128x128 原图缩下来并裁圆角, 高缩放屏上清晰锐利。"""
     key = (class_name, size, round(ratio, 3), rover_form)
     cached = _pixmap_cache.get(key)
     if cached is not None:
         return cached
     physical = max(1, round(size * ratio))
     source = QPixmap(str(HEAD_FOLDER / f'{class_name}.png'))
+    pixmap = QPixmap(physical, physical)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    path = QPainterPath()
+    radius = max(4.0, physical * 0.18)
+    path.addRoundedRect(QRectF(0, 0, physical, physical), radius, radius)
+    painter.setClipPath(path)
     if source.isNull():
-        pixmap = QPixmap(physical, physical)
-        pixmap.fill(Qt.GlobalColor.gray)
+        painter.fillRect(0, 0, physical, physical, Qt.GlobalColor.gray)
     else:
-        pixmap = source.scaled(physical, physical, Qt.AspectRatioMode.KeepAspectRatio,
+        scaled = source.scaled(physical, physical, Qt.AspectRatioMode.KeepAspectRatio,
                                Qt.TransformationMode.SmoothTransformation)
+        painter.drawPixmap(0, 0, scaled)
+    painter.end()
     pixmap.setDevicePixelRatio(ratio)
     if rover_form in ROVER_BADGES:
         _draw_rover_badge(pixmap, size, rover_form)
@@ -279,46 +296,99 @@ def kind_text(entry):
     return f'{entry.kind_label} · {entry.source_label}'
 
 
-class CharTile(QFrame):
-    """一个角色(或漂泊者的一种形态): 头像(点一下切换用不用) + 名字 + 命座下拉(不用时灰着, 命座照样记着)。"""
+class ChainPopover(Popover):
+    """全局复用的轻量共鸣链选单: 点角色卡的链度角标弹出, 一排 8 个胶囊按钮(`?` / `0~6链`)一键点选。"""
+    picked = Signal(object, object)  # (key, chain: int | None)
 
-    def __init__(self, key, title, tooltip, pixmap, on_owned, on_chain, parent=None):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._key = None
+        self._buttons = {}
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(4)
+        for index, label in enumerate(CHAIN_ITEMS):
+            chain = None if index == 0 else index - 1
+            btn = QToolButton(self)
+            btn.setObjectName('chainOption')
+            btn.setCheckable(True)
+            btn.setText(label)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setMinimumSize(34, 28)
+            btn.clicked.connect(lambda _checked=False, c=chain: self._choose(c))
+            layout.addWidget(btn)
+            self._buttons[chain] = btn
+        self.setFixedSize(self.sizeHint())
+
+    def open_for(self, anchor, key, current_chain):
+        self._key = key
+        for chain, btn in self._buttons.items():
+            btn.blockSignals(True)
+            btn.setChecked(chain == current_chain)
+            btn.blockSignals(False)
+        self.setStyleSheet(_chain_pop_qss())
+        self.popup(anchor, above=False, gap=4)
+
+    def _choose(self, chain):
+        key, self._key = self._key, None
+        self.close_popover()
+        if key is not None:
+            self.picked.emit(key, chain)
+
+
+class CharTile(QFrame):
+    """一个角色(或漂泊者的一种形态): 圆角图鉴卡, 点头像切换用不用, 底部胶囊点选共鸣链。"""
+
+    def __init__(self, key, title, tooltip, pixmap, on_owned, on_chain_click, parent=None):
         super().__init__(parent)
         self.key = key
+        self._owned = False
+        self._chain = None
+        self._on_owned = on_owned
+        self._on_chain_click = on_chain_click
+        self.setObjectName('charTile')
+        self.setProperty('owned', False)
         self.setFixedWidth(TILE_WIDTH)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
+        layout.setContentsMargins(6, 7, 6, 6)
+        layout.setSpacing(4)
         head = QIcon()
         head.addPixmap(pixmap, QIcon.Mode.Normal, QIcon.State.On)
-        head.addPixmap(dimmed(pixmap), QIcon.Mode.Normal, QIcon.State.Off)
+        head.addPixmap(dimmed(pixmap, 0.32), QIcon.Mode.Normal, QIcon.State.Off)
         self.button = QToolButton(self)
+        self.button.setObjectName('charHeadBtn')
         self.button.setCheckable(True)
         self.button.setAutoRaise(True)
         self.button.setIcon(head)
         self.button.setIconSize(QSize(HEAD_SIZE, HEAD_SIZE))
+        self.button.setFixedSize(HEAD_SIZE + 6, HEAD_SIZE + 6)
         self.button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.button.setToolTip(tooltip)
         layout.addWidget(self.button, 0, Qt.AlignmentFlag.AlignHCenter)
         self.name_label = QLabel(title, self)
+        self.name_label.setObjectName('charNameLabel')
         self.name_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.name_label)
-        self.chain_combo = ComboBox(CHAIN_ITEMS, parent=self)
-        self.chain_combo.setToolTip('共鸣链(命座)。? = 不知道: 配队时不排除, 只提示')
-        layout.addWidget(self.chain_combo)
+        self.chain_button = QToolButton(self)
+        self.chain_button.setObjectName('chainBadge')
+        self.chain_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.chain_button.setFixedHeight(22)
+        self.chain_button.setToolTip('共鸣链(命座), 点击快捷选择; ? = 不知道(配队时不排除只提示)')
+        layout.addWidget(self.chain_button, 0, Qt.AlignmentFlag.AlignHCenter)
         self.button.toggled.connect(lambda checked: on_owned(key, checked))
-        self.chain_combo.currentIndexChanged.connect(
-            lambda index: on_chain(key, None if index <= 0 else index - 1))
+        self.chain_button.clicked.connect(lambda: on_chain_click(self.chain_button, self.key, self._chain))
 
     def set_state(self, owned, chain):
-        for widget in (self.button, self.chain_combo):
-            widget.blockSignals(True)
-        self.button.setChecked(owned)
-        self.chain_combo.setCurrentIndex(0 if chain is None else chain + 1)
-        self.chain_combo.setEnabled(owned)
-        self.name_label.setEnabled(owned)
-        for widget in (self.button, self.chain_combo):
-            widget.blockSignals(False)
+        self._owned = bool(owned)
+        self._chain = chain
+        self.button.blockSignals(True)
+        self.button.setChecked(self._owned)
+        self.button.blockSignals(False)
+        self.chain_button.setText('?' if chain is None else f'{chain}链')
+        self.chain_button.setEnabled(self._owned)
+        self.name_label.setEnabled(self._owned)
+        set_style_property(self, 'owned', self._owned)
+        set_style_property(self.chain_button, 'unset', self._owned and chain is None)
 
 
 class MemberPicker(QWidget):
@@ -378,18 +448,19 @@ TAG_ROLE = Qt.ItemDataRole.UserRole + 2
 GROUP_ROLE = Qt.ItemDataRole.UserRole + 3
 AXIS_ROLE = Qt.ItemDataRole.UserRole + 4  # 这行点了顺便钉住的轴(本地配队行)
 PICK_QSS = '''
-QToolButton#pickHead {{ background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 1px; }}
+QToolButton#pickHead {{ background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 2px; }}
 QToolButton#pickHead:hover {{ background: {hover}; }}
 QToolButton#pickHead:checked {{ background: {soft}; border-color: {accent}; }}
 QToolButton#pickChip {{ background: {control}; border: 1px solid {border}; border-radius: 12px; padding: 3px 12px; }}
 QToolButton#pickChip:hover {{ background: {hover}; }}
-QToolButton#pickChip:checked {{ background: {soft}; border-color: {accent}; }}
+QToolButton#pickChip:checked {{ background: {soft}; border-color: {accent}; font-weight: 600; }}
 QListWidget#axisPickList {{ background: transparent; border: 0; outline: 0; }}
 QListWidget#axisPickList::item {{ border-radius: 8px; }}
 QListWidget#axisPickList::item:hover {{ background: {hover}; }}
 QListWidget#axisPickList::item:selected {{ background: {strong}; }}
-QToolButton#teamSlot {{ background: {control}; border: 1px dashed {border}; border-radius: 10px; padding: 4px; }}
-QToolButton#teamSlot:hover {{ background: {hover}; }}
+QToolButton#teamSlot {{ background: {control}; border: 1px dashed {border}; border-radius: 10px; padding: 5px; }}
+QToolButton#teamSlot[filled="true"] {{ background: {surface}; border: 1px solid {border}; }}
+QToolButton#teamSlot:hover {{ background: {hover}; border-color: {accent}; }}
 '''
 TEAM_PANEL_WIDTH = 720
 TEAM_HEAD = 36  # 选人面板里每个人的头像
@@ -513,8 +584,8 @@ class PickDelegate(QStyledItemDelegate):
         rect = opt.rect.adjusted(10, 0, -10, 0)
         painter.save()
         if index.data(GROUP_ROLE):
-            painter.setPen(QPen(theme.color('border_strong'), 1))
-            painter.drawLine(rect.left(), opt.rect.top(), rect.right(), opt.rect.top())
+            painter.setPen(QPen(theme.color('border'), 1))
+            painter.drawLine(rect.left() + 4, opt.rect.top(), rect.right() - 4, opt.rect.top())
         icon_width = PICK_ROW_HEAD * 3 + TEAM_HEAD_GAP * 2
         if not item_icon.isNull():
             top = rect.top() + (rect.height() - PICK_ROW_HEAD) // 2
@@ -524,25 +595,41 @@ class PickDelegate(QStyledItemDelegate):
         main_color = theme.color('text' if enabled else 'text_tertiary')
         minor_color = theme.color('text_secondary' if enabled else 'text_tertiary')
         small = QFont(opt.font)
-        small.setPixelSize(12)
+        small.setPixelSize(11)
         small_metrics, metrics = QFontMetrics(small), QFontMetrics(opt.font)
         tag = index.data(TAG_ROLE) or ''
         detail = index.data(DETAIL_ROLE) or ''
         x = rect.left() + (icon_width + 12 if not item_icon.isNull() else 0)
-        tag_width = small_metrics.horizontalAdvance(tag) + 12 if tag else 0
+        tag_pad = 14
+        tag_width = small_metrics.horizontalAdvance(tag) + tag_pad if tag else 0
+        gap_to_tag = 8 if tag else 0
         if detail:
-            title_rect = QRect(x, rect.top() + 6, rect.right() - x - tag_width, 20)
+            title_rect = QRect(x, rect.top() + 6, rect.right() - x - tag_width - gap_to_tag, 20)
         else:
-            title_rect = QRect(x, rect.top(), rect.right() - x - tag_width, rect.height())
+            title_rect = QRect(x, rect.top(), rect.right() - x - tag_width - gap_to_tag, rect.height())
         align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         painter.setFont(opt.font)
         painter.setPen(main_color)
         painter.drawText(title_rect, align, metrics.elidedText(title, Qt.TextElideMode.ElideRight, title_rect.width()))
+        if tag:
+            pill_rect = QRectF(rect.right() - tag_width, title_rect.top() + 1, tag_width, 18)
+            if '本地' in tag or '存档' in tag:
+                pill_tint = theme.color('success')
+            elif '需下载' in tag:
+                pill_tint = theme.accent()
+            else:
+                pill_tint = theme.color('text_secondary')
+            pill_bg = QColor(pill_tint)
+            pill_bg.setAlpha(28 if theme.is_dark() else 22)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(pill_bg)
+            painter.drawRoundedRect(pill_rect, 6, 6)
+            painter.setFont(small)
+            painter.setPen(pill_tint if ('本地' in tag or '需下载' in tag or '存档' in tag) else minor_color)
+            painter.drawText(pill_rect, Qt.AlignmentFlag.AlignCenter, tag)
         painter.setFont(small)
         painter.setPen(minor_color)
-        if tag:
-            painter.drawText(QRect(rect.right() - tag_width, title_rect.top(), tag_width, title_rect.height()),
-                             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, tag)
         if detail:
             detail_rect = QRect(x, rect.top() + 27, rect.right() - x, 18)
             painter.drawText(detail_rect, align,
@@ -982,14 +1069,16 @@ class TeamPicker(Popover):
             button.setChecked(chosen)
             button.setEnabled(chosen or self._addable(unit))
         for index, button in enumerate(self.slot_buttons):
-            if index < len(self.selected):
+            filled = index < len(self.selected)
+            set_style_property(button, 'filled', filled)
+            if filled:
                 name, form = self.selected[index]
                 button.setIcon(QIcon(head_pixmap(name, TEAM_SLOT_HEAD, self.ratio, form)))
                 button.setText(member_zh(name, form))
                 button.setToolTip('点一下拿掉')
             else:
                 button.setIcon(icon('users', 'text_tertiary'))
-                button.setText('—')
+                button.setText(f'{index + 1}号位')
                 button.setToolTip('在下面点头像加人')
         self.confirm_button.setEnabled(len(self.selected) == 3)
         self._refill()
@@ -1084,8 +1173,129 @@ class TeamPicker(Popover):
 def _pick_qss():
     accent = theme.accent()
     tokens = theme.tokens()
-    return PICK_QSS.format(hover=tokens['control_hover'], control=tokens['control'], border=tokens['border_strong'],
+    return PICK_QSS.format(hover=tokens['control_hover'], control=tokens['control'],
+                           surface=tokens['surface'], border=tokens['border_strong'],
                            accent=accent.name(), soft=rgba(accent, 0.16), strong=rgba(accent, 0.30))
+
+
+def _chain_pop_qss():
+    accent = theme.accent()
+    tokens = theme.tokens()
+    return f'''
+QToolButton#chainOption {{
+    background: {tokens['control']}; border: 1px solid {tokens['border']};
+    border-radius: 7px; padding: 2px 6px; font-size: 12px; color: {tokens['text']};
+}}
+QToolButton#chainOption:hover {{ background: {tokens['control_hover']}; border-color: {tokens['border_strong']}; }}
+QToolButton#chainOption:checked {{
+    background: {rgba(accent, 0.22)}; border-color: {accent.name()}; color: {tokens['text']}; font-weight: 600;
+}}
+'''
+
+
+def _endgame_qss():
+    accent = theme.accent()
+    tokens = theme.tokens()
+    return f'''
+QFrame#heroCard {{
+    background: {tokens['surface']};
+    border: 1px solid {tokens['border']};
+    border-top: 1px solid {rgba(QColor('#FFFFFF'), 0.10 if theme.is_dark() else 0.6)};
+    border-radius: 14px;
+}}
+QFrame#heroStatusBox {{
+    background: {tokens['surface_alt']};
+    border: 1px solid {tokens['border']};
+    border-radius: 8px;
+}}
+QLabel#heroDot {{ border-radius: 4px; background: {tokens['text_tertiary']}; }}
+QLabel#heroDot[active="true"] {{ background: {tokens['success']}; }}
+QFrame#charTile {{
+    background: {tokens['surface_alt']};
+    border: 1px solid {tokens['border']};
+    border-radius: 10px;
+}}
+QFrame#charTile:hover {{
+    border-color: {tokens['border_strong']};
+    background: {tokens['control_hover']};
+}}
+QFrame#charTile[owned="true"] {{
+    background: {rgba(accent, 0.08 if theme.is_dark() else 0.06)};
+    border-color: {rgba(accent, 0.45)};
+}}
+QFrame#charTile[owned="true"]:hover {{
+    background: {rgba(accent, 0.14 if theme.is_dark() else 0.10)};
+    border-color: {accent.name()};
+}}
+QToolButton#charHeadBtn {{
+    background: transparent; border: 0; border-radius: 10px; padding: 2px;
+}}
+QLabel#charNameLabel {{
+    font-size: 12px; font-weight: 500;
+}}
+QToolButton#chainBadge {{
+    background: {tokens['control']};
+    border: 1px solid {tokens['border']};
+    border-radius: 10px;
+    padding: 0 8px;
+    font-size: 11px;
+    color: {tokens['text_secondary']};
+}}
+QToolButton#chainBadge:hover:enabled {{
+    background: {tokens['control_hover']};
+    border-color: {accent.name()};
+    color: {tokens['text']};
+}}
+QToolButton#chainBadge[unset="true"] {{
+    color: {tokens['warning']};
+    border-color: {rgba(QColor(tokens['warning']), 0.45)};
+}}
+QToolButton#chainBadge:disabled {{
+    background: transparent;
+    border-color: transparent;
+    color: {tokens['text_disabled']};
+}}
+QToolButton#levelChip {{
+    background: {tokens['control']};
+    border: 1px solid {tokens['border_strong']};
+    border-radius: 8px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    color: {tokens['text_secondary']};
+}}
+QToolButton#levelChip:hover {{
+    background: {tokens['control_hover']};
+    color: {tokens['text']};
+}}
+QToolButton#levelChip:checked {{
+    background: {rgba(accent, 0.18)};
+    border-color: {rgba(accent, 0.65)};
+    color: {tokens['text']};
+    font-weight: 600;
+}}
+QTableWidget#planTable {{
+    background: {tokens['surface_alt']};
+    border: 1px solid {tokens['border']};
+    border-radius: 10px;
+    gridline-color: transparent;
+}}
+QTableWidget#planTable::item {{
+    padding: 6px 10px;
+    border-bottom: 1px solid {tokens['separator']};
+}}
+QTableWidget#planTable QComboBox {{
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 0 4px 0 6px;
+    min-height: 32px;
+}}
+QTableWidget#planTable QComboBox:hover, QTableWidget#planTable QComboBox:focus {{
+    background: {tokens['control_hover']};
+    border-color: {tokens['border_strong']};
+}}
+'''
 
 
 class EndgameTab(CustomTab):
@@ -1103,6 +1313,7 @@ class EndgameTab(CustomTab):
         self.plan = None
         self.tiles = {}
         self.copy_pickers = {}
+        self._roster_collapsed = bool(self.options.get('roster_collapsed', False))
         self.save_timer = QTimer(self)
         self.save_timer.setSingleShot(True)
         self.save_timer.setInterval(300)
@@ -1114,33 +1325,95 @@ class EndgameTab(CustomTab):
         self.tower_timer.timeout.connect(self._refresh_wastes_state)
         self.wastes_cache = None  # (本期金色信物, 每格怪的抗性): 自动海墟打本时存的, 用到时读, 打完/再打开这页重读
         self._wastes_active = False
+        self.chain_popover = ChainPopover(self)
+        self.chain_popover.picked.connect(self._on_chain)
         self.axis_picker = AxisPicker(self)
         self.axis_picker.chosen.connect(self._on_pick_chosen)
         self.team_picker = TeamPicker(self)
         self.team_picker.chosen.connect(self._on_team_chosen)
         self.team_picker.removed.connect(self._on_team_removed)
-        self.suggested = {}  # {位置键: TeamPick}: 不算手选的、程序自己排的(提示「跟着换了」、建议那格悬停用)
+        self.suggested = {}  # {位置键: TeamPick}: 不算手选的、程序自己排的(提示「跟着换了」、悬停用)
         self._axis_groups = (None, {})  # (哪次配队, {(三个人, 漂泊者形态): 这队能用的轴}): 同一次配队的几格共用
         self._team_rows = (None, [])  # (哪次配队, 选人面板「现成的队」)
         self._local_entries = (None, [])  # (目录是哪次刷新的, 本地队伍代码): 改命座重排不用重读文件
         self._buff_titles = {}  # 子模式 -> 增幅回路卡名(_show_plan 每次重读)
 
-        # 三个本各一个页签; 用人三个本共用, 下面的配队、自动打跟着页签换成那个本的
+        # 三个本各一个页签 + 顶部驾驶舱(开始按钮直接可达, 不必滚到页面最底)
         self.mode_tabs = TabStrip('underline')
         for mode in MODES:
             self.mode_tabs.add_tab(mode, MODE_TABS[mode])
         stored_mode = self.options.get('mode', MODE_TOWER)
         self.mode_tabs.set_current(stored_mode if stored_mode in MODES else MODE_TOWER)
         self.add_widget(self.mode_tabs)
-        self.add_card('用人', self._build_roster_card())
+        self.hero_card = self._build_hero_card()
+        self.add_widget(self.hero_card)
+
+        self.roster_card = self.add_card('用人', self._build_roster_card())
+        self.roster_card.add_top_widget(self.roster_summary)
+        self.roster_card.add_top_widget(self.roster_toggle_button)
         self.add_card('推荐配队', self._build_plan_card())
-        self.tower_card = self.add_card('自动深塔', self._build_tower_run_card())
-        self.matrix_card = self.add_card('自动矩阵', self._build_matrix_run_card())
-        self.wastes_card = self.add_card('自动海墟', self._build_wastes_run_card())
+        self.tower_card = self.add_card('自动深塔设置', self._build_tower_run_card())
+        self.matrix_card = self.add_card('自动矩阵设置', self._build_matrix_run_card())
+        self.wastes_card = self.add_card('自动海墟设置', self._build_wastes_run_card())
+        self._apply_local_qss()
+        theme.changed.connect(self._apply_local_qss)
         self._sync_mode_options()
+        self._apply_roster_collapse(save=False)
         self._refresh_roster_view()
         self._update_mode_view()
         self.mode_tabs.current_changed.connect(self._on_mode_changed)
+
+    def _apply_local_qss(self):
+        self.view.setStyleSheet(_endgame_qss())
+
+    def _build_hero_card(self):
+        card = QFrame()
+        card.setObjectName('heroCard')
+        outer = QVBoxLayout(card)
+        outer.setContentsMargins(20, 14, 20, 14)
+        outer.setSpacing(10)
+        top = QHBoxLayout()
+        top.setSpacing(16)
+        info = QVBoxLayout()
+        info.setSpacing(3)
+        self.hero_title = Label('', role='subtitle')
+        info.addWidget(self.hero_title)
+        self.hero_summary = Label('正在读轴目录…', role='secondary', word_wrap=True)
+        info.addWidget(self.hero_summary)
+        top.addLayout(info, 1)
+        self.hero_download_button = Button('', icon='download', variant='tonal')
+        self.hero_download_button.setToolTip('把下面配队要用、本地还没有的工坊轴下到存档库')
+        self.hero_download_button.clicked.connect(self._download_needed)
+        self.hero_download_button.setVisible(False)
+        top.addWidget(self.hero_download_button)
+        self.hero_run_button = Button('开始自动深塔', icon='play', variant='primary')
+        self.hero_run_button.setFixedHeight(38)
+        self.hero_run_button.clicked.connect(self._on_hero_run)
+        top.addWidget(self.hero_run_button)
+        outer.addLayout(top)
+        self.hero_status_box = QFrame()
+        self.hero_status_box.setObjectName('heroStatusBox')
+        status_row = QHBoxLayout(self.hero_status_box)
+        status_row.setContentsMargins(12, 7, 12, 7)
+        status_row.setSpacing(8)
+        self.hero_dot = QLabel()
+        self.hero_dot.setObjectName('heroDot')
+        self.hero_dot.setFixedSize(8, 8)
+        status_row.addWidget(self.hero_dot, 0, Qt.AlignmentFlag.AlignTop)
+        self.hero_status = Label('', role='caption', word_wrap=True)
+        status_row.addWidget(self.hero_status, 1)
+        self.hero_status_box.setVisible(False)
+        outer.addWidget(self.hero_status_box)
+        return card
+
+    def _on_hero_run(self):
+        mode = self._current_mode()
+        if mode == MODE_TOWER:
+            self._toggle_tower()
+        elif mode == MODE_MATRIX:
+            self._toggle_matrix()
+        else:
+            self._toggle_wastes()
 
     @property
     def name(self):
@@ -1156,25 +1429,43 @@ class EndgameTab(CustomTab):
         box = QWidget()
         layout = QVBoxLayout(box)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        self.roster_summary = Label('', role='chip')
+        self.roster_toggle_button = Button('收起', icon='chevron-up', variant='subtle', size='small')
+        self.roster_toggle_button.setToolTip('配好常用角色与命座后可收起此区域, 节省屏幕空间')
+        self.roster_toggle_button.clicked.connect(self._toggle_roster_collapsed)
+
+        # 收起时的迷你已选头像预览条
+        self.roster_preview = QWidget()
+        self.roster_preview.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.roster_preview_layout = QHBoxLayout(self.roster_preview)
+        self.roster_preview_layout.setContentsMargins(0, 0, 0, 0)
+        self.roster_preview_layout.setSpacing(4)
+        self.roster_preview.mousePressEvent = lambda _e: self._set_roster_collapsed(False)
+        layout.addWidget(self.roster_preview)
+
+        self.roster_body = QWidget()
+        body_layout = QVBoxLayout(self.roster_body)
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.setSpacing(8)
         top = QHBoxLayout()
-        self.roster_summary = Label('', role='secondary')
-        top.addWidget(self.roster_summary, 1)
+        top.setSpacing(10)
+        top.addWidget(Label('点头像切换用不用, 点链度标签快捷改共鸣链; 深塔、矩阵、海墟共用', role='caption'), 1)
         self.only_owned_check = QCheckBox('只看用的')
         self.only_owned_check.toggled.connect(self._apply_tile_filter)
         top.addWidget(self.only_owned_check)
-        all_button = Button('全都用', icon='check')
+        all_button = Button('全都用', icon='check', size='small')
         all_button.setToolTip('列表里的角色全都用(再把不用的点掉)')
         all_button.clicked.connect(lambda: self._set_all_owned(True))
         top.addWidget(all_button)
-        clear_button = Button('清空', icon='x')
+        clear_button = Button('清空', icon='x', size='small')
         clear_button.setToolTip('全不用(漂泊者除外); 命座不清')
         clear_button.clicked.connect(lambda: self._set_all_owned(False))
         top.addWidget(clear_button)
-        layout.addLayout(top)
-        layout.addWidget(Label('点头像切换用不用, 下拉填共鸣链; 深塔、矩阵、海墟共用', role='caption'))
+        body_layout.addLayout(top)
         grid = QWidget()
         self.tile_grid = grid
-        self.tile_layout = FlowLayout(grid, spacing=6)
+        self.tile_layout = FlowLayout(grid, spacing=8)
         ratio = screen_ratio(self)
         for form in ROVER_FORMS:
             title = ROVER_FORM_ZH[form]
@@ -1189,13 +1480,59 @@ class EndgameTab(CustomTab):
             tooltip = f'{info.zh_name}({kind})\n点一下切换用不用' if kind else info.zh_name
             self._add_tile(info.class_name, info.zh_name, tooltip, head_pixmap(info.class_name, HEAD_SIZE, ratio),
                            grid)
-        layout.addWidget(grid)
+        body_layout.addWidget(grid)
+        layout.addWidget(self.roster_body)
         return box
 
+    def _toggle_roster_collapsed(self):
+        self._set_roster_collapsed(not self._roster_collapsed)
+
+    def _set_roster_collapsed(self, collapsed: bool):
+        self._roster_collapsed = bool(collapsed)
+        self._apply_roster_collapse(save=True)
+
+    def _apply_roster_collapse(self, save: bool = False):
+        self.roster_body.setVisible(not self._roster_collapsed)
+        self.roster_preview.setVisible(self._roster_collapsed)
+        self.roster_toggle_button.setText('展开选人' if self._roster_collapsed else '收起')
+        self.roster_toggle_button.set_icon('chevron-down' if self._roster_collapsed else 'chevron-up')
+        if self._roster_collapsed:
+            self._refresh_roster_preview()
+        if save:
+            self.options['roster_collapsed'] = self._roster_collapsed
+
+    def _refresh_roster_preview(self):
+        while (item := self.roster_preview_layout.takeAt(0)) is not None:
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        roster = self._roster()
+        ratio = screen_ratio(self)
+        units = [(ROVER, f) for f in roster.owned_rover_forms()]
+        rank = release_rank()
+        owned = sorted((n for n in roster.owned_classes() if n != ROVER), key=lambda n: (-rank.get(n, 0), n))
+        units += [(n, None) for n in owned]
+        if not units:
+            self.roster_preview_layout.addWidget(Label('未选任何角色, 点击展开进行勾选', role='caption'))
+            self.roster_preview_layout.addStretch(1)
+            return
+        for name, form in units[:ROSTER_PREVIEW_MAX]:
+            lbl = QLabel()
+            lbl.setPixmap(head_pixmap(name, 28, ratio, form))
+            lbl.setToolTip(member_zh(name, form))
+            self.roster_preview_layout.addWidget(lbl)
+        if len(units) > ROSTER_PREVIEW_MAX:
+            more = Label(f'+{len(units) - ROSTER_PREVIEW_MAX}', role='chip')
+            self.roster_preview_layout.addWidget(more)
+        self.roster_preview_layout.addWidget(Label('点击展开编辑', role='caption'))
+        self.roster_preview_layout.addStretch(1)
+
     def _add_tile(self, key, title, tooltip, pixmap, parent):
-        tile = CharTile(key, title, tooltip, pixmap, self._on_owned, self._on_chain, parent)
+        tile = CharTile(key, title, tooltip, pixmap, self._on_owned, self._open_chain_menu, parent)
         self.tiles[key] = tile
         self.tile_layout.addWidget(tile)
+
+    def _open_chain_menu(self, anchor, key, current_chain):
+        self.chain_popover.open_for(anchor, key, current_chain)
 
     def _roster(self):
         """用的人(三个本配队用的都是它); 是拷贝, 要改用谁去改 self.book。"""
@@ -1214,9 +1551,11 @@ class EndgameTab(CustomTab):
         forms = roster.owned_rover_forms()
         blank = (sum(1 for name in owned if roster.chain(name) is None)
                  + sum(1 for form in forms if roster.chain(ROVER, form) is None))
-        chains = f'还有 {blank} 个没填命座' if blank else '命座都填了'
-        self.roster_summary.setText(f'用 {len(owned)} 个角色 + 漂泊者 {len(forms)} 种形态, {chains}')
+        chains = f' · {blank} 缺链' if blank else ' · 链度完整'
+        self.roster_summary.setText(f'{len(owned)} 角色 + {len(forms)} 主角形态{chains}')
         self._apply_tile_filter()
+        if self._roster_collapsed:
+            self._refresh_roster_preview()
         self._refresh_copy_pickers()
 
     def _apply_tile_filter(self):
@@ -1270,7 +1609,9 @@ class EndgameTab(CustomTab):
         box = QWidget()
         layout = QVBoxLayout(box)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
         row = QHBoxLayout()
+        row.setSpacing(12)
         # 这两个开关每个本各存各的(_sync_mode_options 照当前页签摆好)
         self.advanced_check = QCheckBox('允许进阶/椰果轴')
         self.advanced_check.setToolTip('默认只用轮椅轴和普通轴; 进阶/椰果轴吃操作和练度, 打开后也参与配队')
@@ -1287,11 +1628,11 @@ class EndgameTab(CustomTab):
         self.stable_check.toggled.connect(self._on_stable_changed)
         row.addWidget(self.stable_check)
         row.addStretch(1)
-        self.refresh_button = Button('刷新工坊索引', icon='refresh')
+        self.refresh_button = Button('刷新工坊索引', icon='refresh', size='small')
         self.refresh_button.setToolTip('联网拉一次工坊里所有队伍代码的列表(只拉列表, 不下载代码)')
         self.refresh_button.clicked.connect(self._refresh_workshop)
         row.addWidget(self.refresh_button)
-        self.download_button = Button('下载要用的轴', icon='download')
+        self.download_button = Button('下载要用的轴', icon='download', size='small')
         self.download_button.setToolTip('把下面配队要用、本地还没有的工坊轴下到存档库。\n'
                                         '只进 configs/custom_team_variants, 不动正在生效的队伍代码; 打本时临时用它, 打完照旧')
         self.download_button.clicked.connect(self._download_needed)
@@ -1305,8 +1646,11 @@ class EndgameTab(CustomTab):
         self.catalog_label.setVisible(False)
         layout.addWidget(self.catalog_label)
         self.plan_table = QTableWidget(0, len(PLAN_COLUMNS))
+        self.plan_table.setObjectName('planTable')
         self.plan_table.setHorizontalHeaderLabels(list(PLAN_COLUMNS))
         self.plan_table.verticalHeader().setVisible(False)
+        self.plan_table.verticalHeader().setDefaultSectionSize(46)
+        self.plan_table.setShowGrid(False)
         self.plan_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.plan_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.plan_table.setIconSize(QSize(TEAM_HEAD_SIZE * 3 + TEAM_HEAD_GAP * 2, TEAM_HEAD_SIZE))
@@ -1314,22 +1658,25 @@ class EndgameTab(CustomTab):
         self.plan_table.setItemDelegate(CellWidgetDelegate(self.plan_table))
         header = self.plan_table.horizontalHeader()
         for column in range(HINT_COLUMN):
-            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
+            mode_resize = QHeaderView.ResizeMode.Interactive if column == KIND_COLUMN else QHeaderView.ResizeMode.ResizeToContents
+            header.setSectionResizeMode(column, mode_resize)
+        self.plan_table.setColumnWidth(KIND_COLUMN, 185)
         header.setSectionResizeMode(HINT_COLUMN, QHeaderView.ResizeMode.Stretch)
-        self.plan_table.setMinimumHeight(320)
+        self.plan_table.setMinimumHeight(300)
         layout.addWidget(self.plan_table)
         bottom = QHBoxLayout()
+        bottom.setSpacing(8)
         self.add_team_buttons = {}  # 只有矩阵有: 稳态、奇点各一个
         for sub, text in ((MATRIX_STABLE, '稳态加一队'), (MATRIX_SINGULARITY, '奇点加一队')):
-            button = Button(text, icon='plus')
+            button = Button(text, icon='plus', size='small')
             button.setToolTip(f'{MATRIX_LABELS[sub]}最后一队后面加一队; 删队在「队伍」那格点开')
             button.clicked.connect(lambda _checked=False, sub=sub: self._add_matrix_team(sub))
             bottom.addWidget(button)
             self.add_team_buttons[sub] = button
-        self.excluded_button = Button('看不能用的轴', icon='chevron-down')
+        self.excluded_button = Button('看不能用的轴', icon='chevron-down', variant='subtle', size='small')
         self.excluded_button.clicked.connect(self._toggle_excluded)
         bottom.addWidget(self.excluded_button)
-        self.auto_button = Button('全部改回自动', icon='reset')
+        self.auto_button = Button('全部改回自动', icon='reset', size='small')
         self.auto_button.setToolTip('清掉这个玩法里自己挑的人、轴(矩阵加的队、海墟挑的信物也去掉), 全部交回自动排')
         self.auto_button.clicked.connect(self._clear_manual)
         bottom.addWidget(self.auto_button)
@@ -1338,6 +1685,7 @@ class EndgameTab(CustomTab):
         self.excluded_table = QTableWidget(0, 4)
         self.excluded_table.setHorizontalHeaderLabels(['队伍', '轴', '作者', '为什么不用'])
         self.excluded_table.verticalHeader().setVisible(False)
+        self.excluded_table.setShowGrid(False)
         self.excluded_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.excluded_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         excluded_header = self.excluded_table.horizontalHeader()
@@ -1351,12 +1699,13 @@ class EndgameTab(CustomTab):
 
     def _build_tower_box(self):
         """深塔才有: 残响、回音之塔复写到第几层, 复写的层上期是谁打的(那些人这期照样扣疲劳)。"""
-        box = QWidget()
+        box = KitCard(look='inset')
         layout = QVBoxLayout(box)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        layout.setContentsMargins(14, 10, 14, 10)
+        layout.setSpacing(6)
         row = QHBoxLayout()
-        row.addWidget(QLabel('复写'))
+        row.setSpacing(10)
+        row.addWidget(Label('复写', role='strong'))
         self.copy_combo = ComboBox([COPY_LABELS[choice] for choice in COPY_CHOICES])
         copy_value = self.options.get('tower_copy', COPY_TO_3)
         self.copy_combo.setCurrentIndex(COPY_CHOICES.index(copy_value) if copy_value in COPY_CHOICES else 0)
@@ -1379,19 +1728,30 @@ class EndgameTab(CustomTab):
 
     def _build_wastes_box(self):
         """海墟才有: 打哪几层(禁忌海域 1~6、再生海域 7~11、无尽湍渊), 勾了的才排队、才打。"""
-        box = QWidget()
+        box = KitCard(look='inset')
         row = QHBoxLayout(box)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.addWidget(QLabel('打哪几层'))
+        row.setContentsMargins(14, 10, 14, 10)
+        row.setSpacing(5)
+        row.addWidget(Label('打哪几层', role='strong'))
+        row.addSpacing(4)
         self.level_checks = {}
         for level in WASTES_ALL_LEVELS:
-            if level in (7, WASTES_ENDLESS):
-                row.addSpacing(12)
-            check = QCheckBox('无尽湍渊' if level == WASTES_ENDLESS else str(level))
-            check.setToolTip(WASTES_LEVEL_TIPS.get(level, '再生海域'))
-            check.toggled.connect(self._on_levels_changed)
-            row.addWidget(check)
-            self.level_checks[level] = check
+            if level == 1:
+                row.addWidget(Label('禁忌', role='caption'))
+            elif level == 7:
+                row.addSpacing(8)
+                row.addWidget(Label('再生', role='caption'))
+            elif level == WASTES_ENDLESS:
+                row.addSpacing(8)
+            chip = QToolButton(box)
+            chip.setObjectName('levelChip')
+            chip.setCheckable(True)
+            chip.setCursor(Qt.CursorShape.PointingHandCursor)
+            chip.setText('无尽湍渊' if level == WASTES_ENDLESS else str(level))
+            chip.setToolTip(WASTES_LEVEL_TIPS.get(level, '再生海域'))
+            chip.toggled.connect(self._on_levels_changed)
+            row.addWidget(chip)
+            self.level_checks[level] = chip
         row.addStretch(1)
         return box
 
@@ -1647,7 +2007,46 @@ class EndgameTab(CustomTab):
         self.stable_check.setVisible(mode == MODE_MATRIX)
         for sub, button in self.add_team_buttons.items():
             button.setVisible(mode == MODE_MATRIX and (stable or sub != MATRIX_STABLE))
-        self.matrix_sub_combo.setVisible(stable)  # 不打稳态协议: 只剩奇点扩张, 不用选
+        self.matrix_sub_row.setVisible(stable)  # 不打稳态协议: 只剩奇点扩张, 不用选
+        if hasattr(self, 'matrix_buff_row'):
+            self.matrix_buff_row.set_first(not stable)
+        self.hero_title.setText(MODE_TITLES[mode])
+        self._sync_hero_controls()
+
+    def _sync_hero_controls(self):
+        mode = self._current_mode()
+        btn_map = {MODE_TOWER: self.tower_button, MODE_MATRIX: self.matrix_button, MODE_WASTES: self.wastes_button}
+        status_map = {MODE_TOWER: self.tower_status, MODE_MATRIX: self.matrix_status, MODE_WASTES: self.wastes_status}
+        src_btn = btn_map[mode]
+        active = src_btn.text() == '停止'
+        self.hero_run_button.setText('停止' if active else MODE_RUN_LABELS[mode])
+        self.hero_run_button.set_icon('stop' if active else 'play')
+        self.hero_run_button.set_variant('danger' if active else 'primary')
+        self.hero_run_button.setEnabled(src_btn.isEnabled())
+        status_text = status_map[mode].text().strip()
+        self.hero_status.setText(status_text if status_text else ('正在自动运行…' if active else ''))
+        self.hero_status_box.setVisible(active or bool(status_text))
+        set_style_property(self.hero_dot, 'active', active)
+
+    def _refresh_hero_plan_summary(self, plan, download_count):
+        if plan is None:
+            return
+        team_count = sum(1 for item in plan.rows if isinstance(item, TeamPick))
+        copied_count = sum(1 for item in plan.rows if isinstance(item, CopiedRow))
+        issues_count = sum(1 for item in plan.rows if isinstance(item, TeamPick) and item.issues)
+        parts = [f'已排 {team_count} 队']
+        if copied_count:
+            parts.append(f'复写跳过 {copied_count} 层')
+        if download_count:
+            parts.append(f'需下载 {download_count} 份轴')
+        else:
+            parts.append('所需轴本地就绪')
+        if issues_count:
+            parts.append(f'{issues_count} 处手选提醒')
+        self.hero_summary.setText(' · '.join(parts))
+        self.hero_download_button.setText(f'下载轴({download_count})')
+        self.hero_download_button.setVisible(bool(download_count))
+        self.hero_download_button.setEnabled(bool(download_count) and not self.busy)
 
     def _on_mode_changed(self, mode):
         self.options['mode'] = mode
@@ -1743,12 +2142,17 @@ class EndgameTab(CustomTab):
             notes = self._row_notes(plan, item) if isinstance(item, TeamPick) else [item.reason]
             values = {0: self._slot_text(item), HINT_COLUMN: ';  '.join(notes)}
             if isinstance(item, TeamPick):
-                values.update({KIND_COLUMN: kind_text(item.entry), CODE_COLUMN: code_status_label(item.entry)})
+                values[KIND_COLUMN] = f'{kind_text(item.entry)} · {code_status_label(item.entry)}'
             for column in range(len(PLAN_COLUMNS)):
-                if column == SUGGEST_COLUMN:
-                    table.setItem(row, column, self._suggest_item(item, ratio))
-                    continue
                 cell = QTableWidgetItem(values.get(column, ''))
+                if column == KIND_COLUMN and isinstance(item, TeamPick):
+                    status = code_status(item.entry)
+                    if status == CODE_DOWNLOAD:
+                        cell.setForeground(theme.accent())
+                    elif status in (CODE_LIVE, CODE_VARIANT):
+                        cell.setForeground(theme.color('success'))
+                    else:
+                        cell.setForeground(theme.color('text_secondary'))
                 if column == HINT_COLUMN and notes:
                     cell.setToolTip('\n'.join(notes))
                     if isinstance(item, TeamPick) and item.issues:
@@ -1778,7 +2182,9 @@ class EndgameTab(CustomTab):
                 excluded.setItem(row, column, QTableWidgetItem(value))
         download = [entry for entry in plan.entries_in_use() if code_status(entry) == CODE_DOWNLOAD]
         self.download_button.setText(f'下载要用的轴({len(download)})' if download else '要用的轴本地都有')
+        self.download_button.set_variant('tonal' if download else 'secondary')
         self.download_button.setEnabled(bool(download) and not self.busy)
+        self._refresh_hero_plan_summary(plan, len(download))
 
     def _chains(self, members, rover_form=None):
         """按号位的命座, 如 '2·0·?链'(? = 没填)。"""
@@ -1821,23 +2227,6 @@ class EndgameTab(CustomTab):
                 notes.append(f'这队有 {unusable} 份轴用不了(看「不能用的轴」)')
         return notes
 
-    def _suggest_item(self, item, ratio):
-        """「建议」那格: 这格实际要上的队, 只画头像, 和「队伍」那格一致(用户 12-09: 手选换了队这格也要跟着换);
-        悬停看是谁、用哪份轴, 和程序自己排的(不算任何手选)不一样时把程序排的也写上。"""
-        if not isinstance(item, TeamPick):
-            return QTableWidgetItem('—')
-        entry = item.entry
-        cell = QTableWidgetItem('')
-        cell.setIcon(team_icon(item.order, entry.rover_form, ratio))
-        cell.setData(VALUE_ROLE, team_value(entry.members, entry.rover_form))
-        tip = [team_zh(item.order, entry.rover_form, entry.char_modes), f'{axis_text(entry)} · {kind_text(entry)}']
-        suggested = self.suggested.get(item.key)
-        if suggested is not None and not same_team(suggested.entry, entry.members, entry.rover_form):
-            own = suggested.entry
-            tip.append(f'不算手选的话程序排: {team_zh(suggested.order, own.rover_form, own.char_modes)}')
-        cell.setToolTip('\n'.join(tip))
-        return cell
-
     def _team_combo(self, item, ratio):
         """「队伍」那格: 这格上的三个人(按号位); 点开是选人面板, 挑了马上重排。"""
         combo = PickCombo(lambda box, row=item: self._open_team_picker(box, row))
@@ -1846,7 +2235,13 @@ class EndgameTab(CustomTab):
             entry = item.entry
             combo.addItem(team_icon(item.order, entry.rover_form, ratio, TEAM_CELL_HEAD),
                           team_zh(item.order, entry.rover_form, entry.char_modes))
-            combo.setToolTip(self._chain_tip(item.order, entry.rover_form) + '\n点开换人')
+            tips = [self._chain_tip(item.order, entry.rover_form)]
+            suggested = self.suggested.get(item.key)
+            if suggested is not None and not same_team(suggested.entry, entry.members, entry.rover_form):
+                own = suggested.entry
+                tips.append(f'原程序建议: {team_zh(suggested.order, own.rover_form, own.char_modes)}')
+            tips.append('点开换人')
+            combo.setToolTip('\n'.join(tips))
         else:
             combo.addItem('挑人')
             combo.setToolTip('这格没排上队, 点开自己挑三个人')
@@ -2168,8 +2563,12 @@ class EndgameTab(CustomTab):
         self.busy = busy
         self.refresh_button.setEnabled(not busy)
         self.download_button.setEnabled(not busy)
+        if hasattr(self, 'hero_download_button'):
+            self.hero_download_button.setEnabled(not busy)
         if text:
             self._set_status(text)
+            if hasattr(self, 'hero_summary'):
+                self.hero_summary.setText(text)
 
     def _refresh_workshop(self):
         if self.busy:
@@ -2234,45 +2633,47 @@ class EndgameTab(CustomTab):
         box = QWidget()
         layout = QVBoxLayout(box)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
         layout.addWidget(Label('按上面深塔的配队一层层自动打, 大世界或深塔里都能开始。漂泊者的形态编队时切不了, 先切成轴要的',
                                role='caption', word_wrap=True))
-        row = QHBoxLayout()
-        row.addWidget(QLabel('输了重打'))
+        group = SettingGroup()
         self.tower_retry_box = NumberBox(1, 0, 5)
         self.tower_retry_box.setToolTip('一层打输了再打几次, 用完跳过这层')
         self.tower_retry_box.valueChanged.connect(
             lambda value: self._set_tower_option(TowerTask.CONFIG_RETRY, int(value)))
-        row.addWidget(self.tower_retry_box)
-        row.addWidget(QLabel('次'))
-        self.tower_rehearsal_check = QCheckBox('只编队不开打')
-        self.tower_rehearsal_check.setToolTip('只进塔、把每层的队编好就退回, 不点开启挑战, 不花疲劳')
-        self.tower_rehearsal_check.toggled.connect(
-            lambda value: self._set_tower_option(TowerTask.CONFIG_REHEARSAL, bool(value)))
-        row.addWidget(self.tower_rehearsal_check)
-        self.tower_full_check = QCheckBox('满印记的层也打')
-        self.tower_full_check.setToolTip('三个印记都拿了的层(和 12/12 的塔)默认跳过; 勾上照样重打')
-        self.tower_full_check.toggled.connect(lambda value: self._set_tower_option(TowerTask.CONFIG_FULL, bool(value)))
-        row.addWidget(self.tower_full_check)
-        self.tower_shots_check = QCheckBox('存过程截图')
-        self.tower_shots_check.setToolTip('每层的编队、结算画面存到 screenshots/tower(认不出的画面总是存)')
-        self.tower_shots_check.toggled.connect(
-            lambda value: self._set_tower_option(TowerTask.CONFIG_SHOTS, bool(value)))
-        row.addWidget(self.tower_shots_check)
-        row.addStretch(1)
-        self.tower_button = Button('开始自动深塔', icon='play', variant='primary')
-        self.tower_button.clicked.connect(self._toggle_tower)
-        row.addWidget(self.tower_button)
-        layout.addLayout(row)
-        only_row = QHBoxLayout()
-        only_row.addWidget(QLabel('只打这些层'))
+        group.add_row(SettingRow('输了重打次数', '单层挑战失败后的最大重试次数 (0~5 次)', self.tower_retry_box))
+
         self.tower_only_edit = QLineEdit()
         self.tower_only_edit.setPlaceholderText('空 = 配队里的层都打; 例: 深境3, 残响4')
         self.tower_only_edit.editingFinished.connect(
             lambda: self._set_tower_option(TowerTask.CONFIG_ONLY, self.tower_only_edit.text().strip()))
-        only_row.addWidget(self.tower_only_edit, 1)
-        layout.addLayout(only_row)
+        group.add_row(SettingRow('只打这些层', '留空则执行上方配队列表中的全部层数', self.tower_only_edit))
+
+        self.tower_rehearsal_check = Switch()
+        self.tower_rehearsal_check.setToolTip('只进塔、把每层的队编好就退回, 不点开启挑战, 不花疲劳')
+        self.tower_rehearsal_check.toggled.connect(
+            lambda value: self._set_tower_option(TowerTask.CONFIG_REHEARSAL, bool(value)))
+        group.add_row(SettingRow('只编队不开打', '试编队检查站位，不点击挑战、不消耗疲劳', self.tower_rehearsal_check))
+
+        self.tower_full_check = Switch()
+        self.tower_full_check.setToolTip('三个印记都拿了的层(和 12/12 的塔)默认跳过; 勾上照样重打')
+        self.tower_full_check.toggled.connect(lambda value: self._set_tower_option(TowerTask.CONFIG_FULL, bool(value)))
+        group.add_row(SettingRow('满印记的层也打', '默认跳过已拿满 3 印记的层与满星塔', self.tower_full_check))
+
+        self.tower_shots_check = Switch()
+        self.tower_shots_check.setToolTip('每层的编队、结算画面存到 screenshots/tower(认不出的画面总是存)')
+        self.tower_shots_check.toggled.connect(
+            lambda value: self._set_tower_option(TowerTask.CONFIG_SHOTS, bool(value)))
+        group.add_row(SettingRow('存过程截图', '保存每层的编队与结算画面到 screenshots/tower', self.tower_shots_check))
+        layout.addWidget(group)
+
+        footer = QHBoxLayout()
         self.tower_status = Label('', role='caption', word_wrap=True)
-        layout.addWidget(self.tower_status)
+        footer.addWidget(self.tower_status, 1)
+        self.tower_button = Button('开始自动深塔', icon='play', variant='primary')
+        self.tower_button.clicked.connect(self._toggle_tower)
+        footer.addWidget(self.tower_button)
+        layout.addLayout(footer)
         return box
 
     def _tower_task(self):
@@ -2299,6 +2700,8 @@ class EndgameTab(CustomTab):
             widget.setEnabled(ready)
         if not ready:
             self.tower_status.setText('自动深塔还没准备好, 重启程序再试')
+            if self._current_mode() == MODE_TOWER:
+                self._sync_hero_controls()
             return
         config = task.config
         widgets = self._tower_widgets()[:-1]
@@ -2344,9 +2747,12 @@ class EndgameTab(CustomTab):
         active = task_active(task)
         self.tower_button.setText('停止' if active else '开始自动深塔')
         self.tower_button.set_icon('stop' if active else 'play')
+        self.tower_button.set_variant('danger' if active else 'primary')
         info = dict(getattr(task, 'info', None) or {})
         lines = [f'{key}: {value}' for key, value in info.items() if value not in (None, '')]
         self.tower_status.setText('\n'.join(lines))
+        if self._current_mode() == MODE_TOWER:
+            self._sync_hero_controls()
 
     # ---------------- 自动矩阵 ----------------
 
@@ -2354,72 +2760,75 @@ class EndgameTab(CustomTab):
         box = QWidget()
         layout = QVBoxLayout(box)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
         layout.addWidget(Label('按上面矩阵的配队打分和剩余疲劳一队队挑人打, 打完点下一队伍接着打; '
                                '从大世界或下一队的编队页开始', role='caption', word_wrap=True))
-        row = QHBoxLayout()
+        group = SettingGroup()
         self.matrix_sub_combo = ComboBox(list(MATRIX_SUB_CHOICES))
         self.matrix_sub_combo.currentTextChanged.connect(
             lambda value: self._set_matrix_option(MatrixTask.CONFIG_SUB, value))
-        row.addWidget(self.matrix_sub_combo)
-        row.addWidget(QLabel('增幅默认选第'))
+        self.matrix_sub_row = group.add_row(SettingRow('打哪个协议', '勾选「打稳态协议」后可选', self.matrix_sub_combo))
+
         self.matrix_buff_box = NumberBox(1, 1, 4)
         self.matrix_buff_box.setToolTip('配队表「增幅」那格没单独选的队用这个: 按从左到右的位置; 点不上就往后顺延')
         self.matrix_buff_box.valueChanged.connect(
             lambda value: self._set_matrix_option(MatrixTask.CONFIG_BUFF, int(value)))
-        row.addWidget(self.matrix_buff_box)
-        row.addWidget(QLabel('个'))
-        row.addWidget(QLabel('最多打'))
+        self.matrix_buff_row = group.add_row(SettingRow('增幅回路默认顺位', '配队表未单独指定增幅的队伍按此顺位选择 (1~4)', self.matrix_buff_box))
+
         self.matrix_max_box = NumberBox(0, 0, 99)
         self.matrix_max_box.setToolTip('0 = 打到疲劳用完')
         self.matrix_max_box.valueChanged.connect(
             lambda value: self._set_matrix_option(MatrixTask.CONFIG_MAX, int(value)))
-        row.addWidget(self.matrix_max_box)
-        row.addWidget(QLabel('队'))
-        row.addStretch(1)
-        self.matrix_button = Button('开始自动矩阵', icon='play', variant='primary')
-        self.matrix_button.clicked.connect(self._toggle_matrix)
-        row.addWidget(self.matrix_button)
-        layout.addLayout(row)
-        checks = QHBoxLayout()
-        self.matrix_resist_check = QCheckBox('避开怪抗的属性')
+        group.add_row(SettingRow('最多打几队', '设为 0 时自动打到所有可用角色疲劳耗尽', self.matrix_max_box))
+
+        self.matrix_resist_check = Switch()
         self.matrix_resist_check.setToolTip('怪抗某个属性时, 先上主C不是这个属性的队')
         self.matrix_resist_check.toggled.connect(
             lambda value: self._set_matrix_option(MatrixTask.CONFIG_RESIST, bool(value)))
-        checks.addWidget(self.matrix_resist_check)
-        self.matrix_rehearsal_check = QCheckBox('只编队不开打')
+        group.add_row(SettingRow('避开怪抗的属性', '优先派出主 C 未被当前关卡怪物抗性克制的队伍', self.matrix_resist_check))
+
+        self.matrix_rehearsal_check = Switch()
         self.matrix_rehearsal_check.setToolTip('只给下一队编好队、选好增幅, 不点前往, 不花疲劳')
         self.matrix_rehearsal_check.toggled.connect(
             lambda value: self._set_matrix_option(MatrixTask.CONFIG_REHEARSAL, bool(value)))
-        checks.addWidget(self.matrix_rehearsal_check)
-        self.matrix_shots_check = QCheckBox('存过程截图')
+        group.add_row(SettingRow('只编队不开打', '给下一队完成编队与增幅选择后停手，不耗疲劳', self.matrix_rehearsal_check))
+
+        self.matrix_shots_check = Switch()
         self.matrix_shots_check.setToolTip('每队的编队、结算画面存到 screenshots/matrix(认不出的画面总是存)')
         self.matrix_shots_check.toggled.connect(
             lambda value: self._set_matrix_option(MatrixTask.CONFIG_SHOTS, bool(value)))
-        checks.addWidget(self.matrix_shots_check)
-        checks.addStretch(1)
-        layout.addLayout(checks)
-        template_row = QHBoxLayout()
-        template_row.addWidget(QLabel('低于'))
+        group.add_row(SettingRow('存过程截图', '保存每队的编队与结算画面到 screenshots/matrix', self.matrix_shots_check))
+
+        tpl_widget = QWidget()
+        tpl_row = QHBoxLayout(tpl_widget)
+        tpl_row.setContentsMargins(0, 0, 0, 0)
+        tpl_row.setSpacing(6)
         self.matrix_level_box = NumberBox(FULL_LEVEL, 1, 120)
         self.matrix_level_box.setToolTip('编队时读卡上自己练到几级, 低于这个算没练')
         self.matrix_level_box.valueChanged.connect(
             lambda value: self._set_matrix_option(MatrixTask.CONFIG_LEVEL, int(value)))
-        template_row.addWidget(self.matrix_level_box)
-        template_row.addWidget(QLabel('级的角色'))
         self.matrix_low_combo = ComboBox(list(LOW_CHOICES))
         self.matrix_low_combo.setToolTip('模板角色: 编队页「模板角色」里的 90 级模板版, 继承原角色的共鸣链, 疲劳和原角色共用')
         self.matrix_low_combo.currentTextChanged.connect(
             lambda value: self._set_matrix_option(MatrixTask.CONFIG_LOW, value))
-        template_row.addWidget(self.matrix_low_combo)
-        template_row.addWidget(QLabel('这些也用模板'))
+        tpl_row.addWidget(self.matrix_level_box)
+        tpl_row.addWidget(self.matrix_low_combo)
+        group.add_row(SettingRow('未练角色模板策略', '低于指定等级的角色自动切换为 90 级模板版', tpl_widget, control_width=280))
+
         self.matrix_template_edit = QLineEdit()
         self.matrix_template_edit.setPlaceholderText('例: 秧秧, 桃祈')
         self.matrix_template_edit.setToolTip('四星、不常用的, 满级也从模板角色里选; 漂泊者不换')
         self.matrix_template_edit.editingFinished.connect(self._save_matrix_templates)
-        template_row.addWidget(self.matrix_template_edit, 1)
-        layout.addLayout(template_row)
+        group.add_row(SettingRow('强制用模板的角色', '即使满级也优先选用模板角色（漂泊者除外）', self.matrix_template_edit))
+        layout.addWidget(group)
+
+        footer = QHBoxLayout()
         self.matrix_status = Label('', role='caption', word_wrap=True)
-        layout.addWidget(self.matrix_status)
+        footer.addWidget(self.matrix_status, 1)
+        self.matrix_button = Button('开始自动矩阵', icon='play', variant='primary')
+        self.matrix_button.clicked.connect(self._toggle_matrix)
+        footer.addWidget(self.matrix_button)
+        layout.addLayout(footer)
         return box
 
     def _matrix_task(self):
@@ -2439,6 +2848,8 @@ class EndgameTab(CustomTab):
             widget.setEnabled(ready)
         if not ready:
             self.matrix_status.setText('自动矩阵还没准备好, 重启程序再试')
+            if self._current_mode() == MODE_MATRIX:
+                self._sync_hero_controls()
             return
         config = task.config
         widgets = self._matrix_widgets()[:-1]
@@ -2497,9 +2908,12 @@ class EndgameTab(CustomTab):
         active = task_active(task)
         self.matrix_button.setText('停止' if active else '开始自动矩阵')
         self.matrix_button.set_icon('stop' if active else 'play')
+        self.matrix_button.set_variant('danger' if active else 'primary')
         info = dict(getattr(task, 'info', None) or {})
         lines = [f'{key}: {value}' for key, value in info.items() if value not in (None, '')]
         self.matrix_status.setText('\n'.join(lines))
+        if self._current_mode() == MODE_MATRIX:
+            self._sync_hero_controls()
 
     # ---------------- 自动海墟 ----------------
 
@@ -2507,36 +2921,42 @@ class EndgameTab(CustomTab):
         box = QWidget()
         layout = QVBoxLayout(box)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
         layout.addWidget(Label('按上面海墟的配队一层层编队、换信物、开打, 大世界或冥歌海墟里都能开始。'
                                '漂泊者的形态编队时切不了, 先切成轴要的', role='caption', word_wrap=True))
-        row = QHBoxLayout()
-        self.wastes_rehearsal_check = QCheckBox('只编队不开打')
+        group = SettingGroup()
+        self.wastes_rehearsal_check = Switch()
         self.wastes_rehearsal_check.setToolTip('只给每层编好两队、换好信物就退回地图, 不点开始挑战')
         self.wastes_rehearsal_check.toggled.connect(
             lambda value: self._set_wastes_option(WastesTask.CONFIG_REHEARSAL, bool(value)))
-        row.addWidget(self.wastes_rehearsal_check)
-        self.wastes_skip_check = QCheckBox('满分的层跳过')
+        group.add_row(SettingRow('只编队不开打', '仅给每层完成两队编队与信物切换，不进入战斗', self.wastes_rehearsal_check))
+
+        self.wastes_skip_check = Switch()
         self.wastes_skip_check.setToolTip('总分到了最高那档的层不打')
         self.wastes_skip_check.toggled.connect(
             lambda value: self._set_wastes_option(WastesTask.CONFIG_SKIP_MAXED, bool(value)))
-        row.addWidget(self.wastes_skip_check)
-        self.wastes_tokens_check = QCheckBox('自动换信物')
+        group.add_row(SettingRow('满分的层跳过', '总分已达最高奖励档位的层自动跳过', self.wastes_skip_check))
+
+        self.wastes_tokens_check = Switch()
         self.wastes_tokens_check.setToolTip('按配队表给每队换信物(次数用完了换下一个); 关掉就用游戏里现在带的')
         self.wastes_tokens_check.toggled.connect(
             lambda value: self._set_wastes_option(WastesTask.CONFIG_TOKENS, bool(value)))
-        row.addWidget(self.wastes_tokens_check)
-        self.wastes_shots_check = QCheckBox('存过程截图')
+        group.add_row(SettingRow('自动换信物', '按配队表指定自动装备信物（关闭则保留游戏当前信物）', self.wastes_tokens_check))
+
+        self.wastes_shots_check = Switch()
         self.wastes_shots_check.setToolTip('每层的编队、结算画面存到 screenshots/wastes(认不出的画面总是存)')
         self.wastes_shots_check.toggled.connect(
             lambda value: self._set_wastes_option(WastesTask.CONFIG_SHOTS, bool(value)))
-        row.addWidget(self.wastes_shots_check)
-        row.addStretch(1)
+        group.add_row(SettingRow('存过程截图', '保存每层的编队与结算画面到 screenshots/wastes', self.wastes_shots_check))
+        layout.addWidget(group)
+
+        footer = QHBoxLayout()
+        self.wastes_status = Label('', role='caption', word_wrap=True)
+        footer.addWidget(self.wastes_status, 1)
         self.wastes_button = Button('开始自动海墟', icon='play', variant='primary')
         self.wastes_button.clicked.connect(self._toggle_wastes)
-        row.addWidget(self.wastes_button)
-        layout.addLayout(row)
-        self.wastes_status = Label('', role='caption', word_wrap=True)
-        layout.addWidget(self.wastes_status)
+        footer.addWidget(self.wastes_button)
+        layout.addLayout(footer)
         return box
 
     def _wastes_task(self):
@@ -2555,6 +2975,8 @@ class EndgameTab(CustomTab):
             widget.setEnabled(ready)
         if not ready:
             self.wastes_status.setText('自动海墟还没准备好, 重启程序再试')
+            if self._current_mode() == MODE_WASTES:
+                self._sync_hero_controls()
             return
         config = task.config
         widgets = self._wastes_widgets()[:-1]
@@ -2603,6 +3025,9 @@ class EndgameTab(CustomTab):
         self._wastes_active = active
         self.wastes_button.setText('停止' if active else '开始自动海墟')
         self.wastes_button.set_icon('stop' if active else 'play')
+        self.wastes_button.set_variant('danger' if active else 'primary')
         info = dict(getattr(task, 'info', None) or {})
         lines = [f'{key}: {value}' for key, value in info.items() if value not in (None, '')]
         self.wastes_status.setText('\n'.join(lines))
+        if self._current_mode() == MODE_WASTES:
+            self._sync_hero_controls()

@@ -4,6 +4,10 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.22 (2026-12-14)
+- Rediseño de la pestaña de Combate Automático (Endgame): se añadió un panel superior con el botón principal Iniciar/Detener siempre accesible y barra de estado en vivo; el selector de personajes ahora es plegable con tarjetas ligeras, menú compartido de cadenas y vista previa compacta al plegarse; tabla de equipos simplificada a 6 columnas con controles integrados, chips de niveles y ajustes nativos `SettingGroup` / `Switch`.
+- Mejoras en el reproductor de rotaciones (Axis Recorder): línea de tiempo y barra de vueltas alineadas con los tokens claro/oscuro, bloques redondeados, bordes con degradado al desplazar y cabezal de reproducción; panel lateral organizado en microtarjetas y selector inferior actualizado a `TabStrip` + `AnimatedStackedWidget`.
+
 ## v3.9.21 (2026-12-14)
 - Restored card/button outlines in the Toolbox tab by removing a cascading inline stylesheet.
 
