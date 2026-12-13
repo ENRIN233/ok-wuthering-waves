@@ -2236,7 +2236,9 @@ msgid "Tray Notification"
 msgstr "트레이 알림"
 
 #: config.py:0
-msgid "Windows tray balloons for task start / complete / interruption. Errors already notify by default."
+msgid ""
+"Windows tray balloons for task start / complete / interruption. Errors "
+"already notify by default."
 msgstr "작업 시작 / 완료 / 중단 시 Windows 트레이 알림을 표시합니다. 오류 알림은 기본으로 표시되므로 중복되지 않습니다."
 
 #: config.py:0
@@ -2280,5 +2282,19 @@ msgid "Also pop for other non-error alerts (may be chatty)"
 msgstr "오류가 아닌 기타 알림도 표시(너무 잦을 수 있음)"
 
 #: src/task/DailyTask.py
-msgid "Cultivation Target requires Simplified Chinese; farming Tacet Suppression instead."
+msgid ""
+"Cultivation Target requires Simplified Chinese; farming Tacet Suppression "
+"instead."
 msgstr "육성 목표는 중국어 간체에서만 지원됩니다. 대신 무음 구역을 파밍합니다."
+
+#: src/task/RedeemCodeTask.py:0
+msgid "Code redemption failed"
+msgstr "코드 교환 실패"
+
+#: src/task/RedeemCodeTask.py:0
+msgid "Redeem codes: {results}"
+msgstr "교환 결과: {results}"
+
+#: src/task/RedeemCodeTask.py:0
+msgid "No codes entered"
+msgstr "입력된 코드가 없습니다"

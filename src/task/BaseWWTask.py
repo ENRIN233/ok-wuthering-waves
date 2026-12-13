@@ -1034,6 +1034,12 @@ class BaseWWTask(BaseTask):
             return 'zh_TW'
         return 'unknown_lang'
 
+    def redeem_codes_once(self, claim_mail=False):
+        """Redeem the player-entered codes once per account (UID). No-op when no codes are configured."""
+        from src.task.RedeemCodeTask import RedeemCodeTask
+        redeem_task = self.get_task_by_class(RedeemCodeTask)
+        return redeem_task.redeem_if_needed(claim_mail) if redeem_task else False
+
     def open_esc_menu(self):
         self.send_key_down('alt')
         self.sleep(0.05)

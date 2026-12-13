@@ -2721,7 +2721,9 @@ msgid "Tray Notification"
 msgstr "托盤通知"
 
 #: config.py:0
-msgid "Windows tray balloons for task start / complete / interruption. Errors already notify by default."
+msgid ""
+"Windows tray balloons for task start / complete / interruption. Errors "
+"already notify by default."
 msgstr "任務開始 / 完成 / 中斷時彈出 Windows 托盤氣泡；錯誤通知預設就有，這裡不會重複。"
 
 #: config.py:0
@@ -2765,5 +2767,19 @@ msgid "Also pop for other non-error alerts (may be chatty)"
 msgstr "非錯誤的其它提醒也彈氣泡（可能比較頻繁）"
 
 #: src/task/DailyTask.py
-msgid "Cultivation Target requires Simplified Chinese; farming Tacet Suppression instead."
+msgid ""
+"Cultivation Target requires Simplified Chinese; farming Tacet Suppression "
+"instead."
 msgstr "培養目標僅支援簡體中文，改為刷無音區。"
+
+#: src/task/RedeemCodeTask.py:0
+msgid "Code redemption failed"
+msgstr "兌換碼兌換失敗"
+
+#: src/task/RedeemCodeTask.py:0
+msgid "Redeem codes: {results}"
+msgstr "兌換結果：{results}"
+
+#: src/task/RedeemCodeTask.py:0
+msgid "No codes entered"
+msgstr "未輸入兌換碼"

@@ -2281,8 +2281,12 @@ msgid "Tray Notification"
 msgstr "Notificaciones en la bandeja"
 
 #: config.py:0
-msgid "Windows tray balloons for task start / complete / interruption. Errors already notify by default."
-msgstr "Muestra globos en la bandeja de Windows al iniciar, completar o interrumpir una tarea. Los avisos de error ya aparecen por defecto."
+msgid ""
+"Windows tray balloons for task start / complete / interruption. Errors "
+"already notify by default."
+msgstr ""
+"Muestra globos en la bandeja de Windows al iniciar, completar o interrumpir "
+"una tarea. Los avisos de error ya aparecen por defecto."
 
 #: config.py:0
 msgid "Enable Enhanced Tray Notification"
@@ -2306,7 +2310,9 @@ msgstr "Notificar también otros avisos"
 
 #: config.py:0
 msgid "Master switch for fork-enhanced tray balloons (off by default)"
-msgstr "Interruptor principal de los globos mejorados de esta bifurcación (desactivado por defecto)"
+msgstr ""
+"Interruptor principal de los globos mejorados de esta bifurcación "
+"(desactivado por defecto)"
 
 #: config.py:0
 msgid "Pop a tray balloon when a task starts"
@@ -2322,8 +2328,25 @@ msgstr "Muestra un globo cuando una tarea se detiene o se interrumpe"
 
 #: config.py:0
 msgid "Also pop for other non-error alerts (may be chatty)"
-msgstr "Muestra también otros avisos que no son errores (puede resultar molesto)"
+msgstr ""
+"Muestra también otros avisos que no son errores (puede resultar molesto)"
 
 #: src/task/DailyTask.py
-msgid "Cultivation Target requires Simplified Chinese; farming Tacet Suppression instead."
-msgstr "El Objetivo de mejora requiere chino simplificado; se usará Supresión Tácita en su lugar."
+msgid ""
+"Cultivation Target requires Simplified Chinese; farming Tacet Suppression "
+"instead."
+msgstr ""
+"El Objetivo de mejora requiere chino simplificado; se usará Supresión Tácita"
+" en su lugar."
+
+#: src/task/RedeemCodeTask.py:0
+msgid "Code redemption failed"
+msgstr "Error al canjear el código"
+
+#: src/task/RedeemCodeTask.py:0
+msgid "Redeem codes: {results}"
+msgstr "Resultados del canje: {results}"
+
+#: src/task/RedeemCodeTask.py:0
+msgid "No codes entered"
+msgstr "No se ingresaron códigos"

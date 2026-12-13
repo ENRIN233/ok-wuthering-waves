@@ -8,6 +8,8 @@ CAPTURE_BUSY_WAIT = 5.0
 class BaseCaptureMethod:
     name = "None"
     description = ""
+    # Frames only come while the game window is in front (it reads the screen, not the window).
+    foreground_only = False
 
     def __init__(self):
         self._size = (0, 0)
@@ -62,7 +64,8 @@ class BaseCaptureMethod:
             raise CaptureException(str(e)) from e
 
     def __str__(self):
-        return f'{self.get_name()}_{self.width}x{self.height}'
+        # Use the last measured size: formatting for a log line must not capture a frame.
+        return f'{self.get_name()}_{self._size[0]}x{self._size[1]}'
 
     def do_get_frame(self):
         pass

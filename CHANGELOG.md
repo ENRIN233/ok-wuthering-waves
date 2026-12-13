@@ -4,6 +4,12 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.18 (2026-12-14)
+- Added a player-configured redemption-code task: type your own codes (separated by spaces) in the task settings, redeemed once per account and followed by optional mail reward claim.
+- Upgraded the bundled ok-script to 3.0.27b2: browser cloud capture now uses the DevTools Protocol instead of Playwright, and OpenCV/OpenVINO use minimal builds. Keeping Edge as the preferred browser.
+- Synced the Rahai Blocks reward-popup retry fix and coco-ww auto endgame team improvements (standard-team priority, higher-chain carry first, matrix fatigue-aware planning).
+- Kept all fork-specific features (local team-code priority, offline workshop mirror, character heads, TrayNotifier, non-concertato combat logic). The coco-ww team-export card UI was deferred.
+
 ## v3.9.17 (2026-12-12)
 - Synced upstream fixes from v3.8.21 to v3.8.26 and upgraded the bundled ok-script from 3.0.19 to 3.0.26: RDP GPU post-processing checks skip remote sessions and run asynchronously, WGC capture fallback race fixed, closing the app only signs out child sessions it started, and overflowing tab labels truncate with hover tooltips.
 - Ported fixes for Echo YOLO DirectML/OpenVINO fallback, skill cooldown dim-text OCR fallback, Cultivation Target absent/met Skill Materials rows, Daily Task leaving realm after relog, Fenrico domain Echo farming teleport skip, and 3.8 GalGame journey entry retries (while keeping area-based concerto detection, character-code hot swap, and TrayNotifier).

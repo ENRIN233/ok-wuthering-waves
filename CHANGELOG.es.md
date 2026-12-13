@@ -4,6 +4,12 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.18 (2026-12-14)
+- Added a player-configured redemption-code task: type your own codes (separated by spaces) in the task settings, redeemed once per account and followed by optional mail reward claim.
+- Upgraded the bundled ok-script to 3.0.27b2: browser cloud capture now uses the DevTools Protocol instead of Playwright, and OpenCV/OpenVINO use minimal builds. Keeping Edge as the preferred browser.
+- Synced the Rahai Blocks reward-popup retry fix and coco-ww auto endgame team improvements (standard-team priority, higher-chain carry first, matrix fatigue-aware planning).
+- Kept all fork-specific features. The coco-ww team-export card UI was deferred.
+
 ## v3.9.17 (2026-12-12)
 - Se sincronizaron las correcciones upstream de v3.8.21 a v3.8.26 y se actualizó el ok-script integrado de 3.0.19 a 3.0.26: omisión y ejecución asíncrona de comprobaciones GPU en RDP, corrección de carrera en respaldo WGC, cierre de sesión secundaria solo si la inició la app, y truncado con puntos suspensivos y tooltip en pestañas largas.
 - Se portaron a nivel de función las correcciones de YOLO DirectML/OpenVINO, respaldo OCR tenue para enfriamientos, omisión de filas ausentes/cumplidas en objetivo de cultivo, salida de dominio tras reinicio de sesión en tareas diarias, omisión de teletransporte para Fenrico en dominio y reintentos de entrada en GalGame 3.8 (manteniendo la detección de concierto por área, el intercambio en caliente de códigos de personaje y TrayNotifier).
