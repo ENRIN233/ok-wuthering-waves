@@ -31,12 +31,22 @@
 import src.gui.CharacterCodeTab as _upstream
 from src.gui.CharacterCodeTab import CharacterCodeTab as _BuiltinTab
 
-from PySide6.QtWidgets import QLineEdit, QMenu
+from pathlib import Path
 
-from ok.ui.qt.kit.dialogs import Dialog
+from PySide6.QtCore import QEvent, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPixmap
+from PySide6.QtWidgets import (
+    QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QSplitter, QTextEdit, QVBoxLayout, QWidget,
+)
 
 from ok.ui.qt.kit.buttons import Button
+from ok.ui.qt.kit.cards import Card
+from ok.ui.qt.kit.dialogs import Dialog
 from ok.ui.qt.kit.feedback import show_toast
+from ok.ui.qt.kit.icons import icon as kit_icon
+from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.tabs import TabStrip
+from ok.ui.qt.kit.theme import MONO_FONT_FAMILY, rgba, set_style_property, theme
 
 from . import presets as team_presets
 
@@ -372,21 +382,523 @@ def verify_team_code(team, tag=""):
         _log(f"character-code: 生效校验失败 {error}", "warning")
 
 
+def _rounded_portrait(pixmap: QPixmap, size: int = 44, radius: float = 9.0) -> QPixmap:
+    if pixmap is None or pixmap.isNull():
+        return QPixmap()
+    dpr = pixmap.devicePixelRatioF() if hasattr(pixmap, "devicePixelRatioF") else 1.0
+    phys = max(1, round(size * dpr))
+    scaled = pixmap.scaled(phys, phys, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    out = QPixmap(phys, phys)
+    out.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(out)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    path = QPainterPath()
+    r = radius * dpr
+    path.addRoundedRect(QRectF(0, 0, phys, phys), r, r)
+    painter.setClipPath(path)
+    dx = (phys - scaled.width()) / 2
+    dy = (phys - scaled.height()) / 2
+    painter.drawPixmap(int(dx), int(dy), scaled)
+    painter.end()
+    out.setDevicePixelRatio(dpr)
+    return out
+
+
+def _patch_dialogs():
+    """美化上游弹窗（不改 src/gui/CharacterCodeTab.py 源文件），与工作台保持同一套 Kit 规范。"""
+    if getattr(_upstream, "_okww_dialogs_polished", False):
+        return
+
+    # 1. TranslatedDialog.add_field -> 左右对齐键值行
+    def _add_field(self, label, value):
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 2, 0, 2)
+        row.setSpacing(12)
+        label_widget = Label(label, "secondary", self.panel)
+        label_widget.setMinimumWidth(84)
+        value_widget = Label(str(value), "strong", self.panel, word_wrap=True)
+        value_widget.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        row.addWidget(label_widget, 0, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(value_widget, 1)
+        self.body.addLayout(row)
+        return value_widget
+
+    _upstream.TranslatedDialog.add_field = _add_field
+
+    # 2. ImportTeamDialog 警告色随主题联动
+    _orig_import_init = _upstream.ImportTeamDialog.__init__
+
+    def _import_init(self, manifest, translated_team, parent=None):
+        _orig_import_init(self, manifest, translated_team, parent)
+        for lbl in self.panel.findChildren(QLabel):
+            if "#d13438" in (lbl.styleSheet() or "").lower():
+                lbl.setStyleSheet("")
+                lbl.setProperty("tone", "danger")
+
+    _upstream.ImportTeamDialog.__init__ = _import_init
+
+    # 3. WorkshopDialog 表格去网格线、隔行底色、搜索图标与小胶囊按钮
+    class PolishedWorkshopDialog(_upstream.WorkshopDialog):
+        def __init__(self, codes, team_name=None, parent=None):
+            super().__init__(codes, team_name, parent)
+            self.search_edit.addAction(kit_icon("search", "text_tertiary"), QLineEdit.ActionPosition.LeadingPosition)
+            set_style_property(self.count_label, "role", "chip")
+            self.table.setShowGrid(False)
+            self.table.setAlternatingRowColors(True)
+            self.table.verticalHeader().setDefaultSectionSize(42)
+            self.table.setColumnWidth(5, 88)
+            self.table.setStyleSheet("")
+
+        def _update_table(self):
+            super()._update_table()
+            for row in range(self.table.rowCount()):
+                holder = self.table.cellWidget(row, 5)
+                if holder is None:
+                    continue
+                for btn in holder.findChildren(Button):
+                    btn.set_variant("tonal")
+                    btn.setFixedSize(68, 28)
+
+    _upstream.WorkshopDialog = PolishedWorkshopDialog
+    _upstream._okww_dialogs_polished = True
+
+
+_patch_dialogs()
+
+
 class CharacterCodeTab(_BuiltinTab):
     """上游页面的薄包装。
 
     保留子类而非直接复用上游类，是为了给后续补丁留一个稳定的落点：
     上游改了什么，只需在这里覆盖，不必动 `src/gui/CharacterCodeTab.py`。
+    在此层重排视觉结构为左右双 Kit 卡片工作台（队伍侧栏卡 + 代码编辑卡），
+    保留所有上游核心业务逻辑与信号交互。
     """
 
     def __init__(self):
         # 上游若已在某次更新里把域名改对，这里的赋值也是幂等的。
         _patch_workshop_endpoints()
+        self._ui_ready = False
+        self._diff_count = 0
         super().__init__()
-        self._buttons_aligned = False
+        self._buttons_aligned = True
         # 插件导入时 og.app 可能还没建好，页面真正创建时再补一次（只跑一次）。
         _audit_missing_names()
         self._install_preset_button()
+        self._restructure_ui()
+        self._ui_ready = True
+        self._rebuild_member_tabs()
+        self._apply_studio_qss()
+        theme.changed.connect(self._apply_studio_qss)
+        self._sync_studio_chrome()
+
+    # ------------------------------------------------------------ UI 现代化重构
+
+    def _restructure_ui(self):
+        """把上游裸排的 Splitter / 4 行按钮 / ComboBox 切人重组为双 Kit Card 现代工作台。"""
+        self.vBoxLayout.setContentsMargins(16, 12, 16, 16)
+        self.vBoxLayout.setSpacing(12)
+        splitter = self.findChild(QSplitter)
+        if splitter is None or splitter.count() < 2:
+            return
+        old_left = splitter.widget(0)
+        old_right = splitter.widget(1)
+        splitter.setHandleWidth(12)
+        splitter.setStyleSheet("QSplitter::handle { background: transparent; }")
+
+        # ---------- 左栏：队伍管理卡 ----------
+        left_card = Card()
+        left_card.setObjectName("teamSidebarCard")
+        left_card.setMinimumWidth(264)
+        left_card.setMaximumWidth(350)
+        ll = QVBoxLayout(left_card)
+        ll.setContentsMargins(14, 14, 14, 14)
+        ll.setSpacing(10)
+
+        lhead = QHBoxLayout()
+        lhead.setSpacing(8)
+        lhead.addWidget(Label(self.tr("Teams"), "subtitle"))
+        lhead.addStretch(1)
+        self.team_count_chip = Label("0", "chip")
+        lhead.addWidget(self.team_count_chip)
+        ll.addLayout(lhead)
+
+        self.team_search = QLineEdit()
+        self.team_search.setPlaceholderText("筛选队伍或角色…")
+        self.team_search.setClearButtonEnabled(True)
+        self.team_search.addAction(kit_icon("search", "text_tertiary"), QLineEdit.ActionPosition.LeadingPosition)
+        self.team_search.textChanged.connect(self._filter_team_list)
+        ll.addWidget(self.team_search)
+
+        self.team_list.setParent(left_card)
+        self.team_list.setObjectName("teamSidebarList")
+        self.team_list.setMinimumWidth(0)
+        self.team_list.setMaximumWidth(16777215)
+        self.team_list.setSpacing(2)
+        ll.addWidget(self.team_list, 1)
+
+        # 全切状态按钮兼作蓝/红圆点图例，独立占一行保证文字不截断
+        self.switch_all_button.setParent(left_card)
+        self.switch_all_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        ll.addWidget(self.switch_all_button)
+
+        # 高频主动作行：创建队伍 + 创意工坊
+        row1 = QHBoxLayout()
+        row1.setSpacing(6)
+        self.create_team_button.setParent(left_card)
+        self.create_team_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.workshop_button.setParent(left_card)
+        self.workshop_button.set_variant("tonal")
+        self.workshop_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        row1.addWidget(self.create_team_button, 1)
+        row1.addWidget(self.workshop_button, 1)
+        ll.addLayout(row1)
+
+        # 次级操作行：导入 + 更多菜单（导出/当前导出/上传/删除）
+        row2 = QHBoxLayout()
+        row2.setSpacing(6)
+        self.import_team_button.setParent(left_card)
+        self.import_team_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        row2.addWidget(self.import_team_button, 1)
+
+        self.more_actions_button = Button("更多", icon="gear")
+        self.more_actions_button.setToolTip("导出、上传或删除选中队伍")
+        self.more_actions_menu = QMenu(self)
+        self.more_actions_menu.setToolTipsVisible(True)
+        self._act_export = self.more_actions_menu.addAction(
+            kit_icon("export", "text"), self.tr("Export Selected"), self.export_team_button.click)
+        self._act_export_cur = None
+        if self.export_current_button is not None:
+            self._act_export_cur = self.more_actions_menu.addAction(
+                kit_icon("export", "text"), self.tr("Export Current"), self.export_current_button.click)
+        self._act_upload = self.more_actions_menu.addAction(
+            kit_icon("github", "text"), self.tr("Upload Team"), self.upload_team_button.click)
+        self.more_actions_menu.addSeparator()
+        self._act_delete = self.more_actions_menu.addAction(
+            kit_icon("trash", "danger"), self.tr("Delete Team"), self.delete_team_button.click)
+        self.more_actions_menu.aboutToShow.connect(self._sync_more_menu)
+        self.more_actions_button.clicked.connect(
+            lambda: self.more_actions_menu.exec(
+                self.more_actions_button.mapToGlobal(self.more_actions_button.rect().bottomLeft())))
+        row2.addWidget(self.more_actions_button)
+        ll.addLayout(row2)
+
+        # 保留隐藏原按钮确保父类任何状态同步不出错
+        self._hidden_host = QWidget(left_card)
+        self._hidden_host.hide()
+        for btn in (self.delete_team_button, self.export_team_button,
+                    self.upload_team_button, self.export_current_button):
+            if btn is not None:
+                btn.setParent(self._hidden_host)
+
+        # ---------- 右栏：代码工作台卡 ----------
+        right_card = Card()
+        right_card.setObjectName("codeStudioCard")
+        rl = QVBoxLayout(right_card)
+        rl.setContentsMargins(16, 14, 16, 14)
+        rl.setSpacing(10)
+
+        top = QHBoxLayout()
+        top.setSpacing(10)
+        self.char_portrait_frame = QWidget(right_card)
+        self.char_portrait_frame.setObjectName("charPortraitFrame")
+        self.char_portrait_frame.setFixedSize(46, 46)
+        pf = QVBoxLayout(self.char_portrait_frame)
+        pf.setContentsMargins(1, 1, 1, 1)
+        self.char_image_label.setParent(self.char_portrait_frame)
+        self.char_image_label.setFixedSize(44, 44)
+        pf.addWidget(self.char_image_label)
+        top.addWidget(self.char_portrait_frame)
+
+        # 三人切换分段条（代替两步 ComboBox；member_combo 隐藏但双向同步）
+        self.member_tabs = TabStrip("pill", right_card)
+        self.member_tabs.current_changed.connect(self._on_member_tab_clicked)
+        top.addWidget(self.member_tabs)
+
+        self.member_combo.setParent(self._hidden_host)
+
+        self.code_state_pill = Label("", "chip", right_card)
+        self.code_state_pill.setObjectName("codeStatePill")
+        top.addWidget(self.code_state_pill)
+
+        top.addStretch(1)
+
+        if getattr(self, "preset_button", None) is not None:
+            self.preset_button.setParent(right_card)
+            self.preset_button.set_variant("tonal")
+            self.preset_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            top.addWidget(self.preset_button)
+        self.team_info_button.setParent(right_card)
+        self.team_info_button.set_variant("subtle")
+        top.addWidget(self.team_info_button)
+        self.ask_ai_button.setParent(right_card)
+        self.ask_ai_button.set_variant("secondary")
+        top.addWidget(self.ask_ai_button)
+        rl.addLayout(top)
+
+        # 嵌合代码编辑卡片（#codeEditorHeader + CodeEditor）
+        self.editor_frame = Card(look="inset")
+        self.editor_frame.setObjectName("editorFrame")
+        efl = QVBoxLayout(self.editor_frame)
+        efl.setContentsMargins(0, 0, 0, 0)
+        efl.setSpacing(0)
+
+        editor_header = QWidget(self.editor_frame)
+        editor_header.setObjectName("codeEditorHeader")
+        ehl = QHBoxLayout(editor_header)
+        ehl.setContentsMargins(14, 7, 14, 7)
+        ehl.setSpacing(8)
+        self.editor_file_label = Label("未选择角色", "mono", editor_header)
+        ehl.addWidget(self.editor_file_label)
+        ehl.addStretch(1)
+        self.editor_diff_label = Label("", "caption", editor_header)
+        ehl.addWidget(self.editor_diff_label)
+        efl.addWidget(editor_header)
+
+        self.editor.setParent(self.editor_frame)
+        self.editor.installEventFilter(self)
+        mono = QFont()
+        mono.setFamily("Cascadia Mono")
+        mono.setStyleHint(QFont.StyleHint.Monospace)
+        mono.setPointSize(10)
+        self.editor.setFont(mono)
+        efl.addWidget(self.editor, 1)
+        rl.addWidget(self.editor_frame, 1)
+
+        bottom = QHBoxLayout()
+        bottom.setSpacing(10)
+        self.status_label.setParent(right_card)
+        self.status_label.setObjectName("editorStatusLabel")
+        self.reset_button.setParent(right_card)
+        self.save_button.setParent(right_card)
+        bottom.addWidget(self.status_label, 1)
+        bottom.addWidget(self.reset_button)
+        bottom.addWidget(self.save_button)
+        rl.addLayout(bottom)
+
+        # 替换 splitter 内原裸控件并释放旧壳
+        splitter.insertWidget(0, left_card)
+        splitter.insertWidget(1, right_card)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([288, 912])
+        old_left.hide()
+        old_left.deleteLater()
+        old_right.hide()
+        old_right.deleteLater()
+
+    def _apply_studio_qss(self):
+        if not self._ui_ready:
+            return
+        accent = theme.accent()
+        tokens = theme.tokens()
+        dark = theme.is_dark()
+        left_card = self.findChild(Card, "teamSidebarCard")
+        right_card = self.findChild(Card, "codeStudioCard")
+        sidebar_qss = f'''
+QListWidget#teamSidebarList {{
+    background: transparent;
+    border: 0;
+    outline: 0;
+}}
+QListWidget#teamSidebarList::item {{
+    min-height: 30px;
+    padding: 3px 8px;
+    margin-bottom: 2px;
+    border-radius: 7px;
+    color: {tokens['text']};
+}}
+QListWidget#teamSidebarList::item:hover {{ background: {tokens['control_hover']}; }}
+QListWidget#teamSidebarList::item:selected {{
+    background: {rgba(accent, 0.18)};
+    color: {tokens['text']};
+    font-weight: 600;
+}}
+'''
+        studio_qss = f'''
+QWidget#charPortraitFrame {{
+    background: {tokens['surface_alt']};
+    border: 1px solid {tokens['border']};
+    border-radius: 10px;
+}}
+QFrame#editorFrame {{
+    background: {tokens['surface_alt']};
+    border: 1px solid {tokens['border']};
+    border-radius: 10px;
+}}
+QFrame#editorFrame[focused="true"] {{
+    border-color: {accent.name()};
+}}
+QWidget#codeEditorHeader {{
+    background: {tokens['surface']};
+    border-bottom: 1px solid {tokens['separator']};
+    border-top-left-radius: 9px;
+    border-top-right-radius: 9px;
+}}
+QLabel#codeStatePill {{
+    font-size: 11.5px; font-weight: 600; border-radius: 6px; padding: 2px 8px;
+    background: {tokens['control']}; color: {tokens['text_secondary']}; border: 1px solid {tokens['border']};
+}}
+QLabel#codeStatePill[state="import"] {{
+    background: {rgba(QColor('#479EF5' if dark else '#0F6CBD'), 0.14)};
+    color: {'#6CB4FA' if dark else '#0F6CBD'};
+    border-color: {rgba(QColor('#479EF5' if dark else '#0F6CBD'), 0.35)};
+}}
+QLabel#codeStatePill[state="builtin"] {{
+    background: {rgba(QColor('#F1707B' if dark else '#D13438'), 0.14)};
+    color: {'#F48790' if dark else '#C42B30'};
+    border-color: {rgba(QColor('#F1707B' if dark else '#D13438'), 0.35)};
+}}
+QLabel#codeStatePill[state="dirty"] {{
+    background: {rgba(QColor(tokens['warning']), 0.16)};
+    color: {tokens['warning']};
+    border-color: {rgba(QColor(tokens['warning']), 0.45)};
+}}
+QLabel#editorStatusLabel {{
+    color: {tokens['text_secondary']};
+    font-size: 12.5px;
+}}
+'''
+        if left_card is not None:
+            left_card.setStyleSheet(sidebar_qss)
+        if right_card is not None:
+            right_card.setStyleSheet(studio_qss)
+
+    def eventFilter(self, watched, event):
+        if watched is getattr(self, "editor", None) and hasattr(self, "editor_frame"):
+            if event.type() == QEvent.Type.FocusIn:
+                set_style_property(self.editor_frame, "focused", True)
+            elif event.type() == QEvent.Type.FocusOut:
+                set_style_property(self.editor_frame, "focused", False)
+        return super().eventFilter(watched, event)
+
+    def _filter_team_list(self, text):
+        q = text.strip().casefold()
+        visible_count = 0
+        for row in range(self.team_list.count()):
+            item = self.team_list.item(row)
+            team = item.data(Qt.ItemDataRole.UserRole) or ()
+            haystack = " ".join([item.text()] + [str(n) for n in team]).casefold()
+            matched = not q or all(tok in haystack for tok in q.split())
+            item.setHidden(not matched)
+            if matched:
+                visible_count += 1
+        if hasattr(self, "team_count_chip"):
+            total = self.team_list.count()
+            self.team_count_chip.setText(f"{visible_count}/{total}" if q else f"{total} 支")
+
+    def _sync_more_menu(self):
+        self._act_export.setEnabled(self.export_team_button.isEnabled())
+        self._act_upload.setEnabled(self.upload_team_button.isEnabled())
+        self._act_delete.setEnabled(self.delete_team_button.isEnabled())
+        if self._act_export_cur is not None and self.export_current_button is not None:
+            self._act_export_cur.setEnabled(self.export_current_button.isEnabled())
+
+    def _rebuild_member_tabs(self):
+        if not hasattr(self, "member_tabs"):
+            return
+        self.member_tabs.blockSignals(True)
+        self.member_tabs.clear()
+        for i in range(self.member_combo.count()):
+            text = self.member_combo.itemText(i)
+            key = str(self.member_combo.itemData(i) or i)
+            self.member_tabs.add_tab(key, text)
+        idx = self.member_combo.currentIndex()
+        if 0 <= idx < self.member_combo.count():
+            self.member_tabs.set_current(str(self.member_combo.itemData(idx) or idx))
+        self.member_tabs.blockSignals(False)
+        self.member_tabs.setVisible(self.member_combo.count() > 0)
+
+    def _sync_member_tab_selection(self):
+        if not hasattr(self, "member_tabs"):
+            return
+        idx = self.member_combo.currentIndex()
+        if 0 <= idx < self.member_combo.count():
+            key = str(self.member_combo.itemData(idx) or idx)
+            if self.member_tabs.current_key() != key:
+                self.member_tabs.blockSignals(True)
+                self.member_tabs.set_current(key)
+                self.member_tabs.blockSignals(False)
+
+    def _on_member_tab_clicked(self, key):
+        for i in range(self.member_combo.count()):
+            if str(self.member_combo.itemData(i) or i) == key:
+                self.member_combo.setCurrentIndex(i)
+                # 如果被未保存弹框拦截回退，把分段条同步回实际索引
+                self._sync_member_tab_selection()
+                return
+
+    def _sync_studio_chrome(self):
+        if not self._ui_ready:
+            return
+        if hasattr(self, "team_count_chip"):
+            self._filter_team_list(self.team_search.text() if hasattr(self, "team_search") else "")
+        cls = getattr(self, "current_char_cls", None)
+        if hasattr(self, "editor_file_label"):
+            if cls is None or self.current_team is None:
+                self.editor_file_label.setText("未选择角色")
+                self.editor_diff_label.setText("")
+            else:
+                self.editor_file_label.setText(f"{cls.__name__}.py")
+                if self._diff_count > 0:
+                    self.editor_diff_label.setText(f"与内置代码差异 {self._diff_count} 行")
+                else:
+                    self.editor_diff_label.setText("与内置代码一致")
+        if hasattr(self, "code_state_pill"):
+            if self.current_team is None:
+                self.code_state_pill.setText("未选队伍")
+                set_style_property(self.code_state_pill, "state", "none")
+            elif self._has_unsaved_changes():
+                self.code_state_pill.setText("未保存更改")
+                set_style_property(self.code_state_pill, "state", "dirty")
+            else:
+                state = getattr(self, "current_code_state", None)
+                if state == _upstream.TEAM_CODE_MODE_IMPORT:
+                    self.code_state_pill.setText("导入代码生效中")
+                    set_style_property(self.code_state_pill, "state", "import")
+                elif state == _upstream.TEAM_CODE_MODE_BUILTIN:
+                    self.code_state_pill.setText("内置代码生效中")
+                    set_style_property(self.code_state_pill, "state", "builtin")
+                else:
+                    self.code_state_pill.setText("未导入（内置）")
+                    set_style_property(self.code_state_pill, "state", "none")
+
+    def _update_char_image(self):
+        super()._update_char_image()
+        pixmap = self.char_image_label.pixmap()
+        if pixmap is None or pixmap.isNull():
+            cls = getattr(self, "current_char_cls", None)
+            if cls is not None and getattr(self, "show_char_feature_image", False):
+                head_path = Path("assets") / "char_heads" / f"{cls.__name__}.png"
+                if head_path.exists():
+                    pixmap = QPixmap(str(head_path))
+        if pixmap is not None and not pixmap.isNull():
+            self.char_image_label.setPixmap(_rounded_portrait(pixmap, 44, 8.0))
+
+    def _highlight_changed_lines(self):
+        super()._highlight_changed_lines()
+        selections = self.editor.extraSelections()
+        if selections:
+            highlight = QColor(245, 184, 61, 36 if theme.is_dark() else 55)
+            for sel in selections:
+                sel.format.setBackground(highlight)
+            self.editor.setExtraSelections(selections)
+        self._diff_count = len(selections)
+        self._sync_studio_chrome()
+
+    def _editor_text_changed(self):
+        super()._editor_text_changed()
+        self._sync_studio_chrome()
+
+    def _update_code_mode_button(self):
+        super()._update_code_mode_button()
+        self._sync_studio_chrome()
+
+    def _member_selected(self, index):
+        super()._member_selected(index)
+        self._sync_member_tab_selection()
+        self._sync_studio_chrome()
 
     # ------------------------------------------------------------ 代码预设
 
@@ -546,11 +1058,15 @@ class CharacterCodeTab(_BuiltinTab):
 
     def _refresh_team_list(self, selected_team=None):
         super()._refresh_team_list(selected_team)
+        self._rebuild_member_tabs()
         self._update_preset_button()
+        self._sync_studio_chrome()
 
     def _team_selected(self, row):
         super()._team_selected(row)
+        self._rebuild_member_tabs()
         self._update_preset_button()
+        self._sync_studio_chrome()
 
     def _preview_and_import_archive(self, archive_path, expected_team=None):
         """导入成功后额外存一套预设：导入方式（zip/工坊）保持原样。"""

@@ -4,6 +4,9 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.23 (2026-12-14)
+- Redesigned the Character Code tab and its dialogs inside `character_code/tab.py`: organized the left team sidebar into a Kit `Card` with live team/character search and consolidated secondary/destructive actions under a More menu; upgraded the right studio to rounded character portraits (with `char_heads` fallback), a 3-member `TabStrip('pill')` switcher, semantic code-state pills, and an inset-card code editor header showing file name and diff line count; aligned `WorkshopDialog` and import/info dialogs by removing redundant table gridlines and structuring key-value rows.
+
 ## v3.9.22 (2026-12-14)
 - Redesigned the Auto Clear (Endgame) tab: added a top mode cockpit with an always-accessible Start/Stop primary action and live status strip, turned the Roster into a collapsible lightweight card grid (single shared resonance-chain popover + mini avatar preview when collapsed), streamlined the team plan table to 6 columns with inline-hover controls, pill level selectors for Whimpering Wastes, and native `SettingGroup` / `Switch` run settings.
 - Refined the Axis Recorder replay tab: aligned `TimelineCanvas` and `LapStrip` with the kit's dark/light theme tokens, rounded event spans, gradient scroll edges, and playhead cap; refreshed the stage control bars and glass HUD overlay, grouped Now panel sections into inset cards, and upgraded the bottom drawer switcher to `TabStrip` + `AnimatedStackedWidget`.
