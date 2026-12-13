@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.21 (2026-12-14)
+- Restored card/button outlines in the Toolbox tab by removing a cascading inline stylesheet.
+
 ## v3.9.20 (2026-12-14)
 - Fixed the Toolbox tab dark background by using the app TabStrip with a transparent host instead of QTabWidget.
 

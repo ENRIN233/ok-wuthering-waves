@@ -23,9 +23,11 @@ BACKUP = "backup"
 def _move_cards_into_host(source):
     """把源 Tab 的所有卡片搬进一个透明 QWidget（保留卡片 widget 本身）。"""
     host = QWidget()
+    # 不设内联 stylesheet：父控件的 stylesheet 会级联到子控件，
+    # 其中的 border:0 会覆盖 Card/Button 全局 qss 的描边。
+    # 裸 QWidget 默认不画背景（autoFillBackground=False），天然透明，
+    # 直接用全局主题样式即可，背景透明且子控件描边保留。
     host.setObjectName("scrollContents")
-    host.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-    host.setStyleSheet("background: transparent; border: 0;")
     layout = QVBoxLayout(host)
     layout.setContentsMargins(28, 20, 28, 28)
     layout.setSpacing(24)

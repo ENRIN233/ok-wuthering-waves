@@ -4,6 +4,9 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.21 (2026-12-14)
+- Restored card/button outlines in the Toolbox tab: removed an inline stylesheet whose border:0 cascaded onto child widgets.
+
 ## v3.9.20 (2026-12-14)
 - Fixed the Toolbox tab (workshop cache / team backup) showing a dark background by using the app TabStrip with a transparent host instead of QTabWidget.
 
