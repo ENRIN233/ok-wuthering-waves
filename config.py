@@ -141,12 +141,13 @@ key_config_option = ConfigOption('Game Hotkey', {
     'Bag Key': 'In-game hotkey used to open the Bag.',
 }, show_at_tab=True, icon=Icon.GAME)
 
+# 角色设置并入「设置」页，不再单独开页签（show_at_tab=False）。
 char_config_option = ConfigOption('Character Config', {
     'Iuno C6': False,
     'Roccia C6': False,
     'Chisa DPS': False,
     'Suoming DPS': False,
-}, description='Character Config', show_at_tab=True, icon=Icon.PEOPLE)
+}, description='Character Config', show_at_tab=False, icon=Icon.PEOPLE)
 
 monthly_card_config_option = ConfigOption('Monthly Card Config', {
     'Check Monthly Card': True,
@@ -198,11 +199,11 @@ config = {
     # src/gui/CharacterCodeTab.py；这里的子类负责重新挂回并修工坊数据源。
     'custom_tabs': [
         ["src.plugins.character_code.tab", "CharacterCodeTab"],
-        ["src.plugins.toolbox.backup", "BackupTab"],
-        ["src.plugins.toolbox.mirror", "MirrorTab"],
+        # 工具箱：队伍备份 + 工坊离线缓存（子标签页）
+        ["src.plugins.toolbox.combined", "ToolboxTab"],
         # 跑轴复盘（coco-ww v2.0.0 内置版，从 ok_import 插件升级而来）
         ["src.plugins.axis_recorder.RecorderTab", "AxisRecorderTab"],
-        # 自动打本：角色库、深塔/矩阵/海墟推荐配队、下载要用的轮椅轴、一键开打
+        # 自动打本：界面启动后由 Globals.on_show_main_window 移到「运行」板块
         ["src.gui.EndgameTab", "EndgameTab"],
     ],
     'global_configs': [basic_config_option, key_config_option, char_config_option, monthly_card_config_option, tray_notification_config_option],

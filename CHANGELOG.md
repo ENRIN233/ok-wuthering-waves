@@ -4,6 +4,11 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.19 (2026-12-14)
+- Fixed the redemption-code settings page: removed the oversized fixed input width that squeezed the description into a narrow vertical column on non-fullscreen windows.
+- Merged the workshop offline mirror and team backup pages into one Toolbox tab (sub-tabs); auto endgame moved to the Run section; character config folded into the Settings page instead of a standalone tab.
+- Hardened Windows tray notifications: added diagnostic logging, bypassed the secondary system-notification gate with a tray-icon fallback, and added a test_notification() helper.
+
 ## v3.9.18 (2026-12-14)
 - Added a player-configured redemption-code task: type your own codes (separated by spaces) in the task settings, redeemed once per account and followed by optional mail reward claim.
 - Upgraded the bundled ok-script to 3.0.27b2: browser cloud capture now uses the DevTools Protocol instead of Playwright, and OpenCV/OpenVINO use minimal builds. Keeping Edge as the preferred browser.

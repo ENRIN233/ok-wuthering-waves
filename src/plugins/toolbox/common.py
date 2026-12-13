@@ -21,6 +21,7 @@ ZH_CN = {
     # 页面标题
     "Team Backup": "队伍备份",
     "Workshop offline mirror": "工坊离线缓存",
+    "Toolbox": "工具箱",
     # 备份页
     "Backup settings": "备份设置",
     "Backup folder": "备份目录",

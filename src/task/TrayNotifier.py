@@ -105,28 +105,62 @@ class TrayNotifier:
             return None
 
     def _show(self, title, message, error=False):
+        """弹一条系统托盘气泡。
+
+        优先走 notification manager 系统通道；为避免被框架「通知」页里的
+        System Notification 开关二次拦截，这里直接用它的 system_notifier，
+        并在拿不到 manager 时回落到主窗口的托盘图标。
+        """
+        title = _tr(title) if title else ''
+        message = _tr(message)
+        shown = False
         try:
             manager = self._manager()
-            if manager is None:
-                return
-            manager.notify_system(_tr(title) if title else '', _tr(message), error, True)
+            notifier = getattr(manager, 'system_notifier', None) if manager else None
+            if notifier is not None:
+                notifier.show(title, message, error)
+                shown = True
+                logger.info(f'TrayNotifier shown via manager: {title} / {message}')
         except Exception as e:
-            logger.debug(f'TrayNotifier show failed: {e}')
+            logger.debug(f'TrayNotifier manager show failed: {e}')
+        if not shown:
+            try:
+                from ok import og
+                window = getattr(og, 'main_window', None)
+                tray = getattr(window, 'tray', None) if window else None
+                if tray is not None:
+                    from PySide6.QtGui import QSystemTrayIcon
+                    tray.showMessage(title, message, QSystemTrayIcon.Information, 5000)
+                    shown = True
+                    logger.info(f'TrayNotifier shown via tray fallback: {title} / {message}')
+            except Exception as e:
+                logger.debug(f'TrayNotifier tray fallback failed: {e}')
+        if not shown:
+            logger.warning(f'TrayNotifier dropped (no system notifier / tray): {title} / {message}')
+
+    def test_notification(self):
+        """手动发一条测试气泡，便于验证系统通知是否被 Windows 屏蔽。"""
+        self._show('Task completed', 'Tray notification test / 托盘通知测试')
 
     def _on_task(self, task):
         # TaskExecutor emits task with running=True at start and running=False
         # in _finish_task; GUI emits may carry objects without `running`.
         if not getattr(task, 'running', False):
             return
-        if self._enabled(ON_START):
-            name = getattr(task, 'name', '') or task.__class__.__name__
-            self._show(_tr('Task started'), name)
+        enabled = self._enabled(ON_START)
+        name = getattr(task, 'name', '') or task.__class__.__name__
+        logger.info(f'TrayNotifier task start signal: {name}, notify={enabled}')
+        if enabled:
+            self._show('Task started', name)
 
     def _on_task_done(self, task):
-        if task is None or not self._enabled(ON_COMPLETE):
+        if task is None:
             return
+        enabled = self._enabled(ON_COMPLETE)
         name = getattr(task, 'name', '') or task.__class__.__name__
-        self._show(_tr('Task completed'), name)
+        logger.info(f'TrayNotifier task done signal: {name}, notify={enabled}')
+        if enabled:
+            self._show('Task completed', name)
 
     def _on_notification(self, message, title=None, error=False, tray=False,
                          show_tab=None, params=None, images=None):
@@ -136,7 +170,7 @@ class TrayNotifier:
             return
         if message == 'Stopped':
             if self._enabled(ON_INTERRUPT):
-                self._show(_tr('Task interrupted'), title or '')
+                self._show('Task interrupted', title or '')
             return
         if not tray and self._enabled(ON_OTHER):
-            self._show(_tr('Notification'), title or '')
+            self._show('Notification', title or '')

@@ -38,6 +38,24 @@ class Globals:
     def yolo_detect(self, image, threshold=0.6, label=-1):
         return self.yolo_model.detect(image, threshold=threshold, label=label)
 
+    def on_show_main_window(self, window):
+        """把「自动打本」从游戏板块移到运行板块（不改 vendored ok/）。"""
+        try:
+            from ok.ui.qt.MainWindow import SECTION_RUN
+            endgame = getattr(window, '_endgame_tab', None)
+            if endgame is None:
+                # custom_tabs 里注册的 EndgameTab 实例
+                for key, widget in list(getattr(window, '_pages', {}).items()):
+                    if widget.__class__.__name__ == 'EndgameTab':
+                        endgame = widget
+                        break
+            if endgame is not None:
+                window.remove_page(endgame)
+                window.add_page(endgame, endgame.icon, window.app.tr(endgame.name), SECTION_RUN)
+                window._endgame_tab = endgame
+        except Exception as e:
+            logger.warning(f'move EndgameTab to Run section failed: {e}')
+
 
 if __name__ == "__main__":
     glbs = Globals(exit_event=None)

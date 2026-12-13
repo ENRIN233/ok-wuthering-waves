@@ -37,7 +37,7 @@ class RedeemCodeTask(WWOneTimeTask, BaseWWTask):
             CLAIM_MAIL_KEY: '兑换完成后自动领取邮件里的奖励',
         }
         self.config_type = {
-            CODES_CONFIG_KEY: {'type': 'line_edit', 'minimum_width': 480, 'maximum_width': 640},
+            CODES_CONFIG_KEY: {'type': 'line_edit'},
         }
 
     def player_codes(self):
