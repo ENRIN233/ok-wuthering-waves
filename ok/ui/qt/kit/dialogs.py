@@ -93,8 +93,8 @@ class Dialog(QWidget):
         layout.addLayout(buttons)
 
         self._enter_anim = QVariantAnimation(self)
-        self._enter_anim.setDuration(140)
-        self._enter_anim.setEasingCurve(QEasingCurve.Type.OutQuart)
+        self._enter_anim.setDuration(160)
+        self._enter_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._enter_anim.setStartValue(0.0)
         self._enter_anim.setEndValue(1.0)
         self._enter_anim.valueChanged.connect(self._step_enter)

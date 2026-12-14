@@ -321,7 +321,7 @@ class MainWindow(KitWindow):
         self.navigation.set_current(widget.objectName())
         if defer_build:
             # Building blocks the event loop, so let the selection highlight land first.
-            QTimer.singleShot(40, lambda: self._build_lazy_page(widget))
+            QTimer.singleShot(NAV_INDICATOR_DURATION + 20, lambda: self._build_lazy_page(widget))
 
     def _build_lazy_page(self, widget):
         if widget.is_built() or self.stack.currentWidget() is not widget:
@@ -477,11 +477,9 @@ class MainWindow(KitWindow):
 
     def _add_plugin_tab(self):
         if self.config.get('plugin', False):
-            def plugin_tab():
-                from ok.ui.qt.plugins.PluginTab import PluginTab
-                return PluginTab()
-            self.plugin_tab = LazyPage(plugin_tab)
-            self.add_page(self.plugin_tab, "grid", QCoreApplication.translate("PluginTab", "Plugins"), SECTION_DEVELOP)
+            from ok.ui.qt.plugins.PluginTab import PluginTab
+            self.plugin_tab = PluginTab()
+            self.add_page(self.plugin_tab, "grid", self.plugin_tab.tr('Plugins'), SECTION_DEVELOP)
 
     # --- dialogs and notifications --------------------------------------------
 

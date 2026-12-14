@@ -23,8 +23,8 @@ class Popover(QFrame):
         self._gap = 8
         self._target_y = 0
         self._enter_anim = QVariantAnimation(self)
-        self._enter_anim.setDuration(130)
-        self._enter_anim.setEasingCurve(QEasingCurve.Type.OutQuart)
+        self._enter_anim.setDuration(150)
+        self._enter_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._enter_anim.setStartValue(0.0)
         self._enter_anim.setEndValue(1.0)
         self._enter_anim.valueChanged.connect(self._step_enter)

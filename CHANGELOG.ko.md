@@ -4,6 +4,13 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## v3.9.31 (2026-12-14)
+- `v3.9.29`/`v3.9.30`의 실험적 UI 변경 사항(`_TransitionOverlay` 픽스맵 합성, `TaskDetail` `takeWidget()` 폼 캐싱, `PluginTab` 지연 로딩 등)을 `v3.9.28` 안정 렌더링 기준선으로 되돌려 화면 전환 검은 깜빡임과 임시 창 현상을 제거했습니다.
+- `v3.9.28` 기준선 위에 렌더링 위험이 없는 보수적 성능 최적화만 유지:
+  - `ThemeManager` 색상·스타일시트·팔레트 캐시 및 단일 갱신 `set_all()`, `ok/ui/qt/kit/icons.py` SVG/틴트 아이콘 캐시.
+  - `Button`/`RunBar`/`ConnectionPill`/`TaskRow`/`TaskDetail` 중복 스타일·상태 갱신 제거 및 최소화 시 타이머 생략.
+  - `NavItem` 블렌드 이미지 사전 변환, 페이지 전환 시간·거리 조정(`180 ms` / `16 px`), `AxisRecorderTab` 표시 시점 지연 로드.
+
 ## v3.9.30 (2026-12-14)
 - `AnimatedStackedWidget` 페이지 전환 시 검은 화면이 번쩍이던 문제 수정(`ok/ui/qt/kit/motion.py`): `WA_OpaquePaintEvent`를 사용하고 스냅샷 합성 전 상위 `Card`/창의 불투명 배경색으로 먼저 채우도록 개선했습니다.
 - `TaskDetail`에서 작업 전환 시 바탕화면에 임시 창이 깜빡이며 나타났던 문제 수정(`ok/ui/qt/tasks/tasks_page.py`): 분리·캐시된 `ConfigForm`의 부모 위젯을 유지하고 `setWidget()` 후 `show()`를 호출하도록 수정했습니다.

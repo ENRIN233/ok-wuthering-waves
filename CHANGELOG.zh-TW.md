@@ -4,6 +4,13 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## v3.9.31 (2026-12-14)
+- 將 `v3.9.29`/`v3.9.30` 中的實驗性 UI 改動完整回退至 `v3.9.28` 渲染基線（移除 `_TransitionOverlay` 快照合成、移除 `TaskDetail` 表單 `takeWidget()` 快取、恢復 `PluginTab` 原生載入與彈窗/浮層原生動效），徹底消除介面切換閃黑與桌面閃窗問題。
+- 在 `v3.9.28` 基線上僅保留零渲染風險的效能最佳化：
+  - 為 `ThemeManager` 加入顏色/強調色/Token/樣式表/調色盤快取與單次刷新 `set_all()`，並於 `ok/ui/qt/kit/icons.py` 加入 SVG/著色圖示快取。
+  - 為 `Button`、`RunBar`、`ConnectionPill`、`TaskRow`、`TaskDetail` 加入狀態與樣式去重並於隱藏或最小化時略過輪詢。
+  - 預轉換 `NavItem` 圖示漸層影像，微調切頁時長與位移至 `180 ms` / `16 px`，並將 `AxisRecorderTab` 初次載入與計時器延後至 `showEvent`/`hideEvent`。
+
 ## v3.9.30 (2026-12-14)
 - 修復 `AnimatedStackedWidget` 切頁動畫閃黑問題（`ok/ui/qt/kit/motion.py`）：改用 `WA_OpaquePaintEvent`，並於合成前後頁快照前先偵測並填滿上層 `Card` 或視窗的不透明背景色。
 - 修復 `TasksPage` 切換任務時桌面短暫彈出獨立視窗的問題（`ok/ui/qt/tasks/tasks_page.py`）：分離與快取的 `ConfigForm` 始終維持父元件歸屬，嚴格先透過 `setWidget()` 掛載再 `show()`，釋放前先隱藏。

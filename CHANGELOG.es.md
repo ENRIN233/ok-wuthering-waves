@@ -4,6 +4,13 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.31 (2026-12-14)
+- Se revirtieron los cambios experimentales de interfaz de `v3.9.29`/`v3.9.30` (superposición `_TransitionOverlay`, caché `takeWidget()` en `TaskDetail`, carga diferida de `PluginTab`) a la base de renderizado de `v3.9.28` para eliminar el parpadeo negro y ventanas fugaces.
+- Se conservaron únicamente optimizaciones conservadoras sin riesgo visual sobre `v3.9.28`:
+  - Caché de colores, hoja de estilos y paleta en `ThemeManager` (`set_all()`) y caché de iconos SVG/tintados en `ok/ui/qt/kit/icons.py`.
+  - Deduplicación de estados/estilos y omisión de temporizadores minimizados en `Button`, `RunBar`, `ConnectionPill`, `TaskRow` y `TaskDetail`.
+  - Preconversión de degradado en `NavItem`, duración/distancia ajustada (`180 ms` / `16 px`) y carga diferida de `AxisRecorderTab` en `showEvent`/`hideEvent`.
+
 ## v3.9.30 (2026-12-14)
 - Se corrigió el parpadeo en negro durante las transiciones de `AnimatedStackedWidget` (`ok/ui/qt/kit/motion.py`) rellenando el fondo opaco real (`Card`/`window`) con `WA_OpaquePaintEvent` antes de componer las capturas.
 - Se corrigió la aparición fugaz de ventanas sueltas en el escritorio al cambiar de tarea en `TaskDetail` (`ok/ui/qt/tasks/tasks_page.py`) manteniendo el widget padre en `ConfigForm` y adjuntándolo con `setWidget()` antes de llamar a `show()`.

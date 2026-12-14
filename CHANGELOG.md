@@ -4,6 +4,13 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.31 (2026-12-14)
+- Reverted the experimental `v3.9.29`/`v3.9.30` UI changes (removed `_TransitionOverlay` pixmap compositing, removed `TaskDetail` `ConfigForm` `takeWidget()` caching, restored native `PluginTab` loading and original `Dialog`/`Popover`/`Toast` animations) back to the `v3.9.28` rendering baseline to eliminate Windows page-switch black flashes and transient window popups.
+- Retained conservative, zero-rendering-risk performance optimizations on top of `v3.9.28`:
+  - Cached `ThemeManager` colors/accent/tokens/stylesheet/palette with single-pass `set_all()`, plus `@lru_cache` SVG/tinted icon rasterization in `ok/ui/qt/kit/icons.py`.
+  - Added idle tick/style deduplication and minimized-window skips in `Button`, `RunBar`, `ConnectionPill`, `TaskRow`, and `TaskDetail`.
+  - Pre-converted `NavItem` blend images, tightened `AnimatedStackedWidget`/`SlidingIndicator` duration/distance (`180 ms` / `16 px`), and deferred `AxisRecorderTab` initial load & polling timer to `showEvent`/`hideEvent`.
+
 ## v3.9.30 (2026-12-14)
 - Fixed black flash during `AnimatedStackedWidget` page transitions (`ok/ui/qt/kit/motion.py`): resolved the opaque `Card`/`window` surface color behind the stack and filled `_TransitionOverlay` with `WA_OpaquePaintEvent` before compositing snapshots.
 - Fixed transient top-level desktop window popup when switching tasks in `TaskDetail` (`ok/ui/qt/tasks/tasks_page.py`): kept detached/cached `ConfigForm` widgets parented to `TaskDetail`, attached via `setWidget()` before calling `show()`, and hid before disposal.

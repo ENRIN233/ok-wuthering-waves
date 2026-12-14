@@ -4,6 +4,13 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## v3.9.31 (2026-12-14)
+- `v3.9.29`/`v3.9.30` の実験的 UI 変更（`_TransitionOverlay` スナップショット合成、`TaskDetail` の `takeWidget()` フォームキャッシュ、`PluginTab` 遅延構築など）を `v3.9.28` の安定ベースラインへ戻し、画面切り替え時の黒フラッシュと一時ウィンドウ表示を解消しました。
+- `v3.9.28` ベース上で描画リスクのない保守的な高速化のみを維持：
+  - `ThemeManager` の色・スタイルシート・パレットキャッシュおよび一括適用 `set_all()`、`ok/ui/qt/kit/icons.py` の SVG/着色アイコンキャッシュ。
+  - `Button`/`RunBar`/`ConnectionPill`/`TaskRow`/`TaskDetail` の重複更新抑止および非表示・最小化時のタイマースキップ。
+  - `NavItem` ブレンド画像の事前変換、ページ遷移時間・距離の調整（`180 ms` / `16 px`）、`AxisRecorderTab` の表示時遅延読み込み。
+
 ## v3.9.30 (2026-12-14)
 - `AnimatedStackedWidget` の画面遷移時に黒くフラッシュする問題を修正（`ok/ui/qt/kit/motion.py`）：`WA_OpaquePaintEvent` を設定し、スナップショット合成前に親 `Card`／ウィンドウの不透明背景色を塗りつぶすようにしました。
 - `TaskDetail` でタスク切り替え時にデスクトップ上に一時ウィンドウがちらつく問題を修正（`ok/ui/qt/tasks/tasks_page.py`）：分離・キャッシュ済み `ConfigForm` の親を保持し、`setWidget()` 後に `show()` を呼ぶようにしました。

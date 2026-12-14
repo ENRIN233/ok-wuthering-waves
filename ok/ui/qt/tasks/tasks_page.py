@@ -530,7 +530,6 @@ class TaskDetail(QWidget):
         self.task = None
         self.is_trigger = False
         self.form = None
-        self._form_cache = {}
         self._last_status_tone = object()
         self._last_info_snapshot = None
         self._was_running = False
@@ -644,45 +643,22 @@ class TaskDetail(QWidget):
         self._last_status_tone = object()
         self.refresh()
 
-    def clear_form_cache(self) -> None:
-        if self.form is not None:
-            old = self.form_scroll.takeWidget()
-            if old is not None:
-                old.hide()
-            self.form = None
-        for form in self._form_cache.values():
-            form.hide()
-            form.setParent(None)
-            form.deleteLater()
-        self._form_cache.clear()
-        self._last_info_snapshot = None
-
     def show_task(self, task, is_trigger: bool) -> None:
         self.task = task
         self.is_trigger = is_trigger
         self._last_info_snapshot = None
         self._set_has_task(task is not None)
-        if self.form is not None:
-            old = self.form_scroll.takeWidget()
-            if old is not None:
-                old.hide()
-                old.setParent(self)
-            self.form = None
         if task is None:
             return
         self.title_label.setText(display_name(task))
         description = _app_tr(getattr(task, 'description', '') or '')
         self.description_label.setText(description)
         self.description_label.setVisible(bool(description))
-        form = self._form_cache.get(task)
-        if form is None:
-            form = ConfigForm(task, task.config, task.default_config, task.config_description, task.config_type, parent=self)
-            self._form_cache[task] = form
-        else:
-            form.update_config()
-        self.form = form
+        if self.form is not None:
+            self.form.setParent(None)
+            self.form.deleteLater()
+        self.form = ConfigForm(task, task.config, task.default_config, task.config_description, task.config_type)
         self.form_scroll.setWidget(self.form)
-        self.form.show()
         self.instructions_button.setVisible(bool(getattr(task, 'instructions', None)))
         self.edit_button.setVisible(bool(getattr(task, 'is_custom', False)))
         self.more_button.setVisible(bool(getattr(task, 'show_create_shortcut', False)))
@@ -906,7 +882,6 @@ class TasksPage(QWidget):
         return visible_tasks(og.executor, getattr(og, 'task_manager', None))
 
     def refresh_tasks(self) -> None:
-        self.detail.clear_form_cache()
         self.onetime_tasks, self.trigger_tasks = self.collect_tasks()
         self.rows = {}
         onetime_rows = [self._make_row(task, False) for task in self.onetime_tasks]
@@ -1093,7 +1068,6 @@ class TasksPage(QWidget):
         communicate.task.disconnect(self._on_task_event)
         communicate.task_list_updated.disconnect(self.refresh_tasks)
         self.timer.stop()
-        self.detail.clear_form_cache()
 
     def _tick(self) -> None:
         if not self.isVisible() or self.window().isMinimized():
