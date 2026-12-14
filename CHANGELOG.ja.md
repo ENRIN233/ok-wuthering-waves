@@ -4,6 +4,11 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## v3.9.30 (2026-12-14)
+- `AnimatedStackedWidget` の画面遷移時に黒くフラッシュする問題を修正（`ok/ui/qt/kit/motion.py`）：`WA_OpaquePaintEvent` を設定し、スナップショット合成前に親 `Card`／ウィンドウの不透明背景色を塗りつぶすようにしました。
+- `TaskDetail` でタスク切り替え時にデスクトップ上に一時ウィンドウがちらつく問題を修正（`ok/ui/qt/tasks/tasks_page.py`）：分離・キャッシュ済み `ConfigForm` の親を保持し、`setWidget()` 後に `show()` を呼ぶようにしました。
+- 遅延読み込み化したプラグインページのサイドバー翻訳を `QCoreApplication.translate("PluginTab", "Plugins")` で復元しました（`ok/ui/qt/MainWindow.py`）。
+
 ## v3.9.29 (2026-12-14)
 - **UI レスポンス・アニメーション描画の高速化**：
   - `AnimatedStackedWidget` の遷移を毎フレームの `QGraphicsOpacityEffect`＋子ウィジェット再配置からスナップショット合成オーバーレイ（`OutQuart` 180 ms、1フレーム約 7.6倍高速）へ刷新し、`NavItem` アイコンブレンド事前変換やダイアログ／ポップオーバー／トーストの `OutQuart` イージングを適用しました。

@@ -4,6 +4,11 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## v3.9.30 (2026-12-14)
+- `AnimatedStackedWidget` 페이지 전환 시 검은 화면이 번쩍이던 문제 수정(`ok/ui/qt/kit/motion.py`): `WA_OpaquePaintEvent`를 사용하고 스냅샷 합성 전 상위 `Card`/창의 불투명 배경색으로 먼저 채우도록 개선했습니다.
+- `TaskDetail`에서 작업 전환 시 바탕화면에 임시 창이 깜빡이며 나타났던 문제 수정(`ok/ui/qt/tasks/tasks_page.py`): 분리·캐시된 `ConfigForm`의 부모 위젯을 유지하고 `setWidget()` 후 `show()`를 호출하도록 수정했습니다.
+- 지연 로딩된 플러그인 페이지 사이드바 번역(`QCoreApplication.translate("PluginTab", "Plugins")`)을 복구했습니다(`ok/ui/qt/MainWindow.py`).
+
 ## v3.9.29 (2026-12-14)
 - **UI 반응성 및 애니메이션 성능 대폭 개선**:
   - `AnimatedStackedWidget` 페이지 전환을 매 프레임 `QGraphicsOpacityEffect` 및 자식 레이아웃 재계산 방식에서 픽스맵 스냅샷 합성 오버레이(`OutQuart` 180 ms, 프레임당 렌더링 약 7.6배 향상)로 교체하고, `NavItem` 아이콘 블렌딩 사전 변환 및 다이얼로그/팝오버/토스트 `OutQuart` 이징을 적용했습니다.

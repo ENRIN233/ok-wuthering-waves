@@ -481,7 +481,7 @@ class MainWindow(KitWindow):
                 from ok.ui.qt.plugins.PluginTab import PluginTab
                 return PluginTab()
             self.plugin_tab = LazyPage(plugin_tab)
-            self.add_page(self.plugin_tab, "grid", self.tr('Plugins'), SECTION_DEVELOP)
+            self.add_page(self.plugin_tab, "grid", QCoreApplication.translate("PluginTab", "Plugins"), SECTION_DEVELOP)
 
     # --- dialogs and notifications --------------------------------------------
 

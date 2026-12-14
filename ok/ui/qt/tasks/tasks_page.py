@@ -646,9 +646,12 @@ class TaskDetail(QWidget):
 
     def clear_form_cache(self) -> None:
         if self.form is not None:
-            self.form_scroll.takeWidget()
+            old = self.form_scroll.takeWidget()
+            if old is not None:
+                old.hide()
             self.form = None
         for form in self._form_cache.values():
+            form.hide()
             form.setParent(None)
             form.deleteLater()
         self._form_cache.clear()
@@ -660,8 +663,10 @@ class TaskDetail(QWidget):
         self._last_info_snapshot = None
         self._set_has_task(task is not None)
         if self.form is not None:
-            self.form_scroll.takeWidget()
-            self.form.hide()
+            old = self.form_scroll.takeWidget()
+            if old is not None:
+                old.hide()
+                old.setParent(self)
             self.form = None
         if task is None:
             return
@@ -671,13 +676,13 @@ class TaskDetail(QWidget):
         self.description_label.setVisible(bool(description))
         form = self._form_cache.get(task)
         if form is None:
-            form = ConfigForm(task, task.config, task.default_config, task.config_description, task.config_type)
+            form = ConfigForm(task, task.config, task.default_config, task.config_description, task.config_type, parent=self)
             self._form_cache[task] = form
         else:
             form.update_config()
         self.form = form
-        self.form.show()
         self.form_scroll.setWidget(self.form)
+        self.form.show()
         self.instructions_button.setVisible(bool(getattr(task, 'instructions', None)))
         self.edit_button.setVisible(bool(getattr(task, 'is_custom', False)))
         self.more_button.setVisible(bool(getattr(task, 'show_create_shortcut', False)))

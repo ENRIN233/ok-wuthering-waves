@@ -4,6 +4,11 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.30 (2026-12-14)
+- Se corrigió el parpadeo en negro durante las transiciones de `AnimatedStackedWidget` (`ok/ui/qt/kit/motion.py`) rellenando el fondo opaco real (`Card`/`window`) con `WA_OpaquePaintEvent` antes de componer las capturas.
+- Se corrigió la aparición fugaz de ventanas sueltas en el escritorio al cambiar de tarea en `TaskDetail` (`ok/ui/qt/tasks/tasks_page.py`) manteniendo el widget padre en `ConfigForm` y adjuntándolo con `setWidget()` antes de llamar a `show()`.
+- Se restauró la traducción de la barra lateral para la página de complementos diferida usando `QCoreApplication.translate("PluginTab", "Plugins")` (`ok/ui/qt/MainWindow.py`).
+
 ## v3.9.29 (2026-12-14)
 - **Fluidez de interfaz y rendimiento de animaciones**:
   - Se reemplazó `QGraphicsOpacityEffect` + relayout por fotograma en `AnimatedStackedWidget` por superposición de capturas pixmap (`OutQuart` 180 ms, ~7.6x más rápido por fotograma), conversión previa del degradado en `NavItem` y curvas `OutQuart` en diálogos, popovers y toasts.

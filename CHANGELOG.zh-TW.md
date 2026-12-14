@@ -4,6 +4,11 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## v3.9.30 (2026-12-14)
+- 修復 `AnimatedStackedWidget` 切頁動畫閃黑問題（`ok/ui/qt/kit/motion.py`）：改用 `WA_OpaquePaintEvent`，並於合成前後頁快照前先偵測並填滿上層 `Card` 或視窗的不透明背景色。
+- 修復 `TasksPage` 切換任務時桌面短暫彈出獨立視窗的問題（`ok/ui/qt/tasks/tasks_page.py`）：分離與快取的 `ConfigForm` 始終維持父元件歸屬，嚴格先透過 `setWidget()` 掛載再 `show()`，釋放前先隱藏。
+- 修復外掛頁側邊欄懶載入後的漢化遺失問題（`ok/ui/qt/MainWindow.py`）：使用 `QCoreApplication.translate("PluginTab", "Plugins")` 正確對應內建翻譯資源。
+
 ## v3.9.29 (2026-12-14)
 - **介面流暢度與動效效能全面最佳化**：
   - 將 `AnimatedStackedWidget` 切頁動畫重構為離屏雙圖層快照合成繪製（`OutQuart` 180 ms，單幀繪製提速約 7.6x），預轉換 `NavItem` 圖示漸層影像，並將導覽、對話框、浮層與 Toast 緩動統一為 `OutQuart`。

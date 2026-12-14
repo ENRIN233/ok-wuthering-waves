@@ -110,25 +110,35 @@ def paint_rounded(widget: QWidget, rect: QRectF, radius: float, fill, border=Non
     painter.end()
 
 
+def _resolve_backdrop_color(widget: QWidget) -> QColor:
+    """Find the opaque surface color behind ``widget`` (Card surface or window background)."""
+    cur = widget.parentWidget()
+    while cur is not None:
+        if cur.metaObject().className() == "Card":
+            return theme.color("surface_alt" if cur.property("look") == "inset" else "surface")
+        cur = cur.parentWidget()
+    return theme.color("window")
+
+
 class _TransitionOverlay(QWidget):
     """Paints cached pre/post page snapshots during a transition with zero child repaints."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
         self._old_pixmap = None
         self._new_pixmap = None
-        self._fallback_bg = QColor("#000000")
+        self._backdrop_bg = theme.color("window")
         self._progress = 1.0
         self._offset_x = 0
         self._offset_y = 0
         self.hide()
 
-    def start(self, old_pixmap, new_pixmap, fallback_bg: QColor) -> None:
+    def start(self, old_pixmap, new_pixmap, backdrop_bg: QColor) -> None:
         self._old_pixmap = old_pixmap
         self._new_pixmap = new_pixmap
-        self._fallback_bg = fallback_bg
+        self._backdrop_bg = backdrop_bg
         self._progress = 0.0
         self._offset_x = 0
         self._offset_y = 0
@@ -145,11 +155,11 @@ class _TransitionOverlay(QWidget):
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
-        if self._old_pixmap is not None and not self._old_pixmap.isNull():
+        painter.fillRect(self.rect(), self._backdrop_bg)
+        if self._old_pixmap is not None and not self._old_pixmap.isNull() and self._progress < 1.0:
+            painter.setOpacity(1.0 - self._progress)
             painter.drawPixmap(0, 0, self._old_pixmap)
-        else:
-            painter.fillRect(self.rect(), self._fallback_bg)
-        if self._new_pixmap is not None and not self._new_pixmap.isNull():
+        if self._new_pixmap is not None and not self._new_pixmap.isNull() and self._progress > 0.0:
             painter.setOpacity(self._progress)
             painter.drawPixmap(self._offset_x, self._offset_y, self._new_pixmap)
 
@@ -226,7 +236,7 @@ class AnimatedStackedWidget(QStackedWidget):
         self._sign = sign
         self._page = page
         self._overlay.setGeometry(rect)
-        self._overlay.start(old_pixmap, new_pixmap, theme.color("window"))
+        self._overlay.start(old_pixmap, new_pixmap, _resolve_backdrop_color(self))
         self._step(0.0)
         self._overlay.show()
         self._overlay.raise_()

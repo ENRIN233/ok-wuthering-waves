@@ -4,6 +4,11 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.30 (2026-12-14)
+- Fixed black flash during `AnimatedStackedWidget` page transitions (`ok/ui/qt/kit/motion.py`): resolved the opaque `Card`/`window` surface color behind the stack and filled `_TransitionOverlay` with `WA_OpaquePaintEvent` before compositing snapshots.
+- Fixed transient top-level desktop window popup when switching tasks in `TaskDetail` (`ok/ui/qt/tasks/tasks_page.py`): kept detached/cached `ConfigForm` widgets parented to `TaskDetail`, attached via `setWidget()` before calling `show()`, and hid before disposal.
+- Restored Chinese localization ("插件") for the lazy-loaded Plugins sidebar item using `QCoreApplication.translate("PluginTab", "Plugins")` (`ok/ui/qt/MainWindow.py`).
+
 ## v3.9.29 (2026-12-14)
 - **UI Smoothness & Animation Performance**:
   - Replaced per-frame `QGraphicsOpacityEffect` + `setGeometry` child repaints in `AnimatedStackedWidget` with a lightweight pixmap-composited transition overlay (`OutQuart` 180 ms, ~7.6x faster per-frame rendering) and pre-converted `NavItem` diagonal icon blend images, while tightening `Dialog`/`Popover`/`Toast` easing to `OutQuart`.
