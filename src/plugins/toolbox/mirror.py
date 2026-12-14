@@ -11,13 +11,17 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QSize, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QApplication, QCheckBox, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
 
 from ok.ui.qt.kit.buttons import Button
-from ok.ui.qt.kit.feedback import show_toast
+from ok.ui.qt.kit.cards import Card, SettingGroup, SettingRow
+from ok.ui.qt.kit.feedback import Pill, show_toast
 from ok.ui.qt.kit.icons import icon
+from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.switch import Switch
+from ok.ui.qt.kit.theme import MONO_FONT_FAMILY, theme
 from ok.ui.qt.widget.CustomTab import CustomTab
 
 from .common import (
@@ -89,6 +93,20 @@ def install_patches():
     setattr(upstream, PATCH_FLAG, True)
 
 
+def _make_kpi_tile(title: str, parent=None):
+    """构建一枚紧凑的 inset 数值卡片，返回 (tile_card, value_label)。"""
+    tile = Card(parent, look="inset")
+    layout = QVBoxLayout(tile)
+    layout.setContentsMargins(16, 12, 16, 12)
+    layout.setSpacing(4)
+    caption = Label(title, "caption", tile)
+    value = Label("-", "title", tile)
+    value.setStyleSheet(f"font-family: {MONO_FONT_FAMILY};")
+    layout.addWidget(caption)
+    layout.addWidget(value)
+    return tile, value
+
+
 class MirrorTab(ChineseText, CustomTab):
     """管理工坊离线缓存：更新、查看状态、切换优先离线。"""
 
@@ -109,57 +127,115 @@ class MirrorTab(ChineseText, CustomTab):
     # ---------------------------------------------------------------- UI
 
     def _build_ui(self):
-        panel = QWidget(self.view)
-        layout = QVBoxLayout(panel)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(12)
-
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(18)
-        grid.setVerticalSpacing(8)
         self.value_labels = {}
-        for row, key in enumerate(
-                ("codes", "teams", "size", "updated", "source", "index_url", "folder")):
-            title = {
-                "codes": self.t("Cached codes"),
-                "teams": self.t("Covered teams"),
-                "size": self.t("Cache size"),
-                "updated": self.t("Last update"),
-                "source": self.t("Data source"),
-                "index_url": self.t("Index source"),
-                "folder": self.t("Cache folder"),
-            }[key]
-            grid.addWidget(QLabel(title, panel), row, 0, Qt.AlignLeft | Qt.AlignTop)
-            value = QLabel("-", panel)
-            value.setWordWrap(True)
-            value.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            grid.addWidget(value, row, 1)
-            self.value_labels[key] = value
-        layout.addLayout(grid)
 
-        actions = QHBoxLayout()
-        self.update_button = Button(self.t("Update cache"), icon="download", variant="primary", parent=panel)
-        self.update_button.clicked.connect(self.update_cache)
-        actions.addWidget(self.update_button)
-        open_button = Button(self.t("Open folder"), icon="folder", parent=panel)
+        # ---------- 1. 缓存驾驶舱卡 ----------
+        hero = Card(self.view)
+        hero_layout = QVBoxLayout(hero)
+        hero_layout.setContentsMargins(20, 18, 20, 18)
+        hero_layout.setSpacing(14)
+
+        top_row = QHBoxLayout()
+        top_row.setSpacing(16)
+
+        kpi_row = QHBoxLayout()
+        kpi_row.setSpacing(10)
+        for key, label in (
+            ("codes", self.t("Cached codes")),
+            ("teams", self.t("Covered teams")),
+            ("size", self.t("Cache size")),
+        ):
+            tile, val_lbl = _make_kpi_tile(label, hero)
+            tile.setMinimumWidth(120)
+            self.value_labels[key] = val_lbl
+            kpi_row.addWidget(tile, 1)
+        top_row.addLayout(kpi_row, 1)
+
+        actions_col = QVBoxLayout()
+        actions_col.setSpacing(8)
+        actions_col.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        open_button = Button(self.t("Open folder"), icon="folder", parent=hero)
         open_button.clicked.connect(self._open_folder)
-        actions.addWidget(open_button)
-        self.offline_box = QCheckBox(self.t("Prefer offline cache"), panel)
+        self.update_button = Button(self.t("Update cache"), icon="download", variant="primary", parent=hero)
+        self.update_button.clicked.connect(self.update_cache)
+        btn_row.addWidget(open_button)
+        btn_row.addWidget(self.update_button)
+        actions_col.addLayout(btn_row)
+
+        meta_row = QHBoxLayout()
+        meta_row.setSpacing(6)
+        meta_row.addStretch(1)
+        meta_row.addWidget(Label(self.t("Last update"), "caption", hero))
+        updated_lbl = Label("-", "mono", hero)
+        self.value_labels["updated"] = updated_lbl
+        meta_row.addWidget(updated_lbl)
+        actions_col.addLayout(meta_row)
+
+        top_row.addLayout(actions_col)
+        hero_layout.addLayout(top_row)
+
+        self.progress_bar = QProgressBar(hero)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.hide()
+        hero_layout.addWidget(self.progress_bar)
+
+        status_row = QHBoxLayout()
+        status_row.setSpacing(8)
+        self.mode_pill = Pill(self.t("Ready"), "neutral", hero)
+        self.status_label = Label("", "secondary", hero, word_wrap=True)
+        status_row.addWidget(self.mode_pill)
+        status_row.addWidget(self.status_label, 1)
+        hero_layout.addLayout(status_row)
+
+        self.add_widget(hero)
+
+        # ---------- 2. 策略与来源设置组 ----------
+        group = SettingGroup(self.t("Workshop cache"), self.view)
+
+        self.offline_box = Switch(parent=group)
         self.offline_box.toggled.connect(self._toggle_offline)
-        actions.addWidget(self.offline_box)
-        actions.addStretch(1)
-        layout.addLayout(actions)
+        group.add_row(SettingRow(
+            self.t("Prefer offline cache"),
+            self.t("Local index and cached ZIPs are used first without network requests."),
+            self.offline_box,
+            control_width=120,
+        ))
 
-        self.status_label = QLabel("", panel)
-        self.status_label.setWordWrap(True)
-        layout.addWidget(self.status_label)
-        self.add_card(self.t("Workshop cache"), panel)
+        for key, title in (
+            ("source", self.t("Data source")),
+            ("index_url", self.t("Index source")),
+            ("folder", self.t("Cache folder")),
+        ):
+            val = Label("-", "secondary", group, word_wrap=True)
+            val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            val.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self.value_labels[key] = val
+            group.add_row(SettingRow(title, None, val, control_width=460))
 
-        hint = QLabel(self.t(
+        self.add_widget(group)
+
+        # ---------- 3. 说明横幅 ----------
+        note = Card(self.view, look="inset")
+        note_layout = QHBoxLayout(note)
+        note_layout.setContentsMargins(16, 12, 16, 12)
+        note_layout.setSpacing(10)
+        self._note_icon = QLabel(note)
+        self._note_icon.setFixedSize(16, 16)
+        note_layout.addWidget(self._note_icon, 0, Qt.AlignmentFlag.AlignTop)
+        hint = Label(self.t(
             "The workshop page reads the local index when the network fails, and imports "
-            "cached archives instead of downloading."), self.view)
-        hint.setWordWrap(True)
-        self.add_card(self.t("How it works"), hint)
+            "cached archives instead of downloading."), "secondary", note, word_wrap=True)
+        note_layout.addWidget(hint, 1)
+        self.add_widget(note)
+
+        self._refresh_note_icon()
+        theme.changed.connect(self._refresh_note_icon)
+
+    def _refresh_note_icon(self):
+        self._note_icon.setPixmap(icon("info", "text_tertiary").pixmap(QSize(16, 16), self.devicePixelRatioF()))
 
     # ------------------------------------------------------------ data
 
@@ -176,16 +252,26 @@ class MirrorTab(ChineseText, CustomTab):
             self.t("{repo} (direct link, GitHub API fallback)").format(repo=WORKSHOP_REPO))
         self.value_labels["index_url"].setText(str(meta.get("index_url") or "-"))
         self.value_labels["folder"].setText(str(cache_dir()))
+        offline = prefer_offline()
         self.offline_box.blockSignals(True)
-        self.offline_box.setChecked(prefer_offline())
+        self.offline_box.setChecked(offline)
         self.offline_box.blockSignals(False)
+        self._sync_mode_pill(offline)
+
+    def _sync_mode_pill(self, offline: bool):
+        if offline:
+            self.mode_pill.setText("优先离线")
+            self.mode_pill.set_tone("accent")
+        else:
+            self.mode_pill.setText("在线优先")
+            self.mode_pill.set_tone("neutral")
 
     # --------------------------------------------------------- actions
 
     def _toggle_offline(self, checked):
         set_prefer_offline(checked)
-        self.status_label.setText(
-            self.t("Offline cache preferred.") if checked else self.t("Online first."))
+        self._sync_mode_pill(checked)
+        self.status_label.setText("")
 
     def _open_folder(self):
         folder = cache_dir(create=True)
@@ -193,6 +279,8 @@ class MirrorTab(ChineseText, CustomTab):
 
     def update_cache(self):
         self.update_button.setEnabled(False)
+        self.progress_bar.setRange(0, 0)
+        self.progress_bar.show()
         try:
             self.status_label.setText(self.t("Fetching workshop index ..."))
             QApplication.processEvents()
@@ -203,6 +291,8 @@ class MirrorTab(ChineseText, CustomTab):
 
             codes = flatten_index(payload)
             codes_dir = cache_codes_dir(create=True)
+            self.progress_bar.setRange(0, max(1, len(codes)))
+            self.progress_bar.setValue(0)
             downloaded = skipped = failed = 0
             for position, code in enumerate(codes, 1):
                 name = safe_filename(code.get("filename") or "")
@@ -216,6 +306,7 @@ class MirrorTab(ChineseText, CustomTab):
                     except Exception:
                         failed += 1
                 if position % 5 == 0 or position == len(codes):
+                    self.progress_bar.setValue(position)
                     self.status_label.setText(self.t("Caching {done}/{total} ...").format(
                         done=position, total=len(codes)))
                     QApplication.processEvents()
@@ -238,6 +329,7 @@ class MirrorTab(ChineseText, CustomTab):
             self.status_label.setText(str(error))
             show_toast(self.window(), str(error), title=self.t("Workshop"), tone="danger")
         finally:
+            self.progress_bar.hide()
             self.update_button.setEnabled(True)
 
 

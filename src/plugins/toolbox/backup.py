@@ -7,18 +7,22 @@ import json
 import shutil
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QLineEdit, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ok.core.script_packager import get_ok_import_folder
 from ok.ui.qt.kit.buttons import Button
+from ok.ui.qt.kit.cards import Card
 from ok.ui.qt.kit.dialogs import confirm
-from ok.ui.qt.kit.feedback import show_toast
+from ok.ui.qt.kit.feedback import Pill, show_toast
 from ok.ui.qt.kit.icons import icon
+from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.table import Table
+from ok.ui.qt.kit.theme import MONO_FONT_FAMILY, theme
 from ok.ui.qt.widget.CustomTab import CustomTab
 
 from src.char.CustomCharLoader import (
@@ -32,6 +36,18 @@ DEFAULT_DEST = r"E:\保存SAVE\okww角色代码"
 IGNORED = shutil.ignore_patterns("__pycache__")
 
 STATE_TEXT = {"import": "导入代码", "builtin": "内置代码", "none": "未导入"}
+STATE_TONE = {"import": "accent", "builtin": "neutral", "none": "neutral"}
+
+
+def _pill_cell(text: str, tone: str) -> QWidget:
+    """居中胶囊控件，背景完全透明以便 Kit Table 保留悬停与隔行底色。"""
+    holder = QWidget()
+    holder.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    layout = QHBoxLayout(holder)
+    layout.setContentsMargins(6, 0, 6, 0)
+    layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    layout.addWidget(Pill(text, tone, holder))
+    return holder
 
 
 class BackupTab(ChineseText, CustomTab):
@@ -56,89 +72,143 @@ class BackupTab(ChineseText, CustomTab):
     # ---------------------------------------------------------------- UI
 
     def _build_ui(self):
-        settings = QWidget(self.view)
-        layout = QVBoxLayout(settings)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(10)
+        # ---------- 1. 备份目录与动作卡 ----------
+        top_card = Card(self.view)
+        top_layout = QVBoxLayout(top_card)
+        top_layout.setContentsMargins(20, 16, 20, 16)
+        top_layout.setSpacing(12)
+
+        head_row = QHBoxLayout()
+        head_row.setSpacing(8)
+        title_box = QVBoxLayout()
+        title_box.setSpacing(2)
+        title_box.addWidget(Label(self.t("Backup settings"), "subtitle", top_card))
+        title_box.addWidget(Label(
+            self.t("Choose a backup destination and verify every file with SHA256."),
+            "secondary", top_card, word_wrap=True))
+        head_row.addLayout(title_box, 1)
+        self.refresh_button = Button(self.t("Refresh"), icon="refresh", parent=top_card)
+        self.refresh_button.clicked.connect(self.refresh)
+        self.backup_button = Button(self.t("Backup now"), icon="download", variant="primary", parent=top_card)
+        self.backup_button.clicked.connect(self._backup)
+        head_row.addWidget(self.refresh_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        head_row.addWidget(self.backup_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        top_layout.addLayout(head_row)
 
         dest_row = QHBoxLayout()
-        dest_row.addWidget(QLabel(self.t("Backup folder"), settings))
-        self.dest_edit = QLineEdit(str(DEFAULT_DEST), settings)
+        dest_row.setSpacing(8)
+        dest_row.addWidget(Label(self.t("Backup folder"), "strong", top_card))
+        self.dest_edit = QLineEdit(str(DEFAULT_DEST), top_card)
+        self.dest_edit.setStyleSheet(f"font-family: {MONO_FONT_FAMILY};")
         dest_row.addWidget(self.dest_edit, 1)
-        browse = Button(self.t("Browse"), icon="folder", parent=settings)
+        browse = Button(self.t("Browse"), icon="folder", parent=top_card)
         browse.clicked.connect(self._browse)
-        dest_row.addWidget(browse)
-        open_btn = Button(self.t("Open"), icon="link", parent=settings)
+        open_btn = Button(self.t("Open"), icon="link", parent=top_card)
         open_btn.clicked.connect(self._open_dest)
+        dest_row.addWidget(browse)
         dest_row.addWidget(open_btn)
-        layout.addLayout(dest_row)
+        top_layout.addLayout(dest_row)
 
-        action_row = QHBoxLayout()
-        self.refresh_button = Button(self.t("Refresh"), icon="refresh", parent=settings)
-        self.refresh_button.clicked.connect(self.refresh)
-        action_row.addWidget(self.refresh_button)
-        self.backup_button = Button(self.t("Backup now"), icon="download", variant="primary", parent=settings)
-        self.backup_button.clicked.connect(self._backup)
-        action_row.addWidget(self.backup_button)
-        action_row.addStretch(1)
-        self.status_label = QLabel("", settings)
-        action_row.addWidget(self.status_label)
-        layout.addLayout(action_row)
-        self.add_card(self.t("Backup settings"), settings)
+        status_row = QHBoxLayout()
+        status_row.setSpacing(8)
+        self.summary_pill = Pill("", "neutral", top_card)
+        self.status_label = Label("", "secondary", top_card, word_wrap=True)
+        status_row.addWidget(self.summary_pill)
+        status_row.addWidget(self.status_label, 1)
+        top_layout.addLayout(status_row)
+        self.add_widget(top_card)
 
-        self.table = QTableWidget(self.view)
-        self.table.setColumnCount(7)
+        # ---------- 2. 队伍清单卡（Kit Table） ----------
+        table_card = Card(self.view)
+        table_layout = QVBoxLayout(table_card)
+        table_layout.setContentsMargins(18, 16, 18, 18)
+        table_layout.setSpacing(12)
+
+        t_head = QHBoxLayout()
+        t_head.setSpacing(8)
+        t_head.addWidget(Label(self.t("Teams"), "subtitle", table_card))
+        self.team_count_chip = Label("0", "chip", table_card)
+        t_head.addWidget(self.team_count_chip)
+        t_head.addStretch(1)
+        self.health_pill = Pill(self.t("Permissions healthy"), "success", table_card)
+        self.health_pill.setToolTip(self.t("All custom team and plugin folders are readable."))
+        t_head.addWidget(self.health_pill)
+        table_layout.addLayout(t_head)
+
+        self.table = Table(0, 7, table_card)
         self.table.setHorizontalHeaderLabels([
             self.t("Team"), self.t("Author"), self.t("Version"),
             self.t("Code mode"), self.t("Files"), self.t("Size"), self.t("Readable"),
         ])
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setAlternatingRowColors(True)
+        self.table.setWordWrap(False)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(36)
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        for column, width in ((1, 150), (2, 90), (3, 100), (4, 70), (5, 90), (6, 130)):
-            self.table.horizontalHeader().setSectionResizeMode(column, QHeaderView.Fixed)
+        self.table.verticalHeader().setDefaultSectionSize(40)
+        self.table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for column, width in ((1, 140), (2, 86), (3, 108), (4, 68), (5, 92), (6, 104)):
+            self.table.horizontalHeader().setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
             self.table.setColumnWidth(column, width)
-        self.add_card(self.t("Teams"), self.table)
+        self.table.setMinimumHeight(280)
+        table_layout.addWidget(self.table, 1)
+        self.add_widget(table_card, 1)
+
+        # ---------- 3. 不可读目录（仅在存在权限问题时展开） ----------
         self._build_denied_card()
 
     def _build_denied_card(self):
-        panel = QWidget(self.view)
-        layout = QVBoxLayout(panel)
-        layout.setContentsMargins(0, 0, 0, 0)
+        self.denied_card = Card(self.view)
+        self.denied_card.setObjectName("deniedWarnCard")
+        layout = QVBoxLayout(self.denied_card)
+        layout.setContentsMargins(18, 14, 18, 16)
         layout.setSpacing(10)
 
-        self.denied_label = QLabel("", panel)
-        self.denied_label.setWordWrap(True)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        self._warn_icon = QLabel(self.denied_card)
+        self._warn_icon.setFixedSize(18, 18)
+        head.addWidget(self._warn_icon)
+        head.addWidget(Label(self.t("Unreadable folders"), "subtitle", self.denied_card))
+        head.addStretch(1)
+        self.repair_button = Button(self.t("Repair permissions"), icon="gear", variant="danger",
+                                    size="small", parent=self.denied_card)
+        self.repair_button.clicked.connect(self._repair_permissions)
+        head.addWidget(self.repair_button)
+        layout.addLayout(head)
+
+        self.denied_label = Label("", "secondary", self.denied_card, word_wrap=True)
         layout.addWidget(self.denied_label)
 
-        self.denied_table = QTableWidget(panel)
-        self.denied_table.setColumnCount(3)
+        self.denied_table = Table(0, 3, self.denied_card)
         self.denied_table.setHorizontalHeaderLabels([
             self.t("Folder"), self.t("Location"), self.t("Reason"),
         ])
-        self.denied_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.denied_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.denied_table.setAlternatingRowColors(True)
+        self.denied_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.denied_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.denied_table.verticalHeader().setVisible(False)
-        self.denied_table.verticalHeader().setDefaultSectionSize(32)
-        self.denied_table.setMaximumHeight(160)
-        self.denied_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.denied_table.verticalHeader().setDefaultSectionSize(36)
+        self.denied_table.setMaximumHeight(168)
+        self.denied_table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.denied_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for column, width in ((1, 130), (2, 240)):
-            self.denied_table.horizontalHeader().setSectionResizeMode(column, QHeaderView.Fixed)
+            self.denied_table.horizontalHeader().setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
             self.denied_table.setColumnWidth(column, width)
         layout.addWidget(self.denied_table)
 
-        row = QHBoxLayout()
-        self.repair_button = Button(self.t("Repair permissions"), icon="gear", parent=panel)
-        self.repair_button.clicked.connect(self._repair_permissions)
-        row.addWidget(self.repair_button)
-        self.repair_status = QLabel("", panel)
-        self.repair_status.setWordWrap(True)
-        row.addWidget(self.repair_status, 1)
-        layout.addLayout(row)
+        self.repair_status = Label("", "secondary", self.denied_card, word_wrap=True)
+        layout.addWidget(self.repair_status)
 
-        self.add_card(self.t("Unreadable folders"), panel)
+        self._refresh_denied_style()
+        theme.changed.connect(self._refresh_denied_style)
+        self.denied_card.hide()
+        self.add_widget(self.denied_card)
+
+    def _refresh_denied_style(self):
+        self._warn_icon.setPixmap(icon("alert", "warning").pixmap(QSize(18, 18), self.devicePixelRatioF()))
 
     # ------------------------------------------------------------ data
 
@@ -169,8 +239,14 @@ class BackupTab(ChineseText, CustomTab):
             self.denied_label.setText(self.t(
                 "{count} folder(s) cannot be read by normal tools. Repair restores inherited "
                 "permissions (takeown + icacls /reset).").format(count=len(self._denied)))
+            self.health_pill.setText(self.t("{count} unreadable").format(count=len(self._denied)))
+            self.health_pill.set_tone("warning")
+            self.denied_card.show()
         else:
             self.denied_label.setText(self.t("All folders are readable."))
+            self.health_pill.setText(self.t("Permissions healthy"))
+            self.health_pill.set_tone("success")
+            self.denied_card.hide()
         self.repair_button.setEnabled(bool(self._denied) and not getattr(self, "_repairing", False))
 
     def _repair_permissions(self):
@@ -219,6 +295,7 @@ class BackupTab(ChineseText, CustomTab):
             "name": folder.name,
             "author": "",
             "version": "",
+            "mode_key": "none",
             "mode": "",
             "files": 0,
             "size": 0,
@@ -240,37 +317,57 @@ class BackupTab(ChineseText, CustomTab):
             manifest = read_team_manifest(team)
             entry["author"] = str(manifest.get("author") or "")
             entry["version"] = str(manifest.get("version") or "")
-            entry["mode"] = STATE_TEXT.get(team_code_state(team), "")
+            state_key = team_code_state(team)
+            entry["mode_key"] = state_key if state_key in STATE_TEXT else "none"
+            entry["mode"] = STATE_TEXT.get(state_key, "")
         except Exception:
+            entry["mode_key"] = "none"
             entry["mode"] = ""
         return entry
 
     def _render(self):
         self.table.setRowCount(len(self._rows))
+        mono_font = QFont("Cascadia Mono")
+        mono_font.setStyleHint(QFont.StyleHint.Monospace)
         for row, entry in enumerate(self._rows):
             values = [
                 entry["name"],
                 entry["author"],
                 entry["version"],
-                entry["mode"],
+                "",
                 str(entry["files"]),
                 human_size(entry["size"]),
-                self.t("OK") if entry["readable"] else self.t("Permission denied"),
+                "",
             ]
             for column, text in enumerate(values):
                 item = QTableWidgetItem(text)
+                if text:
+                    item.setToolTip(text)
                 if column in (4, 5):
-                    item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                    item.setFont(mono_font)
                 if not entry["readable"]:
-                    item.setFlags(item.flags() & ~Qt.ItemIsEnabled)
+                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
                 self.table.setItem(row, column, item)
+
+            mode_key = entry.get("mode_key", "none")
+            mode_text = entry["mode"] or STATE_TEXT["none"]
+            self.table.setCellWidget(row, 3, _pill_cell(mode_text, STATE_TONE.get(mode_key, "neutral")))
+
+            read_text = self.t("OK") if entry["readable"] else self.t("Permission denied")
+            read_tone = "success" if entry["readable"] else "danger"
+            self.table.setCellWidget(row, 6, _pill_cell(read_text, read_tone))
+
+        self.team_count_chip.setText(str(len(self._rows)))
         denied = sum(1 for entry in self._rows if not entry["readable"])
         if self._rows:
             text = self.t("{total} teams, {denied} unreadable").format(
                 total=len(self._rows), denied=denied)
-            self.status_label.setText(text)
+            self.summary_pill.setText(text)
+            self.summary_pill.set_tone("warning" if denied else "neutral")
         else:
-            self.status_label.setText(self.t("No custom team found."))
+            self.summary_pill.setText(self.t("No custom team found."))
+            self.summary_pill.set_tone("neutral")
 
     # --------------------------------------------------------- actions
 
@@ -442,5 +539,7 @@ class BackupTab(ChineseText, CustomTab):
             parts.append(self.t("{count} unreadable").format(count=len(manifest["unreadable"])))
         if mismatched:
             parts.append(self.t("{count} mismatched").format(count=len(mismatched)))
-        self.status_label.setText(" · ".join(parts))
+        self.summary_pill.setText(" · ".join(parts))
+        self.summary_pill.set_tone("danger" if mismatched else "success")
+        self.status_label.setText(target.name)
         self.dest_edit.setText(str(target.parent))

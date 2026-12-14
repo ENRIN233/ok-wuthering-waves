@@ -8,9 +8,9 @@ class MultiAccountConfigDialog(Dialog):
 
     def __init__(self, parent, task):
         super().__init__(parent, task.tr('Multi-account configuration'),
-                         ok_text=task.tr('Save and Close'), cancel_text=task.tr('Close'))
+                         ok_text=task.tr('Save and Close'), cancel_text=task.tr('Close'), width=960)
         self.task = task
-        self.editor = MultiAccountConfigTab(execution_owner=task)
+        self.editor = MultiAccountConfigTab(execution_owner=task, embedded=True)
         self.editor.executor = task.executor
         # Start/stop belongs to the task page, including scheduling and cancellation.
         self.editor.start_button.hide()
@@ -19,10 +19,8 @@ class MultiAccountConfigDialog(Dialog):
 
     def _fit(self):
         window = self.parentWidget()
-        self.panel.setFixedWidth(min(1040, max(320, window.width() - 48)))
-        self.editor.setFixedHeight(min(620, max(160, window.height() - 200)))
-        self.panel.layout().invalidate()
-        self.panel.layout().activate()
+        self._width = min(960, max(560, window.width() - 48))
+        self.editor.setFixedHeight(min(600, max(200, window.height() - 220)))
         super()._fit()
 
     def validate(self):

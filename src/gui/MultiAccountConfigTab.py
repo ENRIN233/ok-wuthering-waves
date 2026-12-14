@@ -2,21 +2,25 @@ import time
 from copy import deepcopy
 from datetime import datetime
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QSize, QTimer, Qt
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QStyleOptionViewItem, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget,
+    QFrame, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QStyleOptionViewItem,
+    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ok import og, Icon
+from ok import Icon, og
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.cards import Card, SettingRow
-from ok.ui.qt.kit.feedback import show_toast
+from ok.ui.qt.kit.feedback import Pill, show_toast
+from ok.ui.qt.kit.icons import icon
 from ok.ui.qt.kit.inputs import ComboBox
+from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.switch import Switch
-from ok.ui.qt.tasks.config_form import ConfigForm
+from ok.ui.qt.kit.table import Table
+from ok.ui.qt.kit.theme import MONO_FONT_FAMILY, theme
 from ok.ui.qt.shell.run_bar import format_elapsed
+from ok.ui.qt.tasks.config_form import ConfigForm
 from ok.ui.qt.widget.CustomTab import CustomTab
 from ok.ui.qt.widget.UpdateConfigWidgetItem import value_to_string
 from src.task.MultiAccountConfigTask import MultiAccountConfigTask
@@ -26,16 +30,19 @@ from src.task.account.MultiAccountConfigStore import (
 from src.task.account.RuntimeTaskConfig import effective_config
 
 
-class AccountStatusTable(QTableWidget):
+class AccountStatusTable(Table):
     """Show complete wrapped rows; let the page own vertical scrolling."""
 
     def __init__(self):
         super().__init__()
         self.verticalHeader().hide()
         self.setWordWrap(True)
-        self.setTextElideMode(Qt.ElideNone)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.setAlternatingRowColors(True)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.size_timer = QTimer(self)
         self.size_timer.setSingleShot(True)
         self.size_timer.timeout.connect(self.fit_contents)
@@ -50,10 +57,12 @@ class AccountStatusTable(QTableWidget):
 
     def fit_contents(self):
         width = self.viewport().width()
+        if width <= 0:
+            return
         self.setColumnWidth(0, int(width * 0.3))
         self.setColumnWidth(1, width - self.columnWidth(0))
         for row in range(self.rowCount()):
-            row_height = self.verticalHeader().defaultSectionSize()
+            row_height = max(36, self.verticalHeader().defaultSectionSize())
             for column in range(self.columnCount()):
                 item = self.item(row, column)
                 if item is None:
@@ -62,7 +71,7 @@ class AccountStatusTable(QTableWidget):
                 self.itemDelegate().initStyleOption(option, self.indexFromItem(item))
                 bounds = QFontMetrics(option.font).boundingRect(
                     0, 0, max(1, self.columnWidth(column) - 24), 100000,
-                    Qt.TextWordWrap, item.text())
+                    Qt.TextFlag.TextWordWrap, item.text())
                 row_height = max(row_height, bounds.height() + 20)
             self.setRowHeight(row, row_height)
         height = self.horizontalHeader().height() + self.verticalHeader().length() + 2 * self.frameWidth()
@@ -84,30 +93,82 @@ class AccountConfigContent(ConfigForm):
         self.owner.schedule_resize()
 
 
+class _CardHeader(QWidget):
+    """Clickable header bar that toggles card expansion when empty space or labels are clicked."""
+
+    def __init__(self, on_toggle, parent=None):
+        super().__init__(parent)
+        self._on_toggle = on_toggle
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self._on_toggle()
+        super().mouseReleaseEvent(event)
+
+
 class AccountTaskCard(Card):
-    def __init__(self, account, tasks, remove, parent=None):
+    def __init__(self, account, tasks, remove, move=None, parent=None):
         super().__init__(parent)
         self.expanded = False
-        self.header = QWidget(self)
+        self._remove_cb = remove
+        self._move_cb = move
+
+        self.header = _CardHeader(lambda: self.set_expanded(not self.expanded), self)
         self.header_layout = QHBoxLayout(self.header)
-        self.title_label = QLabel('新账号')
-        self.title_label.setProperty('role', 'strong')
-        self.description_label = QLabel('无')
-        self.description_label.setProperty('role', 'secondary')
+        self.header_layout.setContentsMargins(16, 12, 12, 12)
+        self.header_layout.setSpacing(12)
+
+        self.order_badge = Label("#1", "chip", self.header)
+        self.order_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.order_badge.setMinimumWidth(34)
+        self.order_badge.setStyleSheet(f"font-family: {MONO_FONT_FAMILY};")
+        self.header_layout.addWidget(self.order_badge)
+
+        self.title_label = Label('新账号', "strong", self.header)
+        self.description_label = Label('无', "secondary", self.header)
         labels = QVBoxLayout()
+        labels.setContentsMargins(0, 0, 0, 0)
+        labels.setSpacing(2)
         labels.addWidget(self.title_label)
         labels.addWidget(self.description_label)
         self.header_layout.addLayout(labels, 1)
-        self.expand_button = Button(icon="chevron-down", variant="subtle")
+
+        self.result_label = Pill('未运行', 'neutral', self.header)
+        self.header_layout.addWidget(self.result_label)
+
+        self.enabled_switch = Switch(parent=self.header)
+        self.enabled_switch.setToolTip('启用 / 停用')
+        self.enabled_switch.setChecked(account.get('enabled', True))
+        self.header_layout.addWidget(self.enabled_switch)
+
+        self.expand_button = Button(icon="chevron-down", variant="subtle", size="small", parent=self.header)
+        self.expand_button.setToolTip('展开 / 收起账号配置')
         self.expand_button.clicked.connect(lambda: self.set_expanded(not self.expanded))
+        self.header_layout.addWidget(self.expand_button)
+
         self.details = QWidget(self)
-        self.viewLayout = QVBoxLayout(self.details)
+        details_outer = QVBoxLayout(self.details)
+        details_outer.setContentsMargins(0, 0, 0, 0)
+        details_outer.setSpacing(0)
+
+        self._divider = QFrame(self.details)
+        self._divider.setFixedHeight(1)
+        details_outer.addWidget(self._divider)
+
+        body = QWidget(self.details)
+        self.viewLayout = QVBoxLayout(body)
+        self.viewLayout.setContentsMargins(16, 12, 16, 14)
+        self.viewLayout.setSpacing(10)
+        details_outer.addWidget(body)
         self.details.hide()
+
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 6, 12, 6)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         layout.addWidget(self.header)
         layout.addWidget(self.details)
-        self.header_layout.addWidget(self.expand_button)
+
         self.tasks = tasks
         self.reference = deepcopy(account.get('task'))
         self.values = deepcopy(account.get('config', {}))
@@ -116,18 +177,12 @@ class AccountTaskCard(Card):
         self.resize_timer = QTimer(self)
         self.resize_timer.setSingleShot(True)
         self.resize_timer.timeout.connect(self.resize_content)
-        self.result_label = QLabel('未运行')
-        self.header_layout.insertWidget(1, self.result_label)
-        self.enabled_switch = Switch(parent=self)
-        self.enabled_switch.setToolTip('启用 / 停用')
-        self.enabled_switch.setChecked(account.get('enabled', True))
-        self.header_layout.insertWidget(2, self.enabled_switch)
 
         self.account_edit = QLineEdit()
         self.account_edit.setPlaceholderText('去掉所有 *，例如 1231234 或 Ab12@outlook.com')
         self.account_edit.setMinimumWidth(280)
         self.account_edit.setText(account.get('account_key', ''))
-        row = SettingRow('账号标识', control_width=320)
+        row = SettingRow('账号标识', control_width=340)
         row.set_control(self.account_edit)
         self.viewLayout.addWidget(row)
 
@@ -144,7 +199,7 @@ class AccountTaskCard(Card):
             self.task_combo.setPlaceholderText(f"任务不可用：{self.reference['class']}，请重新选择")
             selected_index = -1
         self.task_combo.setCurrentIndex(selected_index)
-        row = SettingRow('执行任务', '选择一次性任务；“无”仅测试切号。', control_width=320)
+        row = SettingRow('执行任务', '选择一次性任务；“无”仅测试切号。', control_width=340)
         row.set_control(self.task_combo)
         self.viewLayout.addWidget(row)
 
@@ -152,16 +207,35 @@ class AccountTaskCard(Card):
         self.config_layout = QVBoxLayout(self.config_container)
         self.config_layout.setContentsMargins(0, 0, 0, 0)
         self.viewLayout.addWidget(self.config_container)
-        self.delete_button = Button('删除账号', icon="trash")
-        self.delete_button.clicked.connect(lambda: remove(self))
+
         footer = QHBoxLayout()
+        footer.setSpacing(6)
+        self.move_up_button = Button('上移', icon="chevron-up", variant="subtle", size="small", parent=self.details)
+        self.move_down_button = Button('下移', icon="chevron-down", variant="subtle", size="small", parent=self.details)
+        self.move_up_button.clicked.connect(lambda: self._move_cb and self._move_cb(self, -1))
+        self.move_down_button.clicked.connect(lambda: self._move_cb and self._move_cb(self, 1))
+        self.delete_button = Button('删除账号', icon="trash", variant="danger", size="small", parent=self.details)
+        self.delete_button.clicked.connect(lambda: self._remove_cb(self))
+        footer.addWidget(self.move_up_button)
+        footer.addWidget(self.move_down_button)
         footer.addStretch(1)
         footer.addWidget(self.delete_button)
         self.viewLayout.addLayout(footer)
+
         self.account_edit.textChanged.connect(self.update_header)
         self.task_combo.currentIndexChanged.connect(self.task_changed)
+        theme.changed.connect(self._sync_divider)
+        self._sync_divider()
         self.render_config()
         self.update_header()
+
+    def _sync_divider(self):
+        self._divider.setStyleSheet(f"background: {theme.color('separator').name()};")
+
+    def set_order(self, index: int, total: int):
+        self.order_badge.setText(f"#{index + 1}")
+        self.move_up_button.setEnabled(index > 0)
+        self.move_down_button.setEnabled(index + 1 < total)
 
     def selected_task(self):
         return next((task for task in self.tasks if task_reference(task) == self.reference), None)
@@ -199,17 +273,24 @@ class AccountTaskCard(Card):
     def update_result(self, result):
         if not result:
             self.result_label.setText('未运行')
+            self.result_label.set_tone('neutral')
             self.result_label.setToolTip('该账号尚无运行记录')
             return
         status = result.get('status')
         stamp = result.get('finished_at', '')
+        short_stamp = '时间未知'
         try:
-            stamp = datetime.fromisoformat(stamp).astimezone().strftime('%Y-%m-%d %H:%M:%S')
+            dt = datetime.fromisoformat(stamp).astimezone()
+            stamp = dt.strftime('%Y-%m-%d %H:%M:%S')
+            short_stamp = dt.strftime('%m-%d %H:%M')
         except (TypeError, ValueError):
             stamp = '时间未知'
-        symbol = '✓' if status == 'success' else '✗'
-        label = {'success': '成功', 'failed': '失败', 'cancelled': '已停止'}.get(status, '未知')
-        self.result_label.setText(f'{symbol} {stamp}')
+        tone_map = {'success': 'success', 'failed': 'danger', 'cancelled': 'warning'}
+        label_map = {'success': '成功', 'failed': '失败', 'cancelled': '已停止'}
+        label = label_map.get(status, '未知')
+        tone = tone_map.get(status, 'neutral')
+        self.result_label.setText(f'{label} · {short_stamp}')
+        self.result_label.set_tone(tone)
         self.result_label.setToolTip(f'上次运行：{label}\n结束时间：{stamp}\n{result.get("message", "")}')
 
     def task_changed(self, index):
@@ -235,69 +316,110 @@ class AccountTaskCard(Card):
 
 
 class MultiAccountConfigTab(CustomTab):
-    def __init__(self, execution_owner=None):
+    def __init__(self, execution_owner=None, embedded: bool = False):
         super().__init__()
         self.cards = []
         self.loaded = False
         self.store = None
         self.runner = execution_owner
+        self.embedded = embedded
         self.dismissed_run = None
         self.info_run = None
         self.elapsed_text = ''
         self.results_signature = None
         self.run_results = {}
-        header = QHBoxLayout()
-        title = QLabel('多账号配置')
-        title.setProperty('role', 'subtitle')
-        header.addWidget(title)
-        header.addStretch(1)
+
+        if embedded:
+            self.vBoxLayout.setContentsMargins(4, 4, 4, 8)
+            self.vBoxLayout.setSpacing(12)
+        else:
+            self.vBoxLayout.setSpacing(16)
+
+        # ---------- 1. 顶部驾驶舱卡（弹窗嵌入模式下隐藏，避免与 Dialog 标题重复） ----------
         self.start_button = Button('开始执行', icon="play", variant="primary")
-        self.stop_button = Button('停止执行', icon="x")
+        self.stop_button = Button('停止执行', icon="stop")
         self.start_button.clicked.connect(self.start_clicked)
         self.stop_button.clicked.connect(self.stop_clicked)
-        header.addWidget(self.start_button)
-        header.addWidget(self.stop_button)
-        self.addLayout(header)
-        self.add_widget(QLabel('按卡片顺序执行。配置独立保存，任务失败时停止后续账号。'))
-        self.account_hint = QLabel(
-            '账号统一删除所有 * 后完整匹配，保留大小写。'
-            '例如 Ab****12@outlook.com 填 Ab12@outlook.com；159****1234 填 1591234。'
+
+        self.hero_card = Card(self.view)
+        hero_layout = QHBoxLayout(self.hero_card)
+        hero_layout.setContentsMargins(20, 16, 20, 16)
+        hero_layout.setSpacing(16)
+        title_col = QVBoxLayout()
+        title_col.setSpacing(4)
+        title_col.addWidget(Label('多账号配置', 'title', self.hero_card))
+        title_col.addWidget(Label('按卡片顺序依次执行。配置独立保存，任务失败时自动停止后续账号。',
+                                  'secondary', self.hero_card, word_wrap=True))
+        hero_layout.addLayout(title_col, 1)
+        hero_layout.addWidget(self.start_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        hero_layout.addWidget(self.stop_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        if embedded:
+            self.hero_card.hide()
+        self.add_widget(self.hero_card)
+
+        # ---------- 2. 匹配规则紧凑提示条 ----------
+        hint_card = Card(self.view, look="inset")
+        hint_layout = QHBoxLayout(hint_card)
+        hint_layout.setContentsMargins(14, 10, 14, 10)
+        hint_layout.setSpacing(10)
+        self._hint_icon = QLabel(hint_card)
+        self._hint_icon.setFixedSize(16, 16)
+        hint_layout.addWidget(self._hint_icon, 0, Qt.AlignmentFlag.AlignTop)
+        self.account_hint = Label(
+            '账号标识去掉全部 * 后完整匹配（区分大小写）：例如 Ab****12@outlook.com 填 Ab12@outlook.com，159****1234 填 1591234。',
+            'secondary', hint_card, word_wrap=True,
         )
-        self.account_hint.setWordWrap(True)
-        self.add_widget(self.account_hint)
+        hint_layout.addWidget(self.account_hint, 1)
+        self.add_widget(hint_card)
+
+        self._refresh_hint_icon()
+        theme.changed.connect(self._refresh_hint_icon)
+
+        # ---------- 3. 运行状态/日志卡 ----------
         self.status_table = AccountStatusTable()
         self.status_table.setColumnCount(2)
         self.status_table.setHorizontalHeaderLabels([self.tr('Info'), self.tr('Value')])
-        self.status_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.status_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.status_card = self.add_card('运行状态 / 日志', self.status_table)
-        self.close_info_button = Button(icon="x", variant="subtle", parent=self.status_card)
+        self.close_info_button = Button(icon="x", variant="subtle", size="small", parent=self.status_card)
         self.close_info_button.setFixedSize(28, 28)
         self.close_info_button.setToolTip(self.tr('Close'))
         self.close_info_button.clicked.connect(self.close_task_info)
         self.status_card.add_top_widget(self.close_info_button)
         self.status_card.hide()
 
+        # ---------- 4. 账号卡片列表 + 底部动作栏 ----------
         self.accounts_widget = QWidget()
-        self.accounts_widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
+        self.accounts_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         self.accounts_layout = QVBoxLayout(self.accounts_widget)
         self.accounts_layout.setContentsMargins(0, 0, 0, 0)
-        self.accounts_layout.setAlignment(Qt.AlignTop)
-        self.accounts_layout.setSpacing(6)
+        self.accounts_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.accounts_layout.setSpacing(10)
         self.add_widget(self.accounts_widget)
+
         footer = QHBoxLayout()
+        footer.setSpacing(8)
         self.add_button = Button('新增账号', icon="plus")
         self.save_button = Button('保存配置', icon="check", variant="primary")
         self.add_button.clicked.connect(lambda: self.add_account())
         self.save_button.clicked.connect(lambda: self.save_accounts())
         footer.addWidget(self.add_button)
         footer.addStretch(1)
-        footer.addWidget(self.save_button)
+        if not embedded:
+            footer.addWidget(self.save_button)
+        else:
+            # 弹窗底栏已有「保存并关闭」，避免弹窗内出现双保存按钮。
+            self.save_button.hide()
         self.addLayout(footer)
         self.vBoxLayout.addStretch(1)
+
         self.timer = QTimer(self)
         self.timer.setInterval(500)
         self.timer.timeout.connect(self.refresh_status)
         self.refresh_status()
+
+    def _refresh_hint_icon(self):
+        self._hint_icon.setPixmap(icon("info", "text_tertiary").pixmap(QSize(16, 16), self.devicePixelRatioF()))
 
     @property
     def name(self):
@@ -329,21 +451,41 @@ class MultiAccountConfigTab(CustomTab):
         self.timer.stop()
         super().hideEvent(event)
 
+    def _sync_card_orders(self):
+        total = len(self.cards)
+        for index, card in enumerate(self.cards):
+            card.set_order(index, total)
+
     def add_account(self, account=None):
         account = account or {'account_key': '', 'task': None, 'config': {}}
-        card = AccountTaskCard(account, collect_available_tasks(self.executor), self.remove_account)
+        card = AccountTaskCard(account, collect_available_tasks(self.executor),
+                               self.remove_account, move=self.move_account)
         card.account_edit.textChanged.connect(lambda: self.update_card_result(card))
         self.cards.append(card)
         self.update_card_result(card)
         self.accounts_layout.addWidget(card)
+        self._sync_card_orders()
         if not account['account_key']:
             card.set_expanded(True)
+
+    def move_account(self, card, delta: int):
+        if card not in self.cards:
+            return
+        index = self.cards.index(card)
+        target = index + delta
+        if not (0 <= target < len(self.cards)):
+            return
+        self.cards[index], self.cards[target] = self.cards[target], self.cards[index]
+        self.accounts_layout.removeWidget(card)
+        self.accounts_layout.insertWidget(target, card)
+        self._sync_card_orders()
 
     def remove_account(self, card):
         self.cards.remove(card)
         self.accounts_layout.removeWidget(card)
         card.hide()
         card.deleteLater()
+        self._sync_card_orders()
 
     def show_error(self, error):
         show_toast(self, str(error), title=self.tr('Multi-account configuration'), tone='danger', duration=6000)
@@ -381,6 +523,7 @@ class MultiAccountConfigTab(CustomTab):
         ready = self.loaded and self.runner is not None
         self.start_button.setEnabled(ready and not busy)
         self.stop_button.setEnabled(busy)
+        self.stop_button.set_variant("danger" if busy else "secondary")
         for widget in (self.accounts_widget, self.add_button, self.save_button):
             widget.setEnabled(ready and not busy)
         start_time = self.runner.start_time if self.runner else 0

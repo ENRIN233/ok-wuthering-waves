@@ -97,6 +97,11 @@ ZH_CN = {
     "How it works": "使用说明",
     "The workshop page reads the local index when the network fails, and imports cached archives instead of downloading.":
         "网络不可用时，工坊页会读取本地索引，并直接用缓存中的压缩包导入，不再联网下载。",
+    "Manage workshop offline cache and custom team backups": "管理工坊离线缓存与自定义队伍整包备份",
+    "Local index and cached ZIPs are used first without network requests.": "开启后优先读取本地索引与已缓存压缩包，无需联网等待。",
+    "Choose a backup destination and verify every file with SHA256.": "将自定义队伍整包备份到指定目录，并对每个文件做 SHA256 校验。",
+    "Permissions healthy": "目录权限正常",
+    "All custom team and plugin folders are readable.": "全部队伍目录与插件目录均可正常读取，无需修复权限。",
     "never": "从未",
 }
 

@@ -34,8 +34,8 @@ from PySide6.QtWidgets import QCheckBox as CheckBox, QLineEdit as SearchLineEdit
 
 from ok.ui.qt.kit.buttons import Button as PushButton
 from ok.ui.qt.kit.cards import Card
-from ok.ui.qt.kit.dialogs import confirm
-from ok.ui.qt.kit.feedback import show_toast
+from ok.ui.qt.kit.dialogs import Dialog as KitDialog, confirm
+from ok.ui.qt.kit.feedback import Pill, show_toast
 from ok.ui.qt.kit.icons import icon as kit_icon
 from ok.ui.qt.kit.inputs import ComboBox
 from ok.ui.qt.kit.labels import Label as BodyLabel
@@ -2861,20 +2861,35 @@ QFrame#nowSectionCard {{
     def _ask_feedback(self, plan):
         """返回 (打不打, 哪里不对, 带不带导出原图, 带不带录屏, 整局画面怎么带)。"""
         from PySide6.QtWidgets import QButtonGroup, QRadioButton
+        box = KitDialog(self.window(), '打包反馈', ok_text='打包', cancel_text='取消', width=540)
         stamp = plan.name[:15]
         when = f'{stamp[4:6]}-{stamp[6:8]} {stamp[9:11]}:{stamp[11:13]}:{stamp[13:15]}'
         team = ' / '.join(self.run.char_name(i) for i in sorted(self.run.names))
         frames = ' + 整局画面' if plan.frames else ''
-        intro = BodyLabel(f'把这一局打成一个 zip, 发给做轴的人看:\n{when} · {team} · {self.run.duration:.1f}s\n'
-                          f'记录{frames} + 版本 + 这局前后的 coco-ww 日志')
-        note = PlainTextEdit()
+
+        summary_card = Card(box.panel, look='inset')
+        summary_layout = QVBoxLayout(summary_card)
+        summary_layout.setContentsMargins(14, 10, 14, 10)
+        summary_layout.setSpacing(2)
+        summary_title = BodyLabel(f'{when} · {team} · {self.run.duration:.1f}s', 'strong', summary_card)
+        summary_sub = BodyLabel(f'打包内容：对局记录{frames} + 版本信息 + 前后日志', 'secondary', summary_card)
+        summary_layout.addWidget(summary_title)
+        summary_layout.addWidget(summary_sub)
+        box.body.addWidget(summary_card)
+
+        note = PlainTextEdit(box.panel)
         note.setPlaceholderText('哪里不对? 比如「第 2 圈 1:05 锁暝没放 R, 站着不动」(可以不填)')
-        note.setFixedHeight(110)
-        widgets = [intro, note]
-        modes = QButtonGroup(intro)
+        note.setFixedHeight(104)
+        box.body.addWidget(note)
+
+        modes = QButtonGroup(box.panel)
         if plan.frames:
             size = f'{plan.frame_width}×{plan.frame_height}' if plan.frame_width else '960×540'
-            widgets.append(BodyLabel(f'整局画面 {plan.frames} 帧 · 这局按 {size} 存的'))
+            frames_box = Card(box.panel, look='inset')
+            fl = QVBoxLayout(frames_box)
+            fl.setContentsMargins(14, 10, 14, 10)
+            fl.setSpacing(6)
+            fl.addWidget(BodyLabel(f'整局画面 {plan.frames} 帧（{size}）', 'strong', frames_box))
             row = QHBoxLayout()
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(14)
@@ -2884,32 +2899,40 @@ QFrame#nowSectionCard {{
                 choices.append((FRAMES_STANDARD, '压回标清' + (f' ≈{standard / 1e6:.0f}MB' if standard else '')))
             choices.append((FRAMES_NONE, '不带'))
             for i, (mode, text) in enumerate(choices):
-                radio = QRadioButton(text)
+                radio = QRadioButton(text, frames_box)
                 radio.setProperty('frames_mode', mode)
                 radio.setChecked(i == 0)
                 modes.addButton(radio)
                 row.addWidget(radio)
             row.addStretch(1)
-            holder = QWidget()
-            holder.setLayout(row)
-            widgets.append(holder)
+            fl.addLayout(row)
             if plan.can_standard:
-                hint = BodyLabel('压回标清要多花几秒; 对方要看小字、要拿去给 AI 认就选原样')
+                hint = BodyLabel('压回标清要多花几秒; 对方要看小字、要拿去给 AI 认就选原样', 'caption', frames_box)
                 hint.setWordWrap(True)
-                widgets.append(hint)
+                fl.addWidget(hint)
+            box.body.addWidget(frames_box)
+
         check = None
         if plan.exports:
             check = CheckBox(f'带上这局 F8 导出的原图({len(plan.exports)} 次 · {plan.export_images} 张 · '
-                             f'{plan.export_bytes / 1e6:.0f}MB)')
+                             f'{plan.export_bytes / 1e6:.0f}MB)', box.panel)
             check.setChecked(True)
-            widgets.append(check)
+            box.body.addWidget(check)
         video_check = None
         if plan.video:
             length = f' · {plan.video_duration:.0f}s' if plan.video_duration else ''
-            video_check = CheckBox(f'带上录屏 {os.path.basename(plan.video)}({plan.video_bytes / 1e6:.0f}MB{length})')
+            video_check = CheckBox(f'带上录屏 {os.path.basename(plan.video)}({plan.video_bytes / 1e6:.0f}MB{length})',
+                                   box.panel)
             video_check.setToolTip('录屏很大, 对方要看画面细节时再带; 不带的话对方也能看到每一刻对应的录屏时间')
-            widgets.append(video_check)
-        total = BodyLabel()
+            box.body.addWidget(video_check)
+
+        total_row = QHBoxLayout()
+        total_row.setContentsMargins(0, 2, 0, 0)
+        total_row.addWidget(BodyLabel('预计反馈包体积', 'secondary', box.panel))
+        total_row.addStretch(1)
+        total_pill = Pill('', 'accent', box.panel)
+        total_row.addWidget(total_pill)
+        box.body.addLayout(total_row)
 
         def frames_mode():
             checked = modes.checkedButton()
@@ -2918,40 +2941,23 @@ QFrame#nowSectionCard {{
         def update_total(*_):
             size = plan.total_bytes(frames_mode(), check is not None and check.isChecked(),
                                     video_check is not None and video_check.isChecked())
-            total.setText(f'合计约 {size / 1e6:.1f}MB')
+            total_pill.setText(f'约 {size / 1e6:.1f} MB')
 
         modes.buttonToggled.connect(update_total)
         for toggle in (check, video_check):
             if toggle is not None:
                 toggle.toggled.connect(update_total)
         update_total()
-        widgets.append(total)
-        if MessageBoxBase is not None:
-            box = MessageBoxBase(self.window())
-            box.viewLayout.addWidget(SubtitleLabel('打包反馈'))
-            for widget in widgets:
-                box.viewLayout.addWidget(widget)
-            box.yesButton.setText('打包')
-            box.cancelButton.setText('取消')
-            box.widget.setMinimumWidth(520)
+
+        try:
             accepted = bool(box.exec())
-        else:
-            from PySide6.QtWidgets import QDialog, QDialogButtonBox
-            box = QDialog(self)
-            theme.install(box)
-            box.setWindowTitle('打包反馈')
-            layout = QVBoxLayout(box)
-            for widget in widgets:
-                layout.addWidget(widget)
-            buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-            buttons.button(QDialogButtonBox.Ok).setText('打包')
-            buttons.button(QDialogButtonBox.Cancel).setText('取消')
-            buttons.accepted.connect(box.accept)
-            buttons.rejected.connect(box.reject)
-            layout.addWidget(buttons)
-            accepted = box.exec() == QDialog.Accepted
-        return (accepted, note.toPlainText(), check is not None and check.isChecked(),
-                video_check is not None and video_check.isChecked(), frames_mode())
+        finally:
+            note_text = note.toPlainText()
+            with_exports = check is not None and check.isChecked()
+            with_video = video_check is not None and video_check.isChecked()
+            selected_frames = frames_mode()
+            box.deleteLater()
+        return (accepted, note_text, with_exports, with_video, selected_frames)
 
     def _pack_worker(self, plan, note, with_exports, lap_slot, with_video=False, frames_mode=FRAMES_KEEP):
         try:

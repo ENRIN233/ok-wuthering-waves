@@ -426,17 +426,36 @@ def _patch_dialogs():
 
     _upstream.TranslatedDialog.add_field = _add_field
 
-    # 2. ImportTeamDialog 警告色随主题联动
-    _orig_import_init = _upstream.ImportTeamDialog.__init__
-
-    def _import_init(self, manifest, translated_team, parent=None):
-        _orig_import_init(self, manifest, translated_team, parent)
-        for lbl in self.panel.findChildren(QLabel):
+    # 2. ImportTeamDialog / ExportTeamDialog / TeamInfoDialog 样式与主题联动
+    def _polish_dialog_text_boxes(dialog):
+        dialog.body.setSpacing(10)
+        tokens = theme.tokens()
+        for lbl in dialog.panel.findChildren(QLabel):
             if "#d13438" in (lbl.styleSheet() or "").lower():
                 lbl.setStyleSheet("")
                 lbl.setProperty("tone", "danger")
+        for edit in dialog.panel.findChildren(QTextEdit):
+            if edit.isReadOnly():
+                edit.setStyleSheet(
+                    f"QTextEdit {{ background: {tokens['surface']}; border: 1px solid {tokens['border']}; "
+                    f"border-radius: 10px; padding: 8px 10px; }}"
+                )
+            else:
+                edit.setStyleSheet("QTextEdit { border-radius: 10px; padding: 8px 10px; }")
 
-    _upstream.ImportTeamDialog.__init__ = _import_init
+    for cls_name in ("ImportTeamDialog", "ExportTeamDialog", "TeamInfoDialog", "TeamSelectionDialog"):
+        cls = getattr(_upstream, cls_name, None)
+        if cls is None:
+            continue
+        orig_init = cls.__init__
+
+        def _make_init(orig):
+            def _wrapped_init(self, *args, **kwargs):
+                orig(self, *args, **kwargs)
+                _polish_dialog_text_boxes(self)
+            return _wrapped_init
+
+        cls.__init__ = _make_init(orig_init)
 
     # 3. WorkshopDialog 表格去网格线、隔行底色、搜索图标与小胶囊按钮
     class PolishedWorkshopDialog(_upstream.WorkshopDialog):
