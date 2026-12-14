@@ -4,6 +4,11 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.25 (2026-12-14)
+- Fixed the Character Code tab when switching teams: rebuilt `member_tabs` and updated the Preset count before member sync (eliminating `KeyError` and `TabStrip.clear()` overlap artifacts), and switched character portraits to complete `128x128` `assets/char_heads/` assets instead of cropped HUD boxes.
+- Auto Clear (`EndgameTab`): collapsed the Roster section by default (click to expand and reveal the character grid).
+- Localized the custom Redemption Code task (`RedeemCodeTask`) description, task info fields, and log messages into Chinese.
+
 ## v3.9.24 (2026-12-14)
 - Redesigned the Toolbox (`MirrorTab` / `BackupTab`) and Multi-account configuration UI: added fixed header `TabStrip('pill')` + `AnimatedStackedWidget` switching, Workshop cache KPI tiles + `SettingGroup`/`Switch` controls + progress bar, Kit `Table` team backup view with semantic status pills and auto-collapsing permissions panel, order badges and inline reordering for multi-account cards, and fixed `MultiAccountConfigDialog` panel width sizing while removing duplicate headers.
 - Polished the About/Update, Log, Game Hotkey, Tasks, Scheduled Task dialog, Diagnosis, and Kit overlay transitions: rebuilt `AboutTab` / `UpdateCard` into a two-tier brand card and structured updater; upgraded `LogPage` to pill level filters, incremental warn/error pills, and bottom jump-to-latest control; grouped Game Hotkeys into categorized keycap rows; converted task multi-selection checkboxes to rounded option chips; replaced native `QTimeEdit`/`QCheckBox` in `ScheduleForm`; added wheel zoom + two-line `ShotDelegate` to `DiagnosisPage`; aligned the Axis Recorder feedback dialog with Kit `Dialog`, Endgame tower copy chip, and soft entrance fades for Kit overlays.

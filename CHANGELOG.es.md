@@ -4,6 +4,11 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.25 (2026-12-14)
+- Corregida la sincronización al cambiar de equipo en «Código de Personaje» (reconstrucción de `member_tabs`, conteo de preajustes y eliminación de superposición en `TabStrip.clear()`), cambiando los retratos a los recursos completos `128×128` de `assets/char_heads/`.
+- «Combate Automático» ahora inicia con el selector de personajes («用人») plegado por defecto (se expande al hacer clic).
+- Completada la localización al chino de la tarea de códigos de canje (`RedeemCodeTask`).
+
 ## v3.9.24 (2026-12-14)
 - Rediseño de Caja de herramientas y Configuración multicuenta: cabecera fija `TabStrip('pill')` + `AnimatedStackedWidget`, tarjetas KPI y controles `SettingGroup`/`Switch` con barra de progreso para la caché offline, tabla Kit `Table` con insignias de estado y panel de permisos autoplegable en copias de seguridad; insignias de orden, píldoras de estado y botones subir/bajar en tarjetas multicuenta, eliminando cabeceras duplicadas y el ancho comprimido en `MultiAccountConfigDialog`.
 - Mejoras en Acerca de/Actualización, Registro, Atajos de juego, Tareas, Tareas programadas, Diagnóstico y transiciones Kit: tarjeta de marca y actualizador reestructurados; filtro por píldoras, contadores WARN/ERROR y botón inferior «Ir al final» en `LogPage`; agrupación y aspecto de tecla en `Game Hotkey`; chips redondeados en selecciones múltiples; reemplazo de `QTimeEdit`/`QCheckBox` en `ScheduleForm`; zoom con rueda y `ShotDelegate` en Diagnóstico; unificación del diálogo de feedback en `RecorderTab`, chip de copia en Endgame y fundido suave en `Dialog`/`Popover`/`Toast`.

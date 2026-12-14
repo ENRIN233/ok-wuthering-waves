@@ -37,6 +37,7 @@ OPTIONS_DEFAULT = {
     'matrix_buffs': {},  # 矩阵每队选哪张增幅回路 {matrix_buffs.team_key: 卡名或位置}
     'wastes_levels': list(WASTES_DEFAULT_LEVELS),  # 海墟排哪几层 [1~11, 'endless']
     'wastes_tokens': {},  # 海墟每格带哪个信物 {位置 slot_id: 信物全名}; 没有 = 自动挑
+    'roster_collapsed': True,  # 选人面板默认收起, 点「展开选人」后再展开
 }
 
 

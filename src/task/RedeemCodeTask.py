@@ -25,9 +25,8 @@ class RedeemCodeTask(WWOneTimeTask, BaseWWTask):
         self.icon = task_icon('settings')
         self.group_name = 'Daily Activities'
         self.group_icon = task_icon('category-daily')
-        self.description = ('Redeem your own codes (type them below, separated by spaces) in Terminal > '
-                            'Settings > Other Settings > Account, then claim the mail rewards. '
-                            'The Daily Task also runs this once per account (by UID).')
+        self.description = ('在「终端 > 设置 > 其他设置 > 账号」中兑换上方填写的兑换码（多个用空格分隔），'
+                            '完成后可自动领取邮件奖励。日常任务也会按 UID 为每个账号自动执行一次。')
         self.default_config.update({
             CODES_CONFIG_KEY: '',
             CLAIM_MAIL_KEY: True,
@@ -55,21 +54,21 @@ class RedeemCodeTask(WWOneTimeTask, BaseWWTask):
             return False
         uid = self.read_uid()
         if uid and is_recorded(uid, codes):
-            self.log_info(f'redeem codes already run for UID {uid}')
+            self.log_info(f'UID {uid} 已兑换过当前兑换码，跳过')
             return False
         try:
             self.redeem_all(codes=codes, claim_mail=claim_mail)
         except TaskDisabledException:
             raise
         except Exception as e:
-            self.log_error(self.tr('Code redemption failed'), e)
+            self.log_error('兑换码兑换失败', e)
             self.screenshot('redeem_code_failed')
             self.ensure_main(time_out=60)
             return False
         if uid:
             save_record(uid, codes)
         else:
-            self.log_info('UID not readable, redemption not recorded')
+            self.log_info('未识别到 UID，本次不记录已兑换状态')
         return True
 
     def read_uid(self):
@@ -84,9 +83,9 @@ class RedeemCodeTask(WWOneTimeTask, BaseWWTask):
     def redeem_all(self, codes=None, claim_mail=True):
         codes = codes if codes is not None else self.player_codes()
         if not codes:
-            self.log_info(self.tr('No codes entered'))
+            self.log_info('未填写兑换码')
             return {}
-        self.info_set('current task', 'redeem codes')
+        self.info_set('当前任务', '兑换礼包码')
         self.open_redeem_row()
         results = {}
         from src.task.redeem_codes import REDEEM_COOLDOWN_SECONDS, wait_before_code
@@ -94,18 +93,18 @@ class RedeemCodeTask(WWOneTimeTask, BaseWWTask):
             # Server rate-limits back-to-back redemption: only the first code is
             # accepted without a pause. Cool down before every code after the first.
             if wait_before_code(index):
-                self.log_info(f'waiting {REDEEM_COOLDOWN_SECONDS:g}s before redeeming {code}')
+                self.log_info(f'等待 {REDEEM_COOLDOWN_SECONDS:g} 秒后兑换 {code}')
                 self.sleep(REDEEM_COOLDOWN_SECONDS)
             results[code] = self.redeem(code)
-        self.log_info(self.tr('Redeem codes: {results}').format(
-            results=', '.join(f'{code} {result}' for code, result in results.items())), notify=True)
+        summary = '，'.join(f'{code}: {"成功" if result == "success" else result}' for code, result in results.items())
+        self.log_info(f'兑换码结果：{summary}', notify=True)
         self.ensure_main(time_out=30)
         if claim_mail:
             self.claim_mail()
         return results
 
     def claim_mail(self):
-        self.info_set('current task', 'claim mail')
+        self.info_set('当前任务', '领取邮件奖励')
         self.back(after_sleep=1.5)
         self.click(0.64, 0.95, after_sleep=1)
         self.click(0.14, 0.9, after_sleep=1)
@@ -128,7 +127,7 @@ class RedeemCodeTask(WWOneTimeTask, BaseWWTask):
                 self.sleep(0.8)
             if self.find_redeem_row():
                 return
-        self.log_info('Redemption Code row not found by text, using its position')
+        self.log_info('未通过文字定位到「兑换码」行，改用预设坐标位置')
 
     def find_redeem_row(self):
         rows = self.ocr(0.08, 0.1, 0.5, 1, match=CODE_ROW)
@@ -164,7 +163,7 @@ class RedeemCodeTask(WWOneTimeTask, BaseWWTask):
                 result = 'success'
                 break
             self.sleep(0.5)
-        self.log_info(f'redeem {code}: {result}')
+        self.log_info(f'兑换 {code} 结果：{"成功" if result == "success" else result}')
         if result == 'success':
             self.click(0.6375, 0.6046, after_sleep=1)  # Confirm on the result popup
         else:

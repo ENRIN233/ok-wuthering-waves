@@ -1313,7 +1313,7 @@ class EndgameTab(CustomTab):
         self.plan = None
         self.tiles = {}
         self.copy_pickers = {}
-        self._roster_collapsed = bool(self.options.get('roster_collapsed', False))
+        self._roster_collapsed = bool(self.options.get('roster_collapsed', True))
         self.save_timer = QTimer(self)
         self.save_timer.setSingleShot(True)
         self.save_timer.setInterval(300)
