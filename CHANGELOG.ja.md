@@ -4,6 +4,14 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## v3.9.29 (2026-12-14)
+- **UI レスポンス・アニメーション描画の高速化**：
+  - `AnimatedStackedWidget` の遷移を毎フレームの `QGraphicsOpacityEffect`＋子ウィジェット再配置からスナップショット合成オーバーレイ（`OutQuart` 180 ms、1フレーム約 7.6倍高速）へ刷新し、`NavItem` アイコンブレンド事前変換やダイアログ／ポップオーバー／トーストの `OutQuart` イージングを適用しました。
+  - `ThemeManager` に色・アクセント・スタイルシート・パレットのキャッシュと一括適用 `set_all()` を実装し、`ok/ui/qt/kit/icons.py` に SVG／着色アイコンの `@lru_cache` を追加しました。
+  - `Button`、`RunBar`、`ConnectionPill`、`TaskRow`、`TaskDetail` の冗長な更新・タイマー処理を削減し、`TaskDetail` にタスク単位の `ConfigForm` キャッシュ、`PluginTab` の `LazyPage` 遅延構築、`AxisRecorderTab` の表示時遅延読み込みと非表示時タイマー停止を導入しました。
+- **サイレント実行時保護（`src/runtime_guard.py`、既定有効・UI 変更なし）**：
+  - ログメッセージのサニタイズ、`PROCESS_QUERY_LIMITED_INFORMATION` による Win32 プロセス取得、OpenVINO GA4 テレメトリ無効化、`DeleteDC` 0.5 秒タイムアウト保護、`BlockInput` の no-op 化を統合しました。
+
 ## v3.9.28 (2026-12-14)
 - ランチャーを使わず直接起動した場合の更新チェック失敗およびバージョン表記 `dev` 問題を修正：
   - `.gitignore` に残っていた `pyappify` 除外ルールを削除（`update/` も `/update/` に限定）し、ランチャーによる同期時に `working/pyappify/` と `ok/update/` が正しく更新されるようにしました。

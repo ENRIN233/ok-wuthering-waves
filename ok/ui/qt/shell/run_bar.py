@@ -107,6 +107,8 @@ class ConnectionPill(QPushButton):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._last_device_state = None
+        self._state_applied = False
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(40)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
@@ -147,28 +149,38 @@ class ConnectionPill(QPushButton):
     def update_from(self, device_manager) -> None:
         device = device_manager.get_preferred_device() if device_manager else None
         if device is None:
+            state_key = None
+        else:
+            connected = bool(device.get('connected'))
+            name = str(device.get('nick') or device.get('address') or '')
+            resolution = str((device.get('resolution') if connected else _t("StartTab", "Disconnected")) or '')
+            is_win = device.get('device') == 'windows'
+            capture = str((device_manager.get_preferred_capture() if is_win else None) or '')
+            interaction = str((
+                (device_manager.get_preferred_interaction()
+                 if hasattr(device_manager, 'get_preferred_interaction')
+                 else device_manager.config.get('interaction'))
+                if is_win else None
+            ) or '')
+            state_key = (connected, name, resolution, capture, interaction)
+        if self._state_applied and state_key == self._last_device_state:
+            return
+        self._state_applied = True
+        self._last_device_state = state_key
+        if state_key is None:
             self.dot.set_tone("neutral")
             self.name_label.setText(_t("RunBar", "No game selected"))
             for label in (self.resolution_label, self.capture_chip, self.interaction_chip):
                 label.hide()
             return
-        connected = bool(device.get('connected'))
+        connected, name, resolution, capture, interaction = state_key
         self.dot.set_tone("success" if connected else "neutral")
-        self.name_label.setText(str(device.get('nick') or device.get('address') or ''))
-        resolution = device.get('resolution') if connected else _t("StartTab", "Disconnected")
-        self.resolution_label.setText(str(resolution or ''))
+        self.name_label.setText(name)
+        self.resolution_label.setText(resolution)
         self.resolution_label.setVisible(bool(resolution))
-        capture = device_manager.get_preferred_capture() if device.get('device') == 'windows' else None
-        interaction = (
-            (device_manager.get_preferred_interaction()
-             if hasattr(device_manager, 'get_preferred_interaction')
-             else device_manager.config.get('interaction'))
-            if device.get('device') == 'windows'
-            else None
-        )
-        self.capture_chip.setText(str(capture or ''))
+        self.capture_chip.setText(capture)
         self.capture_chip.setVisible(bool(capture))
-        self.interaction_chip.setText(str(interaction or ''))
+        self.interaction_chip.setText(interaction)
         self.interaction_chip.setVisible(bool(interaction))
 
 
@@ -185,6 +197,7 @@ class RunBar(QFrame):
         self._starting = False
         self._launch_deadline = 0.0
         self._state = None
+        self._last_message_tone = object()
 
         self.connection_pill = ConnectionPill(self)
         self.popover = ConnectionPopover(self)
@@ -214,10 +227,11 @@ class RunBar(QFrame):
             layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.executor_button)
         theme.install(self)
+        theme.changed.connect(self._on_theme_changed)
 
         self.timer = QTimer(self)
         self.timer.setInterval(1000)
-        self.timer.timeout.connect(self.refresh)
+        self.timer.timeout.connect(self._on_timer_tick)
         self.timer.start()
 
         communicate.executor_paused.connect(self._on_event)
@@ -259,8 +273,10 @@ class RunBar(QFrame):
         self.queue_pill.setVisible(running_task and state.queued > 0)
         self.message_label.setVisible(bool(state.message))
         self.message_label.setText(state.message)
-        self.message_label.setStyleSheet(
-            "" if state.tone == "neutral" else f"color: {theme.color(state.tone).name()};")
+        if state.tone != self._last_message_tone:
+            self._last_message_tone = state.tone
+            self.message_label.setStyleSheet(
+                "" if state.tone == "neutral" else f"color: {theme.color(state.tone).name()};")
         if running_task:
             self.task_label.setText(og.app.tr(state.task.name))
             started = getattr(state.task, 'start_time', 0) or 0
@@ -288,6 +304,15 @@ class RunBar(QFrame):
         button.set_hint(self.hotkey() if state.button != "cancel" else "")
         button.setToolTip(_t("RunBar", "Launches the game if needed, then runs triggers and queued tasks")
                           if state.button == "start" else "")
+
+    def _on_theme_changed(self) -> None:
+        self._last_message_tone = object()
+        self.refresh()
+
+    def _on_timer_tick(self) -> None:
+        if not self.isVisible() or self.window().isMinimized():
+            return
+        self.refresh()
 
     def _on_event(self, *_args) -> None:
         self.refresh()

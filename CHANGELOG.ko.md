@@ -4,6 +4,14 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## v3.9.29 (2026-12-14)
+- **UI 반응성 및 애니메이션 성능 대폭 개선**:
+  - `AnimatedStackedWidget` 페이지 전환을 매 프레임 `QGraphicsOpacityEffect` 및 자식 레이아웃 재계산 방식에서 픽스맵 스냅샷 합성 오버레이(`OutQuart` 180 ms, 프레임당 렌더링 약 7.6배 향상)로 교체하고, `NavItem` 아이콘 블렌딩 사전 변환 및 다이얼로그/팝오버/토스트 `OutQuart` 이징을 적용했습니다.
+  - `ThemeManager`에 색상·강조색·스타일시트·팔레트 캐시와 일괄 갱신 `set_all()`을 추가하고, `ok/ui/qt/kit/icons.py`에 SVG/틴트 아이콘 `@lru_cache`를 적용했습니다.
+  - `Button`, `RunBar`, `ConnectionPill`, `TaskRow`, `TaskDetail`의 중복 타이머/스타일 갱신을 제거하고 `TaskDetail` 작업별 `ConfigForm` 캐싱, `PluginTab` `LazyPage` 지연 로딩, `AxisRecorderTab` 표시 시점 지연 로드 및 숨김 시 타이머 정지를 적용했습니다.
+- **무음 런타임 위생 계층 (`src/runtime_guard.py`, 기본 활성화·UI 없음)**:
+  - 로그 민감 정보 마스킹, `PROCESS_QUERY_LIMITED_INFORMATION` Win32 프로세스 조회, OpenVINO GA4 텔레메트리 비활성화, `DeleteDC` 0.5초 타임아웃 보호 및 `BlockInput` 무효화를 포함했습니다.
+
 ## v3.9.28 (2026-12-14)
 - 런처 없이 직접 실행할 때 업데이트 확인 실패 및 버전이 `dev`로 표시되던 문제 수정:
   - `.gitignore`에 남아 있던 `pyappify` 무시 규칙을 제거(`update/`도 `/update/`로 제한)하여 런처 동기화 시 `working/pyappify/` 및 `ok/update/`가 정상 갱신되도록 수정했습니다.

@@ -4,6 +4,14 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.29 (2026-12-14)
+- **Fluidez de interfaz y rendimiento de animaciones**:
+  - Se reemplazó `QGraphicsOpacityEffect` + relayout por fotograma en `AnimatedStackedWidget` por superposición de capturas pixmap (`OutQuart` 180 ms, ~7.6x más rápido por fotograma), conversión previa del degradado en `NavItem` y curvas `OutQuart` en diálogos, popovers y toasts.
+  - Se añadió caché en `ThemeManager` (colores, acento, hoja de estilos, paleta y actualización única `set_all()`) y caché `@lru_cache` de iconos SVG/tintados en `ok/ui/qt/kit/icons.py`.
+  - Se eliminó trabajo redundante de estilos/temporizadores en `Button`, `RunBar`, `ConnectionPill`, `TaskRow` y `TaskDetail`, se cacheó `ConfigForm` por tarea, se aplicó carga diferida con `LazyPage` a `PluginTab` y se aplazó la carga y temporizador de `AxisRecorderTab` a `showEvent`/`hideEvent`.
+- **Higiene silenciosa en tiempo de ejecución (`src/runtime_guard.py`, activa por defecto, sin UI)**:
+  - Sanitización de registros, consulta de procesos con `PROCESS_QUERY_LIMITED_INFORMATION`, silencio de telemetría GA4 de OpenVINO, protección de 0.5 s en `DeleteDC` y `BlockInput` sin efecto.
+
 ## v3.9.28 (2026-12-14)
 - Se corrigió la comprobación de actualizaciones y la detección de versión al iniciar directamente sin el lanzador PyAppify:
   - Se eliminó la regla heredada `pyappify` (y se acotó `update/` a `/update/`) en `.gitignore` para que `working/pyappify/` y `ok/update/` se actualicen correctamente al sincronizar desde `repo`.

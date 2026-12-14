@@ -69,6 +69,8 @@ class Button(QPushButton):
     def set_variant(self, variant: str) -> None:
         if variant not in VARIANTS:
             raise ValueError(f"unknown button variant: {variant!r}")
+        if variant == self._variant:
+            return
         self._variant = variant
         set_style_property(self, "variant", variant)
         for label in (self._text_label, self._hint_label):
@@ -80,6 +82,8 @@ class Button(QPushButton):
         return self._text_label.text()
 
     def setText(self, text: str) -> None:
+        if text == self._text_label.text() and (not self._text_label.isHidden()) == bool(text):
+            return
         self._text_label.setText(text)
         self._text_label.setVisible(bool(text))
         self._update_icon_only()
@@ -88,12 +92,22 @@ class Button(QPushButton):
         return self._hint_label.text()
 
     def set_hint(self, hint) -> None:
-        self._hint_label.setText(hint or "")
-        self._hint_label.setVisible(bool(hint))
+        normalized = hint or ""
+        if normalized == self._hint_label.text() and (not self._hint_label.isHidden()) == bool(normalized):
+            return
+        self._hint_label.setText(normalized)
+        self._hint_label.setVisible(bool(normalized))
 
     def set_icon(self, icon) -> None:
         """Set a bundled icon name, a QIcon, or ``None``."""
 
+        if icon is None and self._icon_source is None:
+            if self._icon_label.isHidden():
+                return
+        elif isinstance(icon, str) and icon == self._icon_source:
+            return
+        elif isinstance(icon, QIcon) and isinstance(self._icon_source, QIcon) and icon.cacheKey() == self._icon_source.cacheKey():
+            return
         self._icon_source = icon
         self._refresh_icon()
         self._update_icon_only()

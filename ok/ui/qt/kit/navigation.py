@@ -9,13 +9,19 @@ from ok.ui.qt.kit.motion import SlidingIndicator, paint_rounded
 from ok.ui.qt.kit.theme import set_style_property, theme
 
 _GEOMETRY_EVENTS = (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.Hide)
-ICON_FILL_DURATION = 260
+ICON_FILL_DURATION = 180
 # Width of the soft edge of the icon color sweep, as a fraction of the diagonal.
 ICON_FILL_EDGE = 0.35
 
 
-def _diagonal_blend(base: QPixmap, top: QPixmap, progress: float) -> QPixmap:
-    """``top`` revealed over ``base`` from the bottom-left corner, ``progress`` in 0..1."""
+def _prepare_blend_image(pixmap: QPixmap) -> QImage:
+    image = pixmap.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+    image.setDevicePixelRatio(1.0)
+    return image
+
+
+def _diagonal_blend_images(base: QImage, top: QImage, dpr: float, progress: float) -> QPixmap:
+    """``top`` revealed over ``base`` from the bottom-left corner using pre-converted ARGB32 images."""
 
     width, height = top.width(), top.height()
     end = progress * (1.0 + ICON_FILL_EDGE)  # fully covered at progress 1
@@ -27,16 +33,13 @@ def _diagonal_blend(base: QPixmap, top: QPixmap, progress: float) -> QPixmap:
     for position in sorted({0.0, 1.0, *(p for p in (end - ICON_FILL_EDGE, end) if 0.0 < p < 1.0)}):
         mask.setColorAt(position, QColor(0, 0, 0, round(255 * coverage(position))))
 
-    # Paint in device pixels; the ratio is restored on the result.
-    revealed = top.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
-    revealed.setDevicePixelRatio(1.0)
+    revealed = top.copy()
     painter = QPainter(revealed)
     painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
     painter.fillRect(revealed.rect(), mask)
     painter.end()
 
-    result = base.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
-    result.setDevicePixelRatio(1.0)
+    result = base.copy()
     painter = QPainter(result)
     painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOut)
     painter.fillRect(result.rect(), mask)
@@ -45,15 +48,21 @@ def _diagonal_blend(base: QPixmap, top: QPixmap, progress: float) -> QPixmap:
     painter.end()
 
     pixmap = QPixmap.fromImage(result)
-    pixmap.setDevicePixelRatio(top.devicePixelRatio())
+    pixmap.setDevicePixelRatio(dpr)
     return pixmap
+
+
+def _diagonal_blend(base: QPixmap, top: QPixmap, progress: float) -> QPixmap:
+    """``top`` revealed over ``base`` from the bottom-left corner, ``progress`` in 0..1."""
+
+    return _diagonal_blend_images(_prepare_blend_image(base), _prepare_blend_image(top), top.devicePixelRatio(), progress)
 
 EXPANDED_WIDTH = 216
 COMPACT_WIDTH = 60
 ICON_TEXT_SPACING = 8
-COLLAPSE_DURATION = 180
+COLLAPSE_DURATION = 160
 # The sidebar highlight often travels far, so it moves faster than tab indicators.
-NAV_INDICATOR_DURATION = 150
+NAV_INDICATOR_DURATION = 140
 SIDEBAR_PADDING = 10
 # Centers the 18px icon in a COMPACT_WIDTH rail, so the icon never moves.
 ICON_LEFT = (COMPACT_WIDTH - 2 * SIDEBAR_PADDING - 18) // 2
@@ -101,9 +110,11 @@ class NavItem(QPushButton):
         # to top right.
         self._fill_from = None
         self._fill_to = None
+        self._fill_to_pixmap = None
+        self._fill_dpr = 1.0
         self._fill = QVariantAnimation(self)
         self._fill.setDuration(ICON_FILL_DURATION)
-        self._fill.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._fill.setEasingCurve(QEasingCurve.Type.OutQuart)
         self._fill.setStartValue(0.0)
         self._fill.setEndValue(1.0)
         self._fill.valueChanged.connect(self._paint_fill)
@@ -138,8 +149,12 @@ class NavItem(QPushButton):
         set_style_property(self.text_label, "selected", checked)
         if checked and self._tinted and self.isVisible() and self._fill.duration() > 0:
             self._fill.stop()
-            self._fill_from = self._icon_pixmap(False)
-            self._fill_to = self._icon_pixmap(True)
+            base_pixmap = self._icon_pixmap(False)
+            top_pixmap = self._icon_pixmap(True)
+            self._fill_from = _prepare_blend_image(base_pixmap)
+            self._fill_to = _prepare_blend_image(top_pixmap)
+            self._fill_to_pixmap = top_pixmap
+            self._fill_dpr = top_pixmap.devicePixelRatio()
             self._paint_fill(0.0)
             self._fill.start()
         else:
@@ -158,7 +173,7 @@ class NavItem(QPushButton):
 
     def _refresh_icon(self) -> None:
         self._fill.stop()
-        self._fill_from = self._fill_to = None
+        self._fill_from = self._fill_to = self._fill_to_pixmap = None
         if self._icon_source is None:
             self.icon_label.clear()
             return
@@ -169,10 +184,12 @@ class NavItem(QPushButton):
             return
         progress = float(value)
         if progress >= 1.0:
-            self.icon_label.setPixmap(self._fill_to)
-            self._fill_from = self._fill_to = None
+            self.icon_label.setPixmap(self._fill_to_pixmap)
+            self._fill_from = self._fill_to = self._fill_to_pixmap = None
             return
-        self.icon_label.setPixmap(_diagonal_blend(self._fill_from, self._fill_to, progress))
+        self.icon_label.setPixmap(
+            _diagonal_blend_images(self._fill_from, self._fill_to, self._fill_dpr, progress)
+        )
 
 
 class NavigationView(QWidget):
@@ -237,7 +254,7 @@ class NavigationView(QWidget):
 
         self._animation = QVariantAnimation(self)
         self._animation.setDuration(COLLAPSE_DURATION)
-        self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._animation.setEasingCurve(QEasingCurve.Type.OutQuart)
         self._animation.valueChanged.connect(lambda width: self.setFixedWidth(int(width)))
         self._animation.finished.connect(self._finish_resize)
 

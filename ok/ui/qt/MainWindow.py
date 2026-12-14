@@ -321,7 +321,7 @@ class MainWindow(KitWindow):
         self.navigation.set_current(widget.objectName())
         if defer_build:
             # Building blocks the event loop, so let the selection highlight land first.
-            QTimer.singleShot(NAV_INDICATOR_DURATION + 20, lambda: self._build_lazy_page(widget))
+            QTimer.singleShot(40, lambda: self._build_lazy_page(widget))
 
     def _build_lazy_page(self, widget):
         if widget.is_built() or self.stack.currentWidget() is not widget:
@@ -423,10 +423,11 @@ class MainWindow(KitWindow):
 
     def _sync_kit_theme(self):
         """Apply the saved theme mode, window backdrop and the Windows accent color."""
-        kit_theme.set_theme(KitTheme(ui_config.theme_mode))
-        kit_theme.set_backdrop(ui_config.backdrop)
-        if accent := self._system_accent():
-            kit_theme.set_accent(accent)
+        kit_theme.set_all(
+            mode=KitTheme(ui_config.theme_mode),
+            backdrop=ui_config.backdrop,
+            accent=self._system_accent(),
+        )
 
     def _apply_system_theme_change(self):
         """Pick up a new Windows accent; the kit follows light/dark itself in system mode."""
@@ -476,9 +477,11 @@ class MainWindow(KitWindow):
 
     def _add_plugin_tab(self):
         if self.config.get('plugin', False):
-            from ok.ui.qt.plugins.PluginTab import PluginTab
-            self.plugin_tab = PluginTab()
-            self.add_page(self.plugin_tab, "grid", self.plugin_tab.tr('Plugins'), SECTION_DEVELOP)
+            def plugin_tab():
+                from ok.ui.qt.plugins.PluginTab import PluginTab
+                return PluginTab()
+            self.plugin_tab = LazyPage(plugin_tab)
+            self.add_page(self.plugin_tab, "grid", self.tr('Plugins'), SECTION_DEVELOP)
 
     # --- dialogs and notifications --------------------------------------------
 

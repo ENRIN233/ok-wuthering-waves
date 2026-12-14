@@ -5,13 +5,15 @@ selection indicator travels from the old item to the new one, and the
 incoming page enters with a small slide plus fade.
 """
 
-from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QRect, QRectF, Qt, QVariantAnimation
-from PySide6.QtGui import QPainter
-from PySide6.QtWidgets import QGraphicsOpacityEffect, QStackedWidget, QWidget
+from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QRectF, Qt, QVariantAnimation
+from PySide6.QtGui import QColor, QPainter, QPixmap
+from PySide6.QtWidgets import QStackedWidget, QWidget
 
-INDICATOR_DURATION = 250
-PAGE_DURATION = 250
-PAGE_DISTANCE = 24
+from ok.ui.qt.kit.theme import theme
+
+INDICATOR_DURATION = 180
+PAGE_DURATION = 180
+PAGE_DISTANCE = 14
 
 
 def _lerp(a: float, b: float, t: float) -> float:
@@ -40,7 +42,7 @@ class SlidingIndicator:
         self._progress = 1.0
         self._animation = QVariantAnimation(host)
         self._animation.setDuration(duration)
-        self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._animation.setEasingCurve(QEasingCurve.Type.OutQuart)
         self._animation.setStartValue(0.0)
         self._animation.setEndValue(1.0)
         self._animation.valueChanged.connect(self._on_progress)
@@ -108,6 +110,50 @@ def paint_rounded(widget: QWidget, rect: QRectF, radius: float, fill, border=Non
     painter.end()
 
 
+class _TransitionOverlay(QWidget):
+    """Paints cached pre/post page snapshots during a transition with zero child repaints."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self._old_pixmap = None
+        self._new_pixmap = None
+        self._fallback_bg = QColor("#000000")
+        self._progress = 1.0
+        self._offset_x = 0
+        self._offset_y = 0
+        self.hide()
+
+    def start(self, old_pixmap, new_pixmap, fallback_bg: QColor) -> None:
+        self._old_pixmap = old_pixmap
+        self._new_pixmap = new_pixmap
+        self._fallback_bg = fallback_bg
+        self._progress = 0.0
+        self._offset_x = 0
+        self._offset_y = 0
+
+    def set_frame(self, progress: float, offset_x: int, offset_y: int) -> None:
+        self._progress = progress
+        self._offset_x = offset_x
+        self._offset_y = offset_y
+
+    def clear(self) -> None:
+        self.hide()
+        self._old_pixmap = None
+        self._new_pixmap = None
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        if self._old_pixmap is not None and not self._old_pixmap.isNull():
+            painter.drawPixmap(0, 0, self._old_pixmap)
+        else:
+            painter.fillRect(self.rect(), self._fallback_bg)
+        if self._new_pixmap is not None and not self._new_pixmap.isNull():
+            painter.setOpacity(self._progress)
+            painter.drawPixmap(self._offset_x, self._offset_y, self._new_pixmap)
+
+
 class AnimatedStackedWidget(QStackedWidget):
     """A stacked widget whose incoming page slides in and fades in.
 
@@ -123,9 +169,10 @@ class AnimatedStackedWidget(QStackedWidget):
         self._distance = distance
         self._page = None
         self._sign = 1
+        self._overlay = _TransitionOverlay(self)
         self._animation = QVariantAnimation(self)
         self._animation.setDuration(duration)
-        self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._animation.setEasingCurve(QEasingCurve.Type.OutQuart)
         self._animation.setStartValue(0.0)
         self._animation.setEndValue(1.0)
         self._animation.valueChanged.connect(self._step)
@@ -142,60 +189,69 @@ class AnimatedStackedWidget(QStackedWidget):
             super().setCurrentIndex(index)
             return
         self._settle()
+        target = self.widget(index)
+        can_animate = (
+            previous >= 0
+            and self.isVisible()
+            and self._animation.duration() > 0
+            and target is not None
+            and target.graphicsEffect() is None
+            and not target.property("skip_transition")
+        )
+        old_pixmap = self.grab(self.contentsRect()) if can_animate else None
         super().setCurrentIndex(index)
-        if previous >= 0:
+        if can_animate:
             horizontal = self._orientation == Qt.Orientation.Horizontal
-            self._enter(-1 if horizontal and index < previous else 1)
+            self._enter(-1 if horizontal and index < previous else 1, old_pixmap)
 
     def animate_current(self) -> None:
         """Play the entrance of the current page again, e.g. once it has finished loading."""
 
         self._settle()
-        self._enter(self._sign)
+        self._enter(self._sign, None)
 
-    def _enter(self, sign: int) -> None:
+    def _enter(self, sign: int, old_pixmap: QPixmap = None) -> None:
         page = self.currentWidget()
         if page is None or not self.isVisible() or self._animation.duration() <= 0:
             return
         if page.graphicsEffect() is not None or page.property("skip_transition"):
             return  # never replace an effect the page owns or wrap native child HWNDs
+        rect = self.contentsRect()
+        page.setGeometry(rect)
+        if page.layout() is not None:
+            page.layout().activate()
+        new_pixmap = page.grab()
+        if new_pixmap.isNull():
+            return
         self._sign = sign
-        page.setGraphicsEffect(QGraphicsOpacityEffect(page))
         self._page = page
+        self._overlay.setGeometry(rect)
+        self._overlay.start(old_pixmap, new_pixmap, theme.color("window"))
         self._step(0.0)
+        self._overlay.show()
+        self._overlay.raise_()
         self._animation.start()
 
     def is_animating(self) -> bool:
         return self._page is not None
 
     def _step(self, value) -> None:
-        page = self._page
-        if page is None:
+        if self._page is None:
             return
         progress = float(value)
         offset = round((1.0 - progress) * self._distance) * self._sign
-        rect = self.contentsRect()
         if self._orientation == Qt.Orientation.Horizontal:
-            rect.translate(offset, 0)
+            self._overlay.set_frame(progress, offset, 0)
         else:
-            rect.translate(0, offset)
-        try:
-            page.setGeometry(rect)
-            effect = page.graphicsEffect()
-            if isinstance(effect, QGraphicsOpacityEffect):
-                effect.setOpacity(progress)
-        except RuntimeError:  # the page was deleted mid-transition
-            self._page = None
-            self._animation.stop()
+            self._overlay.set_frame(progress, 0, offset)
+        self._overlay.update()
 
     def _settle(self) -> None:
-        page, self._page = self._page, None
+        self._page = None
         self._animation.stop()
-        if page is None:
-            return
-        try:
-            page.setGeometry(QRect(self.contentsRect()))
-            if isinstance(page.graphicsEffect(), QGraphicsOpacityEffect):
-                page.setGraphicsEffect(None)
-        except RuntimeError:
-            pass
+        self._overlay.clear()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if self.is_animating():
+            self._settle()

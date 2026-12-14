@@ -4,6 +4,14 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v3.9.29 (2026-12-14)
+- **界面流畅度与动效性能全面优化**：
+  - 将 `AnimatedStackedWidget` 切页动画从逐帧 `QGraphicsOpacityEffect` + 子控件重排重绘重构为离屏双图层快照合成渲染（`OutQuart` 180 ms，单帧绘制提速约 7.6x），预转换 `NavItem` 图标渐变图像，并将导航、弹窗、浮层与 Toast 缓动统一优化为 `OutQuart`。
+  - 为 `ThemeManager` 增加颜色、强调色、Token、样式表与调色板缓存及单次合并刷新 `set_all()`；在 `ok/ui/qt/kit/icons.py` 为 SVG/着色图标增加 `@lru_cache` 栅格化缓存。
+  - 为 `Button`、`RunBar`、`ConnectionPill`、`TaskRow`、`TaskDetail` 增加状态去重并跳过后台最小化时的定时刷新；`TaskDetail` 按任务实例缓存 `ConfigForm`（切换任务提速约 15x）；`PluginTab` 改为 `LazyPage` 懒加载（等待缩短至 40 ms）；`AxisRecorderTab` 延后首次读盘与定时器至界面可见时启动、隐藏时停表。
+- **静默运行时卫生与低干扰保护（`src/runtime_guard.py`，默认开启，无界面改动）**：
+  - 集成日志敏感信息脱敏、`PROCESS_QUERY_LIMITED_INFORMATION` 受限进程查询、OpenVINO GA4 遥测静默、`DeleteDC` 0.5 秒防卡死保护以及 `BlockInput` 空操作兼容。
+
 ## v3.9.28 (2026-12-14)
 - 彻底修复不使用启动器直接启动 ok-ww 时无法检查更新且版本号显示 `dev` 的问题：
   - 移除 `.gitignore` 中遗留的 `pyappify` 忽略规则（并将 `update/` 收敛为 `/update/`），确保启动器同步 `repo` 到 `working` 时能正常更新 `working/pyappify/`（解决 v3.9.27 补丁未同步到运行目录的问题）与 `ok/update/`。

@@ -289,6 +289,7 @@ class TaskRow(QFrame):
         super().__init__(parent)
         self.task = task
         self.is_trigger = is_trigger
+        self._last_refresh_key = None
         self.setFixedHeight(ROW_HEIGHT)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setProperty("selected", False)
@@ -354,12 +355,21 @@ class TaskRow(QFrame):
     def refresh(self) -> None:
         task = self.task
         if self.is_trigger:
+            refresh_key = (bool(task.enabled),)
+            if refresh_key == self._last_refresh_key:
+                return
+            self._last_refresh_key = refresh_key
             if self.switch.isChecked() != bool(task.enabled):
                 self.switch.blockSignals(True)
                 self.switch.setChecked(bool(task.enabled))
                 self.switch.blockSignals(False)
             return
         status = task_status(task, og.executor)
+        running = task_active(task)
+        refresh_key = (status, running, bool(task.enabled), bool(task.paused))
+        if refresh_key == self._last_refresh_key:
+            return
+        self._last_refresh_key = refresh_key
         self.status_pill.setVisible(status is not None)
         if status is not None:
             text, tone, tooltip = status
@@ -520,7 +530,11 @@ class TaskDetail(QWidget):
         self.task = None
         self.is_trigger = False
         self.form = None
+        self._form_cache = {}
+        self._last_status_tone = object()
+        self._last_info_snapshot = None
         self._was_running = False
+        theme.changed.connect(self._on_theme_changed)
 
         self.card = Card()
         outer = QVBoxLayout(self)
@@ -626,20 +640,43 @@ class TaskDetail(QWidget):
                            self.trigger_switch, self.status_row):
                 widget.hide()
 
+    def _on_theme_changed(self) -> None:
+        self._last_status_tone = object()
+        self.refresh()
+
+    def clear_form_cache(self) -> None:
+        if self.form is not None:
+            self.form_scroll.takeWidget()
+            self.form = None
+        for form in self._form_cache.values():
+            form.setParent(None)
+            form.deleteLater()
+        self._form_cache.clear()
+        self._last_info_snapshot = None
+
     def show_task(self, task, is_trigger: bool) -> None:
         self.task = task
         self.is_trigger = is_trigger
+        self._last_info_snapshot = None
         self._set_has_task(task is not None)
+        if self.form is not None:
+            self.form_scroll.takeWidget()
+            self.form.hide()
+            self.form = None
         if task is None:
             return
         self.title_label.setText(display_name(task))
         description = _app_tr(getattr(task, 'description', '') or '')
         self.description_label.setText(description)
         self.description_label.setVisible(bool(description))
-        if self.form is not None:
-            self.form.setParent(None)
-            self.form.deleteLater()
-        self.form = ConfigForm(task, task.config, task.default_config, task.config_description, task.config_type)
+        form = self._form_cache.get(task)
+        if form is None:
+            form = ConfigForm(task, task.config, task.default_config, task.config_description, task.config_type)
+            self._form_cache[task] = form
+        else:
+            form.update_config()
+        self.form = form
+        self.form.show()
         self.form_scroll.setWidget(self.form)
         self.instructions_button.setVisible(bool(getattr(task, 'instructions', None)))
         self.edit_button.setVisible(bool(getattr(task, 'is_custom', False)))
@@ -710,7 +747,9 @@ class TaskDetail(QWidget):
             text = f"{text} · {tooltip}"
         self.status_dot.set_tone(tone)
         self.status_label.setText(text)
-        self.status_label.setStyleSheet(f"color: {theme.color(tone).name()};")
+        if tone != self._last_status_tone:
+            self._last_status_tone = tone
+            self.status_label.setStyleSheet(f"color: {theme.color(tone).name()};")
         self.status_row.show()
 
     def _show_tab(self, key: str) -> None:
@@ -725,9 +764,13 @@ class TaskDetail(QWidget):
 
     def _fill_info(self) -> None:
         info = self.task.info if self.task is not None else {}
-        self.info_table.setRowCount(len(info))
-        for row, (key, value) in enumerate(info.items()):
-            for column, text in enumerate((_app_tr(key), _app_tr(value_to_string(value)))):
+        snapshot = [(key, value_to_string(value)) for key, value in info.items()]
+        if snapshot == self._last_info_snapshot:
+            return
+        self._last_info_snapshot = snapshot
+        self.info_table.setRowCount(len(snapshot))
+        for row, (key, raw_value) in enumerate(snapshot):
+            for column, text in enumerate((_app_tr(key), _app_tr(raw_value))):
                 item = self.info_table.item(row, column)
                 if item is None:
                     item = QTableWidgetItem()
@@ -858,6 +901,7 @@ class TasksPage(QWidget):
         return visible_tasks(og.executor, getattr(og, 'task_manager', None))
 
     def refresh_tasks(self) -> None:
+        self.detail.clear_form_cache()
         self.onetime_tasks, self.trigger_tasks = self.collect_tasks()
         self.rows = {}
         onetime_rows = [self._make_row(task, False) for task in self.onetime_tasks]
@@ -1044,9 +1088,10 @@ class TasksPage(QWidget):
         communicate.task.disconnect(self._on_task_event)
         communicate.task_list_updated.disconnect(self.refresh_tasks)
         self.timer.stop()
+        self.detail.clear_form_cache()
 
     def _tick(self) -> None:
-        if not self.isVisible():
+        if not self.isVisible() or self.window().isMinimized():
             return
         for row in self.rows.values():
             row.refresh()

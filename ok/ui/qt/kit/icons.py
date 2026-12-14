@@ -110,13 +110,9 @@ def svg_markup(name: str, color, stroke_width: float = 1.75) -> str:
             f'color="{color}">{body.replace("currentColor", color)}</svg>')
 
 
-def icon_file(name: str, color, stroke_width: float = 1.75) -> str:
-    """Write a tinted bundled icon to a cache file and return its path.
-
-    Stylesheets can only reference images by path, e.g. combo box arrows.
-    """
-
-    markup = svg_markup(name, color, stroke_width)
+@lru_cache(maxsize=64)
+def _icon_file_cached(name: str, color_hex: str, stroke_width: float) -> str:
+    markup = svg_markup(name, color_hex, stroke_width)
     digest = hashlib.sha1(markup.encode()).hexdigest()[:12]
     folder = Path(tempfile.gettempdir()) / "ok-kit-icons"
     path = folder / f"{name}-{digest}.svg"
@@ -126,6 +122,25 @@ def icon_file(name: str, color, stroke_width: float = 1.75) -> str:
         tmp.write_text(markup, encoding="utf-8")
         os.replace(tmp, path)
     return path.as_posix()
+
+
+def icon_file(name: str, color, stroke_width: float = 1.75) -> str:
+    """Write a tinted bundled icon to a cache file and return its path.
+
+    Stylesheets can only reference images by path, e.g. combo box arrows.
+    """
+
+    return _icon_file_cached(name, QColor(color).name(), float(stroke_width))
+
+
+@lru_cache(maxsize=512)
+def _cached_tinted_pixmap(name: str, color_hex: str, stroke_width: float,
+                          width: int, height: int, dpr_key: int) -> QPixmap:
+    if width <= 0 or height <= 0:
+        return QPixmap()
+    dpr = max(1, dpr_key) / 100.0
+    renderer = QSvgRenderer(QByteArray(svg_markup(name, color_hex, stroke_width).encode()))
+    return _render(renderer, QSize(width, height), dpr)
 
 
 def _render(renderer: QSvgRenderer, size: QSize, dpr: float) -> QPixmap:
@@ -171,16 +186,28 @@ class _TintedIconEngine(QIconEngine):
         return QColor(self.color)
 
     def paint(self, painter, rect, mode, state):
-        renderer = QSvgRenderer(QByteArray(svg_markup(self.name, self._resolve(mode), self.stroke_width).encode()))
-        renderer.render(painter, QRectF(rect))
+        width = max(1, round(rect.width()))
+        height = max(1, round(rect.height()))
+        device = painter.device()
+        dpr = device.devicePixelRatioF() if device is not None else 1.0
+        pixmap = _cached_tinted_pixmap(
+            self.name, self._resolve(mode).name(), float(self.stroke_width),
+            width, height, max(1, round(dpr * 100)),
+        )
+        if not pixmap.isNull():
+            painter.drawPixmap(QRectF(rect), pixmap, QRectF(pixmap.rect()))
 
     def pixmap(self, size, mode, state):
-        renderer = QSvgRenderer(QByteArray(svg_markup(self.name, self._resolve(mode), self.stroke_width).encode()))
-        return _render(renderer, size, 1.0)
+        return _cached_tinted_pixmap(
+            self.name, self._resolve(mode).name(), float(self.stroke_width),
+            size.width(), size.height(), 100,
+        )
 
     def scaledPixmap(self, size, mode, state, scale):
-        renderer = QSvgRenderer(QByteArray(svg_markup(self.name, self._resolve(mode), self.stroke_width).encode()))
-        return _render(renderer, size, scale)
+        return _cached_tinted_pixmap(
+            self.name, self._resolve(mode).name(), float(self.stroke_width),
+            size.width(), size.height(), max(1, round(scale * 100)),
+        )
 
     def clone(self):
         return _TintedIconEngine(self.name, self.color, self.stroke_width)
@@ -193,15 +220,24 @@ class _SvgFileIconEngine(QIconEngine):
         super().__init__()
         self.data = data
         self.renderer = QSvgRenderer(QByteArray(data))
+        self._pixmap_cache = {}
 
     def paint(self, painter, rect, mode, state):
         self.renderer.render(painter, _fit(self.renderer, QRectF(rect)))
 
     def pixmap(self, size, mode, state):
-        return self._disabled(_render(self.renderer, size, 1.0), mode)
+        return self.scaledPixmap(size, mode, state, 1.0)
 
     def scaledPixmap(self, size, mode, state, scale):
-        return self._disabled(_render(self.renderer, size, scale), mode)
+        key = (size.width(), size.height(), max(1, round(scale * 100)), getattr(mode, "value", mode))
+        cached = self._pixmap_cache.get(key)
+        if cached is not None:
+            return cached
+        if len(self._pixmap_cache) >= 16:
+            self._pixmap_cache.clear()
+        rendered = self._disabled(_render(self.renderer, size, scale), mode)
+        self._pixmap_cache[key] = rendered
+        return rendered
 
     @staticmethod
     def _disabled(pixmap: QPixmap, mode) -> QPixmap:

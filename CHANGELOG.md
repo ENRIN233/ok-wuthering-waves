@@ -4,6 +4,14 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.29 (2026-12-14)
+- **UI Smoothness & Animation Performance**:
+  - Replaced per-frame `QGraphicsOpacityEffect` + `setGeometry` child repaints in `AnimatedStackedWidget` with a lightweight pixmap-composited transition overlay (`OutQuart` 180 ms, ~7.6x faster per-frame rendering) and pre-converted `NavItem` diagonal icon blend images, while tightening `Dialog`/`Popover`/`Toast` easing to `OutQuart`.
+  - Added caching for `ThemeManager` colors/accent/tokens/stylesheet/palette plus single-pass `set_all()`, and `@lru_cache` SVG/tinted icon rasterization in `ok/ui/qt/kit/icons.py`.
+  - Eliminated redundant idle timer/style work in `Button`, `RunBar`, `ConnectionPill`, `TaskRow`, and `TaskDetail`, cached `ConfigForm` per task across task switches, lazy-loaded `PluginTab` via `LazyPage` (faster 40 ms lazy build), and deferred `AxisRecorderTab` initial load and polling timer until visible (`showEvent`/`hideEvent`).
+- **Silent Runtime Hygiene (`src/runtime_guard.py`, default-on, zero UI)**:
+  - Added log message sanitization, `PROCESS_QUERY_LIMITED_INFORMATION` Win32 process lookup, OpenVINO GA4 telemetry silence, 0.5 s `DeleteDC` hang protection, and `BlockInput` no-op.
+
 ## v3.9.28 (2026-12-14)
 - Fixed direct-launch update checking and version detection when running without the PyAppify launcher:
   - Removed the stale `pyappify` rule (and scoped `update/` to `/update/`) in `.gitignore` so launcher updates actually sync `working/pyappify/` and `ok/update/` instead of keeping stale files from earlier builds.

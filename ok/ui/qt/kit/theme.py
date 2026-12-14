@@ -161,6 +161,20 @@ class ThemeManager(QObject):
         self._roots = []
         self._watching_system = False
         self._backdrop = Backdrop.NONE
+        self._is_dark_cache = None
+        self._accent_cache = None
+        self._tokens_cache = None
+        self._colors_cache = {}
+        self._stylesheet_cache = None
+        self._palette_cache = None
+
+    def _invalidate_cache(self) -> None:
+        self._is_dark_cache = None
+        self._accent_cache = None
+        self._tokens_cache = None
+        self._colors_cache.clear()
+        self._stylesheet_cache = None
+        self._palette_cache = None
 
     @property
     def mode(self) -> Theme:
@@ -207,6 +221,32 @@ class ThemeManager(QObject):
         color.setAlphaF(BACKDROP_TINT[(Backdrop(backdrop), self.is_dark())])
         return color
 
+    def set_all(self, mode=None, backdrop=None, accent=None) -> None:
+        """Apply theme mode, backdrop and accent together with a single refresh."""
+        changed = False
+        if mode is not None:
+            mode = Theme(mode)
+            if mode != self._mode:
+                self._mode = mode
+                self._watch_system()
+                changed = True
+        if backdrop is not None:
+            backdrop = Backdrop(backdrop)
+            if backdrop == Backdrop.ACRYLIC and not backdrop_supported(backdrop):
+                backdrop = Backdrop.MICA
+            if not backdrop_supported(backdrop):
+                backdrop = Backdrop.NONE
+            if backdrop != self._backdrop:
+                self._backdrop = backdrop
+                changed = True
+        if accent is not None:
+            color = QColor(accent)
+            if color.isValid() and color != self._accent:
+                self._accent = color
+                changed = True
+        if changed:
+            self._refresh()
+
     def set_theme(self, mode: Theme) -> None:
         mode = Theme(mode)
         if mode == self._mode:
@@ -216,15 +256,20 @@ class ThemeManager(QObject):
         self._refresh()
 
     def is_dark(self) -> bool:
-        if self._mode == Theme.AUTO:
-            hints = QGuiApplication.styleHints() if QGuiApplication.instance() else None
-            return bool(hints and hints.colorScheme() == Qt.ColorScheme.Dark)
-        return self._mode == Theme.DARK
+        if self._is_dark_cache is None:
+            if self._mode == Theme.AUTO:
+                hints = QGuiApplication.styleHints() if QGuiApplication.instance() else None
+                self._is_dark_cache = bool(hints and hints.colorScheme() == Qt.ColorScheme.Dark)
+            else:
+                self._is_dark_cache = self._mode == Theme.DARK
+        return self._is_dark_cache
 
     def accent(self) -> QColor:
         """The accent as used for fills behind white text in this theme."""
 
-        return QColor(self._accent) if self.is_dark() else readable_accent(self._accent)
+        if self._accent_cache is None:
+            self._accent_cache = QColor(self._accent) if self.is_dark() else readable_accent(self._accent)
+        return QColor(self._accent_cache)
 
     def set_accent(self, color) -> None:
         color = QColor(color)
@@ -233,19 +278,29 @@ class ThemeManager(QObject):
         self._accent = color
         self._refresh()
 
+    def _tokens_view(self) -> dict:
+        if self._tokens_cache is None:
+            self._tokens_cache = DARK_TOKENS if self.is_dark() else LIGHT_TOKENS
+        return self._tokens_cache
+
     def tokens(self) -> dict:
-        return dict(DARK_TOKENS if self.is_dark() else LIGHT_TOKENS)
+        return dict(self._tokens_view())
 
     def color(self, name: str) -> QColor:
         if name == "accent":
             return self.accent()
         if name == "on_accent":
             return QColor("#FFFFFF")
-        value = self.tokens()[name]
-        if value.startswith("rgba"):
-            r, g, b, a = (int(part) for part in value[5:-1].split(","))
-            return QColor(r, g, b, a)
-        return QColor(value)
+        cached = self._colors_cache.get(name)
+        if cached is None:
+            value = self._tokens_view()[name]
+            if value.startswith("rgba"):
+                r, g, b, a = (int(part) for part in value[5:-1].split(","))
+                cached = QColor(r, g, b, a)
+            else:
+                cached = QColor(value)
+            self._colors_cache[name] = cached
+        return QColor(cached)
 
     def install(self, root) -> None:
         """Apply the kit stylesheet to ``root`` now and on every theme change.
@@ -267,42 +322,47 @@ class ThemeManager(QObject):
         return [ref for ref in self._roots if ref() is not None and shiboken6.isValid(ref())]
 
     def stylesheet(self) -> str:
-        from ok.ui.qt.kit.qss import build_stylesheet
-        return build_stylesheet(self)
+        if self._stylesheet_cache is None:
+            from ok.ui.qt.kit.qss import build_stylesheet
+            self._stylesheet_cache = build_stylesheet(self)
+        return self._stylesheet_cache
 
     def palette(self) -> QPalette:
-        palette = QPalette()
-        roles = {
-            QPalette.ColorRole.Window: "window",
-            QPalette.ColorRole.WindowText: "text",
-            QPalette.ColorRole.Base: "control",
-            QPalette.ColorRole.AlternateBase: "surface_alt",
-            QPalette.ColorRole.Text: "text",
-            QPalette.ColorRole.Button: "control",
-            QPalette.ColorRole.ButtonText: "text",
-            QPalette.ColorRole.ToolTipBase: "surface_alt",
-            QPalette.ColorRole.ToolTipText: "text",
-            QPalette.ColorRole.PlaceholderText: "text_tertiary",
-        }
-        for role, token in roles.items():
-            palette.setColor(role, self.color(token))
-        palette.setColor(QPalette.ColorRole.Highlight, self.accent())
-        palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#FFFFFF"))
-        link = self.accent().lighter(125) if self.is_dark() else self.accent()
-        if contrast_ratio(link, self.color("surface_alt")) < 4.5:
-            link = self.color("text")
-        palette.setColor(QPalette.ColorRole.Link, link)
-        palette.setColor(QPalette.ColorRole.LinkVisited, link)
-        palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, self.color("text_disabled"))
-        palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, self.color("text_disabled"))
-        palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText, self.color("text_disabled"))
-        return palette
+        if self._palette_cache is None:
+            palette = QPalette()
+            roles = {
+                QPalette.ColorRole.Window: "window",
+                QPalette.ColorRole.WindowText: "text",
+                QPalette.ColorRole.Base: "control",
+                QPalette.ColorRole.AlternateBase: "surface_alt",
+                QPalette.ColorRole.Text: "text",
+                QPalette.ColorRole.Button: "control",
+                QPalette.ColorRole.ButtonText: "text",
+                QPalette.ColorRole.ToolTipBase: "surface_alt",
+                QPalette.ColorRole.ToolTipText: "text",
+                QPalette.ColorRole.PlaceholderText: "text_tertiary",
+            }
+            for role, token in roles.items():
+                palette.setColor(role, self.color(token))
+            palette.setColor(QPalette.ColorRole.Highlight, self.accent())
+            palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#FFFFFF"))
+            link = self.accent().lighter(125) if self.is_dark() else self.accent()
+            if contrast_ratio(link, self.color("surface_alt")) < 4.5:
+                link = self.color("text")
+            palette.setColor(QPalette.ColorRole.Link, link)
+            palette.setColor(QPalette.ColorRole.LinkVisited, link)
+            palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, self.color("text_disabled"))
+            palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, self.color("text_disabled"))
+            palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText, self.color("text_disabled"))
+            self._palette_cache = palette
+        return QPalette(self._palette_cache)
 
     def _apply(self, root) -> None:
         root.setPalette(self.palette())
         root.setStyleSheet(self.stylesheet())
 
     def _refresh(self) -> None:
+        self._invalidate_cache()
         self._roots = self._live_roots()
         for ref in self._roots:
             self._apply(ref())
@@ -316,6 +376,7 @@ class ThemeManager(QObject):
 
     def _on_system_scheme_changed(self, _scheme) -> None:
         if self._mode == Theme.AUTO:
+            self._invalidate_cache()
             self._refresh()
 
 

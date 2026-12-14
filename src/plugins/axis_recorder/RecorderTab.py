@@ -2137,11 +2137,24 @@ class AxisRecorderTab(QWidget):
         self.timer = QTimer(self)
         self.timer.setInterval(TICK_MS)
         self.timer.timeout.connect(self._tick)
-        self.timer.start()
+        self._loaded = False
         self._apply_local_qss()
         theme.changed.connect(self._on_theme_changed)
         self._fit_progress()
-        self.refresh(force=True)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._loaded:
+            self._loaded = True
+            self.refresh(force=True)
+        else:
+            self._refresh_due = 0
+        self.timer.start()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self.timer.stop()
+        self._stop_play()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
