@@ -1,6 +1,6 @@
-from PySide6.QtCore import QEvent, QEventLoop, QSize, Qt, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QEventLoop, QPoint, QSize, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import QPainter
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGraphicsOpacityEffect, QHBoxLayout, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.labels import Label
@@ -92,6 +92,15 @@ class Dialog(QWidget):
         layout.addSpacing(4)
         layout.addLayout(buttons)
 
+        self._enter_anim = QVariantAnimation(self)
+        self._enter_anim.setDuration(160)
+        self._enter_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._enter_anim.setStartValue(0.0)
+        self._enter_anim.setEndValue(1.0)
+        self._enter_anim.valueChanged.connect(self._step_enter)
+        self._enter_anim.finished.connect(self._settle_enter)
+        self._target_panel_y = 0
+
         window.installEventFilter(self)
         theme.install(self)
         self.hide()
@@ -114,13 +123,31 @@ class Dialog(QWidget):
     def result(self) -> bool:
         return self._result
 
+    def _step_enter(self, value) -> None:
+        progress = float(value)
+        effect = self.panel.graphicsEffect()
+        if isinstance(effect, QGraphicsOpacityEffect):
+            effect.setOpacity(0.15 + 0.85 * progress)
+        self.panel.move(self.panel.x(), round(self._target_panel_y + (1.0 - progress) * 10))
+
+    def _settle_enter(self) -> None:
+        self.panel.move(self.panel.x(), self._target_panel_y)
+        if isinstance(self.panel.graphicsEffect(), QGraphicsOpacityEffect):
+            self.panel.setGraphicsEffect(None)
+
     def open(self) -> None:
         self._result = False
         self.choice = None
+        self._enter_anim.stop()
         self._fit()
+        self._target_panel_y = self.panel.y()
         self.show()
         self.raise_()
         self.ok_button.setFocus()
+        if self.panel.graphicsEffect() is None:
+            self.panel.setGraphicsEffect(QGraphicsOpacityEffect(self.panel))
+        self._step_enter(0.0)
+        self._enter_anim.start()
 
     def exec(self) -> bool:
         self.open()
@@ -137,6 +164,9 @@ class Dialog(QWidget):
         self._finish(False, "cancel")
 
     def _finish(self, result: bool, choice: str = None) -> None:
+        self._enter_anim.stop()
+        if isinstance(self.panel.graphicsEffect(), QGraphicsOpacityEffect):
+            self.panel.setGraphicsEffect(None)
         if not self.isVisible() and self._loop is None:
             return
         self._result = result
@@ -165,6 +195,7 @@ class Dialog(QWidget):
                 self._message_scroll.setMaximumHeight(max(0, self.height() - 2 * margin - self.panel.height()))
         self.panel.adjustSize()
         self.panel.move((self.width() - self.panel.width()) // 2, max(margin, (self.height() - self.panel.height()) // 2))
+        self._target_panel_y = self.panel.y()
 
     def eventFilter(self, watched, event) -> bool:
         if watched is self.parentWidget() and event.type() == QEvent.Type.Resize and self.isVisible():

@@ -1,5 +1,5 @@
-from PySide6.QtCore import QEvent, QPoint, Qt, Signal
-from PySide6.QtWidgets import QApplication, QFrame, QWidget
+from PySide6.QtCore import QEasingCurve, QEvent, QPoint, Qt, QVariantAnimation, Signal
+from PySide6.QtWidgets import QApplication, QFrame, QGraphicsOpacityEffect, QWidget
 
 from ok.ui.qt.kit.theme import theme
 
@@ -21,8 +21,30 @@ class Popover(QFrame):
         self._anchor = None
         self._above = True
         self._gap = 8
+        self._target_y = 0
+        self._enter_anim = QVariantAnimation(self)
+        self._enter_anim.setDuration(150)
+        self._enter_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._enter_anim.setStartValue(0.0)
+        self._enter_anim.setEndValue(1.0)
+        self._enter_anim.valueChanged.connect(self._step_enter)
+        self._enter_anim.finished.connect(self._settle_enter)
         theme.install(self)
         self.hide()
+
+    def _step_enter(self, value) -> None:
+        progress = float(value)
+        effect = self.graphicsEffect()
+        if isinstance(effect, QGraphicsOpacityEffect):
+            effect.setOpacity(0.15 + 0.85 * progress)
+        # Hint from anchor direction: upward if above anchor, downward if below anchor.
+        direction = 1 if self._above else -1
+        self.move(self.x(), round(self._target_y + direction * (1.0 - progress) * 8))
+
+    def _settle_enter(self) -> None:
+        self.move(self.x(), self._target_y)
+        if isinstance(self.graphicsEffect(), QGraphicsOpacityEffect):
+            self.setGraphicsEffect(None)
 
     def popup(self, anchor: QWidget, above: bool = True, gap: int = 8) -> None:
         """Show next to ``anchor``, left-aligned with it and kept inside the window."""
@@ -30,14 +52,20 @@ class Popover(QFrame):
         self._anchor = anchor
         self._above = above
         self._gap = gap
+        self._enter_anim.stop()
         # The popover may have been built before its owner joined a window.
         window = anchor.window()
         if self.parentWidget() is not window:
             self.setParent(window)
         self.reposition()
+        self._target_y = self.y()
         self.show()
         self.raise_()
         self.setFocus()
+        if self.graphicsEffect() is None:
+            self.setGraphicsEffect(QGraphicsOpacityEffect(self))
+        self._step_enter(0.0)
+        self._enter_anim.start()
         QApplication.instance().installEventFilter(self)
 
     def reposition(self) -> None:
@@ -62,6 +90,7 @@ class Popover(QFrame):
         else:
             y = top_left.y() + self._anchor.height() + self._gap
         self.move(x, max(8, min(y, window.height() - self.height() - 8)))
+        self._target_y = self.y()
 
     def toggle(self, anchor: QWidget, above: bool = True) -> None:
         if self.isVisible():
@@ -70,6 +99,9 @@ class Popover(QFrame):
             self.popup(anchor, above)
 
     def close_popover(self) -> None:
+        self._enter_anim.stop()
+        if isinstance(self.graphicsEffect(), QGraphicsOpacityEffect):
+            self.setGraphicsEffect(None)
         if not self.isVisible():
             return
         app = QApplication.instance()

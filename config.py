@@ -139,6 +139,16 @@ key_config_option = ConfigOption('Game Hotkey', {
     'Bag Key': 'b',
 }, description='In Game Hotkey for Skills', config_description={
     'Bag Key': 'In-game hotkey used to open the Bag.',
+}, config_type={
+    'Echo Key': {'group': '技能与声骸', 'keycap': True},
+    'Liberation Key': {'group': '技能与声骸', 'keycap': True},
+    'Resonance Key': {'group': '技能与声骸', 'keycap': True},
+    'Tool Key': {'group': '技能与声骸', 'keycap': True},
+    'Jump Key': {'group': '移动与闪避', 'keycap': True},
+    'Dodge Key': {'group': '移动与闪避', 'keycap': True},
+    'Wheel Key': {'group': '界面与快捷', 'keycap': True},
+    'Guidebook Key': {'group': '界面与快捷', 'keycap': True},
+    'Bag Key': {'group': '界面与快捷', 'keycap': True},
 }, show_at_tab=True, icon=Icon.GAME)
 
 # 角色设置并入「设置」页，不再单独开页签（show_at_tab=False）。

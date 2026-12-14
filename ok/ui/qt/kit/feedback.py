@@ -1,7 +1,7 @@
 import shiboken6
-from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QRectF, QSize, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGraphicsOpacityEffect, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.icons import icon as kit_icon
@@ -239,6 +239,16 @@ class _ToastHost(QObject):
         toast.show()
         toast.raise_()
         self.layout()
+        effect = QGraphicsOpacityEffect(toast)
+        toast.setGraphicsEffect(effect)
+        anim = QVariantAnimation(toast)
+        anim.setDuration(170)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        anim.setStartValue(0.15)
+        anim.setEndValue(1.0)
+        anim.valueChanged.connect(lambda v, e=effect: shiboken6.isValid(e) and e.setOpacity(float(v)))
+        anim.finished.connect(lambda t=toast: shiboken6.isValid(t) and isinstance(t.graphicsEffect(), QGraphicsOpacityEffect) and t.setGraphicsEffect(None))
+        anim.start(QVariantAnimation.DeletionPolicy.DeleteWhenStopped)
         if duration > 0:
             QTimer.singleShot(duration, toast, toast.close)
 

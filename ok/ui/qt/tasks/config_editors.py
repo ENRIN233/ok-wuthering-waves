@@ -11,7 +11,7 @@ import os
 
 from PySide6.QtCore import QCoreApplication, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QFontMetrics
-from PySide6.QtWidgets import QCheckBox, QFileDialog, QHBoxLayout, QLineEdit, QPlainTextEdit, QSizePolicy, QWidget
+from PySide6.QtWidgets import QCheckBox, QFileDialog, QHBoxLayout, QLineEdit, QPlainTextEdit, QSizePolicy, QToolButton, QWidget
 
 from ok import og
 from ok.core.config_schema import resolve_config_type
@@ -22,6 +22,7 @@ from ok.ui.qt.kit.inputs import ComboBox, NumberBox
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.layout import FlowLayout
 from ok.ui.qt.kit.switch import Switch
+from ok.ui.qt.kit.theme import MONO_FONT_FAMILY
 from ok.ui.qt.shell.nav_icons import nav_icon
 from ok.ui.qt.widget.UpdateConfigWidgetItem import value_to_string
 
@@ -174,14 +175,18 @@ class MultiSelectionEditor(ConfigEditor):
         self.options = list(options)
         holder = QWidget()
         holder.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
-        flow = FlowLayout(holder, spacing=10, preferred_width=300)
+        flow = FlowLayout(holder, spacing=8, preferred_width=320)
         self.check_boxes = []
         for option in self.options:
-            box = QCheckBox(_app_tr(option))
-            box.toggled.connect(self._on_toggled)
-            self.check_boxes.append(box)
-            flow.addWidget(box)
-        super().__init__(config_desc, config, key, holder)
+            chip = QToolButton(holder)
+            chip.setObjectName("optionChip")
+            chip.setCheckable(True)
+            chip.setCursor(Qt.CursorShape.PointingHandCursor)
+            chip.setText(_app_tr(option))
+            chip.toggled.connect(self._on_toggled)
+            self.check_boxes.append(chip)
+            flow.addWidget(chip)
+        super().__init__(config_desc, config, key, holder, control_width=340)
         self.update_value()
 
     def _on_toggled(self, _checked):
@@ -202,7 +207,12 @@ class LineEditEditor(ConfigEditor):
         self.line_edit._is_hotkey_input = True
         ensure_global_filter()
         options = options if isinstance(options, dict) else {}
-        width = max(CONTROL_COLUMN, options.get('minimum_width', 0))
+        if options.get('keycap'):
+            self.line_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.line_edit.setStyleSheet(f"font-family: {MONO_FONT_FAMILY}; font-weight: 600; font-size: 12.5px;")
+            width = options.get('minimum_width', 120)
+        else:
+            width = max(CONTROL_COLUMN, options.get('minimum_width', 0))
         if options.get('maximum_width'):
             width = min(width, options['maximum_width'])
         super().__init__(config_desc, config, key, self.line_edit, control_width=width)
@@ -396,5 +406,5 @@ def config_editor(config_type, config_desc, config, key, value, task):
     if isinstance(value, str):
         if value and len(value) > 16 or '\n' in value:
             return TextEditEditor(config_desc, config, key)
-        return LineEditEditor(config_desc, config, key)
+        return LineEditEditor(config_desc, config, key, the_type)
     raise ValueError(f"invalid type {type(value)}, value {value}")

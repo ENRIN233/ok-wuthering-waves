@@ -11,10 +11,10 @@ import time
 from ctypes import byref, windll, wintypes
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QCoreApplication, QRectF, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QImage, QPainter, QPixmap
-from PySide6.QtWidgets import (QHBoxLayout, QListWidget, QListWidgetItem, QMenu, QSizePolicy, QVBoxLayout,
-                               QWidget)
+from PySide6.QtCore import QCoreApplication, QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import (QHBoxLayout, QListWidget, QListWidgetItem, QMenu, QSizePolicy,
+                               QStyledItemDelegate, QStyle, QVBoxLayout, QWidget)
 
 from ok import og
 from ok.ui.qt.kit.buttons import Button
@@ -23,7 +23,7 @@ from ok.ui.qt.kit.feedback import show_toast
 from ok.ui.qt.kit.icons import icon
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.tabs import TabStrip
-from ok.ui.qt.kit.theme import theme
+from ok.ui.qt.kit.theme import MONO_FONT_FAMILY, rgba, theme
 from ok.ui.qt.shell import diagnostics
 from ok.util.explorer import open_explorer_folder, reveal_in_explorer
 from ok.util.logger import Logger
@@ -95,8 +95,55 @@ def list_shots(folder, limit: int = MAX_SHOTS) -> list:
     return sorted(shots.values(), key=lambda shot: shot.mtime, reverse=True)[:limit]
 
 
+class ShotDelegate(QStyledItemDelegate):
+    """Paints screenshot title on line 1 and monospace timestamp on line 2."""
+
+    def paint(self, painter, option, index):
+        title, stamp = index.data(Qt.ItemDataRole.UserRole) or (index.data(), "")
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(option.rect).adjusted(4, 2, -4, -2)
+        if option.state & QStyle.StateFlag.State_Selected:
+            fill = QColor_accent_soft()
+            painter.setBrush(fill)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawRoundedRect(rect, 8, 8)
+        elif option.state & QStyle.StateFlag.State_MouseOver:
+            painter.setBrush(theme.color("control_hover"))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawRoundedRect(rect, 8, 8)
+
+        text_rect = rect.adjusted(10, 6, -10, -6)
+        title_font = QFont(option.font)
+        title_font.setWeight(QFont.Weight.DemiBold)
+        painter.setFont(title_font)
+        painter.setPen(theme.color("text"))
+        title_box = QRectF(text_rect.left(), text_rect.top(), text_rect.width(), 20)
+        elided_title = painter.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, int(title_box.width()))
+        painter.drawText(title_box, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, elided_title)
+
+        if stamp:
+            stamp_font = QFont(option.font)
+            stamp_font.setFamily(MONO_FONT_FAMILY.split(",")[0].strip().strip('"'))
+            stamp_font.setPixelSize(11)
+            painter.setFont(stamp_font)
+            painter.setPen(theme.color("text_tertiary"))
+            stamp_box = QRectF(text_rect.left(), text_rect.top() + 21, text_rect.width(), 18)
+            painter.drawText(stamp_box, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, stamp)
+        painter.restore()
+
+    def sizeHint(self, option, index):
+        return QSize(option.rect.width(), 54)
+
+
+def QColor_accent_soft():
+    color = theme.accent()
+    color.setAlphaF(0.18)
+    return color
+
+
 class ScreenshotView(QWidget):
-    """Draws one image scaled to fit; double click opens the file."""
+    """Draws one image scaled to fit with wheel zoom and drag pan; double click opens the file."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -106,6 +153,9 @@ class ScreenshotView(QWidget):
         self.path = None
         self._pixmap = None
         self._scaled = None
+        self._zoom = 1.0
+        self._pan = QPointF(0, 0)
+        self._drag_origin = None
         self.placeholder = _tr("No screenshot yet. Capture one to see it here.")
 
     def image_size(self):
@@ -115,17 +165,50 @@ class ScreenshotView(QWidget):
         self.path = path
         self._pixmap = QPixmap.fromImage(image) if image is not None and not image.isNull() else None
         self._scaled = None
+        self._zoom = 1.0
+        self._pan = QPointF(0, 0)
         self.update()
 
-    def _target_rect(self):
+    def _base_rect(self) -> QRectF:
         if self._pixmap is None:
             return QRectF()
-        size = self._pixmap.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
+        inset = self.rect().adjusted(6, 6, -6, -6)
+        size = self._pixmap.size().scaled(inset.size(), Qt.AspectRatioMode.KeepAspectRatio)
         return QRectF((self.width() - size.width()) / 2, (self.height() - size.height()) / 2,
                       size.width(), size.height())
 
+    def _target_rect(self) -> QRectF:
+        base = self._base_rect()
+        if base.isEmpty():
+            return base
+        w = base.width() * self._zoom
+        h = base.height() * self._zoom
+        cx = self.width() / 2 + self._pan.x()
+        cy = self.height() / 2 + self._pan.y()
+        return QRectF(cx - w / 2, cy - h / 2, w, h)
+
+    def _clamp_pan(self) -> None:
+        if self._zoom <= 1.0 or self._pixmap is None:
+            self._pan = QPointF(0, 0)
+            return
+        base = self._base_rect()
+        max_x = max(0.0, (base.width() * self._zoom - self.width()) / 2 + 24)
+        max_y = max(0.0, (base.height() * self._zoom - self.height()) / 2 + 24)
+        self._pan = QPointF(
+            max(-max_x, min(max_x, self._pan.x())),
+            max(-max_y, min(max_y, self._pan.y())),
+        )
+
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        frame = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        path = QPainterPath()
+        path.addRoundedRect(frame, 10, 10)
+        painter.fillPath(path, theme.color("surface_alt"))
+        painter.setPen(QPen(theme.color("border"), 1))
+        painter.drawPath(path)
+
         if self._pixmap is None:
             painter.setPen(theme.color("text_tertiary"))
             painter.setOpacity(0.6)
@@ -134,15 +217,71 @@ class ScreenshotView(QWidget):
             painter.setOpacity(1)
             painter.drawText(self.rect().adjusted(0, 24, 0, 24), Qt.AlignmentFlag.AlignCenter, self.placeholder)
             return
+
+        painter.setClipPath(path)
         target = self._target_rect()
-        ratio = self.devicePixelRatioF()
-        wanted = QSize(round(target.width() * ratio), round(target.height() * ratio))
-        if self._scaled is None or self._scaled.size() != wanted:
-            # Scale once per size; repainting a 5K frame every time would be slow.
-            self._scaled = self._pixmap.scaled(wanted, Qt.AspectRatioMode.IgnoreAspectRatio,
-                                               Qt.TransformationMode.SmoothTransformation)
-            self._scaled.setDevicePixelRatio(ratio)
-        painter.drawPixmap(target.topLeft(), self._scaled)
+        if self._zoom <= 1.01:
+            ratio = self.devicePixelRatioF()
+            wanted = QSize(round(target.width() * ratio), round(target.height() * ratio))
+            if self._scaled is None or self._scaled.size() != wanted:
+                # Scale once per size; repainting a 5K frame every time would be slow.
+                self._scaled = self._pixmap.scaled(wanted, Qt.AspectRatioMode.IgnoreAspectRatio,
+                                                   Qt.TransformationMode.SmoothTransformation)
+                self._scaled.setDevicePixelRatio(ratio)
+            painter.drawPixmap(target.topLeft(), self._scaled)
+        else:
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            painter.drawPixmap(target, self._pixmap, QRectF(self._pixmap.rect()))
+            badge = f"{self._zoom:.1f}×  ·  右键重置"
+            metrics = painter.fontMetrics()
+            bw = metrics.horizontalAdvance(badge) + 18
+            pill = QRectF(self.width() - bw - 12, 12, bw, 24)
+            painter.setPen(QPen(theme.color("border_strong"), 1))
+            painter.setBrush(theme.color("surface"))
+            painter.drawRoundedRect(pill, 7, 7)
+            painter.setPen(theme.color("text_secondary"))
+            painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, badge)
+
+    def wheelEvent(self, event) -> None:
+        if self._pixmap is None:
+            return
+        step = event.angleDelta().y() / 120.0
+        if not step:
+            return
+        new_zoom = max(1.0, min(6.0, self._zoom * (1.15 ** step)))
+        if abs(new_zoom - self._zoom) > 0.01:
+            self._zoom = new_zoom
+            self._clamp_pan()
+            self.setCursor(Qt.CursorShape.OpenHandCursor if self._zoom > 1.0 else Qt.CursorShape.ArrowCursor)
+            self.update()
+        event.accept()
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.RightButton and self._zoom > 1.0:
+            self._zoom = 1.0
+            self._pan = QPointF(0, 0)
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+            self.update()
+            return
+        if event.button() == Qt.MouseButton.LeftButton and self._zoom > 1.0:
+            self._drag_origin = event.position()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._drag_origin is not None and self._zoom > 1.0:
+            delta = event.position() - self._drag_origin
+            self._drag_origin = event.position()
+            self._pan += delta
+            self._clamp_pan()
+            self.update()
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if self._drag_origin is not None:
+            self._drag_origin = None
+            self.setCursor(Qt.CursorShape.OpenHandCursor if self._zoom > 1.0 else Qt.CursorShape.ArrowCursor)
+        super().mouseReleaseEvent(event)
 
     def mouseDoubleClickEvent(self, event) -> None:
         if self.path:
@@ -245,6 +384,8 @@ class DiagnosisPage(QWidget):
         self.shot_list = QListWidget()
         self.shot_list.setObjectName("shotList")
         self.shot_list.setUniformItemSizes(True)
+        self.shot_list.setMouseTracking(True)
+        self.shot_list.setItemDelegate(ShotDelegate(self.shot_list))
         self.shot_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.shot_list.currentRowChanged.connect(self._on_row_changed)
         side = QWidget()
@@ -316,9 +457,10 @@ class DiagnosisPage(QWidget):
         self.shot_list.blockSignals(True)
         self.shot_list.clear()
         for shot in shots:
-            item = QListWidgetItem(f"{shot.title}\n{shot.time_text}")
+            item = QListWidgetItem(shot.title)
+            item.setData(Qt.ItemDataRole.UserRole, (shot.title, shot.time_text))
             item.setToolTip(shot.path("original"))
-            item.setSizeHint(QSize(0, 52))
+            item.setSizeHint(QSize(0, 54))
             self.shot_list.addItem(item)
         row = 0 if follow or current is None else next(
             (i for i, shot in enumerate(shots) if shot.stem == current.stem), 0)

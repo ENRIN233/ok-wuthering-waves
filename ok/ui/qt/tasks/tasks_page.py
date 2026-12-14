@@ -23,7 +23,7 @@ from ok.ui.qt.Communicate import communicate
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.cards import Card
 from ok.ui.qt.kit.dialogs import Dialog
-from ok.ui.qt.kit.feedback import Pill
+from ok.ui.qt.kit.feedback import Pill, StatusDot
 from ok.ui.qt.kit.icons import icon as kit_icon, tinted_icon
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.motion import AnimatedStackedWidget
@@ -530,13 +530,20 @@ class TaskDetail(QWidget):
         self.title_label = Label("", "title")
         self.title_label.setWordWrap(True)
         self.description_label = Label("", "secondary", word_wrap=True)
+        self.status_dot = StatusDot("neutral")
         self.status_label = Label("", "caption")
-        self.status_label.hide()
+        self.status_row = QWidget()
+        status_layout = QHBoxLayout(self.status_row)
+        status_layout.setContentsMargins(0, 2, 0, 0)
+        status_layout.setSpacing(6)
+        status_layout.addWidget(self.status_dot)
+        status_layout.addWidget(self.status_label, 1)
+        self.status_row.hide()
         text = QVBoxLayout()
         text.setSpacing(6)
         text.addWidget(self.title_label)
         text.addWidget(self.description_label)
-        text.addWidget(self.status_label)
+        text.addWidget(self.status_row)
 
         self.instructions_button = Button(_t("TaskCard", "Instructions"), "info")
         self.instructions_button.clicked.connect(self.show_instructions)
@@ -616,7 +623,7 @@ class TaskDetail(QWidget):
         if not has_task:
             for widget in (self.instructions_button, self.edit_button, self.reset_button, self.more_button,
                            self.pause_button, self.stop_button, self.run_button, self.trigger_label,
-                           self.trigger_switch, self.status_label):
+                           self.trigger_switch, self.status_row):
                 widget.hide()
 
     def show_task(self, task, is_trigger: bool) -> None:
@@ -680,7 +687,7 @@ class TaskDetail(QWidget):
                 self.trigger_switch.blockSignals(True)
                 self.trigger_switch.setChecked(bool(task.enabled))
                 self.trigger_switch.blockSignals(False)
-            self.status_label.hide()
+            self.status_row.hide()
             return
 
         self.trigger_label.hide()
@@ -694,16 +701,17 @@ class TaskDetail(QWidget):
                                 else _t("TasksPage", "Run task"))
         status = task_status(task, og.executor)
         if status is None:
-            self.status_label.hide()
+            self.status_row.hide()
             return
         text, tone, tooltip = status
         if running and getattr(task, 'start_time', 0):
             text = f"{text} · {_t('TaskTab', 'Time Elapsed')} {format_elapsed(time.time() - task.start_time)}"
         elif tooltip:
             text = f"{text} · {tooltip}"
+        self.status_dot.set_tone(tone)
         self.status_label.setText(text)
         self.status_label.setStyleSheet(f"color: {theme.color(tone).name()};")
-        self.status_label.show()
+        self.status_row.show()
 
     def _show_tab(self, key: str) -> None:
         if key == "info":

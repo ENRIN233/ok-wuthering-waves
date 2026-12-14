@@ -185,6 +185,29 @@ QListView#comboPopupList::item:selected {{
     background: {combo_selection}; color: {text};
 }}
 
+QToolButton#optionChip {{
+    background: {control};
+    border: 1px solid {border_strong};
+    border-radius: 8px;
+    padding: 5px 12px;
+    color: {text_secondary};
+    font-weight: 500;
+}}
+QToolButton#optionChip:hover {{
+    background: {control_hover};
+    color: {text};
+}}
+QToolButton#optionChip:checked {{
+    background: {accent_soft_strong};
+    border-color: {accent_line};
+    color: {text};
+    font-weight: 600;
+}}
+QToolButton#optionChip:disabled {{
+    background: transparent;
+    border-color: {border};
+    color: {text_disabled};
+}}
 QCheckBox, QRadioButton {{ spacing: 8px; background: transparent; }}
 QCheckBox {{ padding: 1px 0; }}
 QCheckBox:disabled, QRadioButton:disabled {{ color: {text_disabled}; }}

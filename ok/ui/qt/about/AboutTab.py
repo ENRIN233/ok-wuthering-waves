@@ -7,7 +7,7 @@ from ok.ui.qt.about.MirrorChyan import MirrorChyanCard, UpdateSourceDialog, setu
 from ok.ui.qt.about.UpdateCard import ChangeLogView, UpdateCard
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.cards import Card
-from ok.ui.qt.kit.feedback import show_toast
+from ok.ui.qt.kit.feedback import Pill, show_toast
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.layout import FlowLayout
 from ok.ui.qt.kit.theme import theme
@@ -181,20 +181,28 @@ class AboutTab(QWidget):
 
     def _build_header(self, config, pyappify_module):
         header = Card()
-        icon_label = QLabel(header)
-        icon_label.setFixedSize(56, 56)
+        icon_holder = Card(header, look="inset")
+        icon_holder.setFixedSize(64, 64)
+        ih_layout = QVBoxLayout(icon_holder)
+        ih_layout.setContentsMargins(6, 6, 6, 6)
+        icon_label = QLabel(icon_holder)
+        icon_label.setFixedSize(52, 52)
         icon_path = get_path_relative_to_exe(config.get('gui_icon'))
         if icon_path:
-            icon_label.setPixmap(QIcon(icon_path).pixmap(QSize(56, 56), header.devicePixelRatioF()))
-        title = Label(config.get('gui_title') or "", "title", header)
+            icon_label.setPixmap(QIcon(icon_path).pixmap(QSize(52, 52), header.devicePixelRatioF()))
+        ih_layout.addWidget(icon_label, 0, Qt.AlignmentFlag.AlignCenter)
+
+        title = Label(config.get('gui_title') or "", "display", header)
         from PySide6.QtCore import QCoreApplication
         build = QCoreApplication.translate("VersionCard", 'Debug' if config.get('debug') else 'Release')
         version = display_version(config.get('version'), pyappify_module)
-        self.version_label = Label(f"{version} · {build}", "secondary", header)
-        text = QVBoxLayout()
-        text.setSpacing(4)
-        text.addWidget(title)
-        text.addWidget(self.version_label)
+        self.version_label = Pill(f"{version} · {build}", "accent", header)
+
+        title_row = QHBoxLayout()
+        title_row.setSpacing(10)
+        title_row.addWidget(title)
+        title_row.addWidget(self.version_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        title_row.addStretch(1)
 
         links = QWidget(header)
         flow = FlowLayout(links, spacing=8)
@@ -208,13 +216,17 @@ class AboutTab(QWidget):
             flow.addWidget(button)
             self.link_buttons[key] = button
 
-        layout = QHBoxLayout(header)
+        top_row = QHBoxLayout()
+        top_row.setSpacing(16)
+        top_row.addWidget(icon_holder, 0, Qt.AlignmentFlag.AlignVCenter)
+        top_row.addLayout(title_row, 1)
+
+        layout = QVBoxLayout(header)
         layout.setContentsMargins(22, 20, 22, 20)
-        layout.setSpacing(18)
-        layout.addWidget(icon_label, 0, Qt.AlignmentFlag.AlignTop)
-        layout.addLayout(text)
-        layout.addSpacing(12)
-        layout.addWidget(links, 1, Qt.AlignmentFlag.AlignVCenter)
+        layout.setSpacing(14)
+        layout.addLayout(top_row)
+        if self.link_buttons:
+            layout.addWidget(links)
         return header
 
     @staticmethod

@@ -18,8 +18,10 @@ from PySide6.QtGui import QFont, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPlainTextEdit, QVBoxLayout, QWidget
 
 from ok.ui.qt.kit.buttons import Button
-from ok.ui.qt.kit.inputs import ComboBox
+from ok.ui.qt.kit.feedback import Pill
+from ok.ui.qt.kit.icons import icon as kit_icon
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.tabs import TabStrip
 from ok.ui.qt.kit.theme import theme
 from ok.ui.qt.shell import diagnostics
 from ok.util.config import Config
@@ -61,18 +63,32 @@ class LogBuffer:
         self.lines = deque(maxlen=max_lines)  # (record_id, level, text)
         self._record_id = 0
         self._record_level = LEVELS["INFO"]
+        self.warn_count = 0
+        self.error_count = 0
 
     def __len__(self):
         return len(self.lines)
 
     def clear(self) -> None:
         self.lines.clear()
+        self.warn_count = 0
+        self.error_count = 0
 
     def append(self, line: str):
+        if self.lines.maxlen and len(self.lines) == self.lines.maxlen:
+            _old_id, old_level, _old_line = self.lines[0]
+            if old_level >= LEVELS["ERROR"]:
+                self.error_count = max(0, self.error_count - 1)
+            elif old_level == LEVELS["WARNING"]:
+                self.warn_count = max(0, self.warn_count - 1)
         level = line_level(line)
         if level is not None or not self.lines:
             self._record_id += 1
             self._record_level = level if level is not None else LEVELS["INFO"]
+        if self._record_level >= LEVELS["ERROR"]:
+            self.error_count += 1
+        elif self._record_level == LEVELS["WARNING"]:
+            self.warn_count += 1
         entry = (self._record_id, self._record_level, line)
         self.lines.append(entry)
         return entry
@@ -142,28 +158,35 @@ class LogPage(QWidget):
         self._paused = False
         self._loaded = False
 
-        self.level_combo = ComboBox([_t("All Levels"), *LEVEL_NAMES])
-        self.level_combo.setFixedWidth(150)
+        self.level_tabs = TabStrip("pill", self)
+        for key, text in (
+            ("ALL", _t("All Levels")),
+            ("INFO", "INFO+"),
+            ("WARNING", "WARN+"),
+            ("ERROR", "ERROR+"),
+        ):
+            self.level_tabs.add_tab(key, text)
         self.filter_edit = QLineEdit()
         self.filter_edit.setPlaceholderText(_t("Filter logs..."))
         self.filter_edit.setClearButtonEnabled(True)
+        self.filter_edit.addAction(kit_icon("search", "text_tertiary"), QLineEdit.ActionPosition.LeadingPosition)
         self.pause_button = Button(_t("Pause"), "pause")
         self.pause_button.clicked.connect(self.toggle_pause)
         self.clear_button = Button(_t("Clear"), "x", "subtle")
         self.clear_button.clicked.connect(self.clear)
         self.export_button = Button(QCoreApplication.translate("StartTab", "Export Logs"), "export", "subtle")
         self.export_button.clicked.connect(diagnostics.export_logs)
-        self.tail_button = Button(QCoreApplication.translate("LogPage", "Jump to latest"), "chevron-down", "subtle")
+        self.tail_button = Button(QCoreApplication.translate("LogPage", "Jump to latest"),
+                                  "chevron-down", "tonal", "small")
         self.tail_button.clicked.connect(self.scroll_to_tail)
         self.tail_button.hide()
 
         toolbar = QHBoxLayout()
-        toolbar.setSpacing(8)
+        toolbar.setSpacing(10)
         toolbar.addWidget(Label(QCoreApplication.translate("MainWindow", "Log"), "display", self))
-        toolbar.addSpacing(12)
-        toolbar.addWidget(self.level_combo)
+        toolbar.addSpacing(6)
+        toolbar.addWidget(self.level_tabs)
         toolbar.addWidget(self.filter_edit, 1)
-        toolbar.addWidget(self.tail_button)
         toolbar.addWidget(self.pause_button)
         toolbar.addWidget(self.clear_button)
         toolbar.addWidget(self.export_button)
@@ -179,22 +202,36 @@ class LogPage(QWidget):
         self.highlighter = LogHighlighter(self.view.document())
         self.view.verticalScrollBar().valueChanged.connect(self._sync_tail_button)
 
+        self.lines_pill = Pill("0", "neutral", self)
+        self.warn_pill = Pill("", "warning", self)
+        self.warn_pill.hide()
+        self.error_pill = Pill("", "danger", self)
+        self.error_pill.hide()
         self.status_label = Label("", "caption", self)
         self.status_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
+        footer = QHBoxLayout()
+        footer.setSpacing(8)
+        footer.addWidget(self.lines_pill)
+        footer.addWidget(self.warn_pill)
+        footer.addWidget(self.error_pill)
+        footer.addWidget(self.status_label, 1)
+        footer.addWidget(self.tail_button)
+
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 12)
+        layout.setContentsMargins(20, 18, 20, 14)
         layout.setSpacing(12)
         layout.addLayout(toolbar)
         layout.addWidget(self.view, 1)
-        layout.addWidget(self.status_label)
+        layout.addLayout(footer)
         theme.install(self)
         theme.changed.connect(self.highlighter.refresh_colors)
 
         level = self.config.get("level", "ALL")
-        self.level_combo.setCurrentIndex(0 if level not in LEVEL_NAMES else LEVEL_NAMES.index(level) + 1)
+        self._level_key = level if level in ("ALL", "INFO", "WARNING", "ERROR") else "ALL"
+        self.level_tabs.set_current(self._level_key)
         self.filter_edit.setText(self.config.get("filter_text", ""))
-        self.level_combo.currentIndexChanged.connect(self._on_filter_changed)
+        self.level_tabs.current_changed.connect(self._on_level_tab_changed)
         self._filter_timer = QTimer(self)
         self._filter_timer.setSingleShot(True)
         self._filter_timer.setInterval(FILTER_DELAY_MS)
@@ -225,8 +262,7 @@ class LogPage(QWidget):
     # --- filters ----------------------------------------------------------------
 
     def min_level(self) -> int:
-        index = self.level_combo.currentIndex()
-        return 0 if index <= 0 else LEVELS[LEVEL_NAMES[index - 1]]
+        return LEVELS.get(getattr(self, "_level_key", "ALL"), 0)
 
     def filter_text(self) -> str:
         return self.filter_edit.text().strip()
@@ -234,12 +270,15 @@ class LogPage(QWidget):
     def is_filtered(self) -> bool:
         return self.min_level() > 0 or bool(self.filter_text())
 
+    def _on_level_tab_changed(self, key: str) -> None:
+        self._level_key = key if key in LEVELS else "ALL"
+        self._filter_timer.start()
+
     def _on_filter_changed(self, *_args) -> None:
         self._filter_timer.start()
 
     def _apply_filter(self) -> None:
-        index = self.level_combo.currentIndex()
-        self.config["level"] = "ALL" if index <= 0 else LEVEL_NAMES[index - 1]
+        self.config["level"] = getattr(self, "_level_key", "ALL")
         self.config["filter_text"] = self.filter_edit.text()
         text = self.buffer.filtered_text(self.min_level(), self.filter_text())
         self.view.setPlainText(text)
@@ -346,9 +385,16 @@ class LogPage(QWidget):
         self.tail_button.setVisible(not self._at_tail())
 
     def _update_status(self) -> None:
-        self.status_label.setText(
-            f"{self.log_file}  ·  {self.view.blockCount()}/{len(self.buffer)} "
-            f"{QCoreApplication.translate('LogPage', 'lines')}")
+        self.lines_pill.setText(
+            f"{self.view.blockCount()}/{len(self.buffer)} {QCoreApplication.translate('LogPage', 'lines')}"
+        )
+        self.warn_pill.setVisible(self.buffer.warn_count > 0)
+        if self.buffer.warn_count > 0:
+            self.warn_pill.setText(f"WARN {self.buffer.warn_count}")
+        self.error_pill.setVisible(self.buffer.error_count > 0)
+        if self.buffer.error_count > 0:
+            self.error_pill.setText(f"ERROR {self.buffer.error_count}")
+        self.status_label.setText(str(self.log_file))
 
     def toggle_pause(self) -> None:
         self._paused = not self._paused

@@ -262,36 +262,50 @@ class ScheduleForm:
                  leading_rows=()):
         panel = dialog.panel
         self.dialog = dialog
+        card = Card(panel, look="inset")
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(16, 14, 16, 14)
+        card_layout.setSpacing(12)
+
         self.grid = QGridLayout()
         self.grid.setHorizontalSpacing(16)
         self.grid.setVerticalSpacing(12)
         self.grid.setColumnStretch(1, 1)
         self._row = 0
 
-        self.trigger_combo = ComboBox([_dialog_tr(trigger.value) for trigger in TRIGGER_TYPES], panel)
+        self.trigger_combo = ComboBox([_dialog_tr(trigger.value) for trigger in TRIGGER_TYPES], card)
         self.trigger_combo.setCurrentIndex(max(0, min(len(TRIGGER_TYPES) - 1, trigger_index)))
 
-        self.start_time_edit = QTimeEdit(QTime(max(0, min(23, start[0])), max(0, min(59, start[1]))), panel)
-        self.start_time_edit.setDisplayFormat("HH:mm")
-        self.start_time_edit.setFixedWidth(120)
+        self.start_hour_spin = NumberBox(max(0, min(23, start[0])), 0, 23, parent=card)
+        self.start_minute_spin = NumberBox(max(0, min(59, start[1])), 0, 59, parent=card)
+        time_widget = QWidget(card)
+        time_layout = QHBoxLayout(time_widget)
+        time_layout.setContentsMargins(0, 0, 0, 0)
+        time_layout.setSpacing(6)
+        self.start_hour_spin.setFixedWidth(110)
+        self.start_minute_spin.setFixedWidth(110)
+        time_layout.addWidget(self.start_hour_spin)
+        time_layout.addWidget(Label(":", "strong", time_widget))
+        time_layout.addWidget(self.start_minute_spin)
+        time_layout.addStretch(1)
 
-        self.interval_days_spin = NumberBox(max(0, min(365, interval[0])), 0, 365, parent=panel)
-        self.interval_hours_spin = NumberBox(max(0, min(23, interval[1])), 0, 23, parent=panel)
-        self.interval_widget = QWidget(panel)
+        self.interval_days_spin = NumberBox(max(0, min(365, interval[0])), 0, 365, parent=card)
+        self.interval_hours_spin = NumberBox(max(0, min(23, interval[1])), 0, 23, parent=card)
+        self.interval_widget = QWidget(card)
         interval_layout = QHBoxLayout(self.interval_widget)
         interval_layout.setContentsMargins(0, 0, 0, 0)
         interval_layout.setSpacing(8)
         for spin, unit in ((self.interval_days_spin, _dialog_tr("Days")),
                            (self.interval_hours_spin, _dialog_tr("Hours"))):
-            spin.setFixedWidth(130)
+            spin.setFixedWidth(120)
             interval_layout.addWidget(spin)
             interval_layout.addWidget(Label(unit, "secondary", self.interval_widget))
-            interval_layout.addSpacing(6)
+            interval_layout.addSpacing(4)
         interval_layout.addStretch(1)
 
-        self.timeout_spin = NumberBox(max(0, min(12, timeout)), 0, 12, parent=panel)
-        self.timeout_spin.setFixedWidth(130)
-        timeout_row = QWidget(panel)
+        self.timeout_spin = NumberBox(max(0, min(12, timeout)), 0, 12, parent=card)
+        self.timeout_spin.setFixedWidth(120)
+        timeout_row = QWidget(card)
         timeout_layout = QHBoxLayout(timeout_row)
         timeout_layout.setContentsMargins(0, 0, 0, 0)
         timeout_layout.setSpacing(8)
@@ -299,17 +313,24 @@ class ScheduleForm:
         timeout_layout.addWidget(Label(_dialog_tr("hours (0 = unlimited)"), "secondary", timeout_row))
         timeout_layout.addStretch(1)
 
-        self.auto_exit_check = QCheckBox(_dialog_tr("Auto exit after task done (-e)"), panel)
-        self.auto_exit_check.setChecked(auto_exit)
-
         for label, widget in leading_rows:
             self.add_row(label, widget)
         self.add_row(_dialog_tr("Trigger Type"), self.trigger_combo)
-        self.add_row(_dialog_tr("Start Time"), self.start_time_edit)
+        self.add_row(_dialog_tr("Start Time"), time_widget)
         self.interval_label = self.add_row(_dialog_tr("Custom Interval"), self.interval_widget)
         self.add_row(_dialog_tr("Timeout"), timeout_row)
-        self.add_row(_dialog_tr("Startup Options"), self.auto_exit_check)
-        dialog.body.addLayout(self.grid)
+        card_layout.addLayout(self.grid)
+        dialog.body.addWidget(card)
+
+        option_card = Card(panel, look="inset")
+        opt_layout = QHBoxLayout(option_card)
+        opt_layout.setContentsMargins(16, 12, 16, 12)
+        opt_layout.setSpacing(12)
+        opt_layout.addWidget(Label(_dialog_tr("Auto exit after task done (-e)"), "strong", option_card), 1)
+        self.auto_exit_check = Switch(parent=option_card)
+        self.auto_exit_check.setChecked(auto_exit)
+        opt_layout.addWidget(self.auto_exit_check)
+        dialog.body.addWidget(option_card)
 
         self.trigger_combo.currentIndexChanged.connect(self._on_trigger_type_changed)
         self._on_trigger_type_changed()
@@ -329,9 +350,9 @@ class ScheduleForm:
             self.dialog._fit()
 
     def values(self):
-        time = self.start_time_edit.time()
-        return (TRIGGER_TYPES[self.trigger_combo.currentIndex()], self.timeout_spin.value(), time.hour(),
-                time.minute(), self.auto_exit_check.isChecked(), self.interval_days_spin.value(),
+        return (TRIGGER_TYPES[self.trigger_combo.currentIndex()], self.timeout_spin.value(),
+                self.start_hour_spin.value(), self.start_minute_spin.value(),
+                self.auto_exit_check.isChecked(), self.interval_days_spin.value(),
                 self.interval_hours_spin.value())
 
 

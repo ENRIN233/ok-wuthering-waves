@@ -4,13 +4,15 @@ import threading
 
 from PySide6.QtCore import QUrl, Signal, Qt
 from PySide6.QtGui import QDesktopServices, QFontMetrics
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from ok.core.events import communicate
 from ok.ui.qt.kit.buttons import Button
-from ok.ui.qt.kit.feedback import ProgressRing
+from ok.ui.qt.kit.cards import Card
+from ok.ui.qt.kit.feedback import Pill, ProgressRing, StatusDot
 from ok.ui.qt.kit.inputs import ComboBox
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.switch import Switch
 from ok.ui.qt.kit.theme import theme
 from ok.util.logger import Logger
 
@@ -117,6 +119,7 @@ class UpdateCard(QWidget):
             f"test_mode={'PYAPPIFY_PYTHON_TEST' in os.environ}, local_checkout={self.local_checkout}"
         )
 
+        self.state_dot = StatusDot("neutral", self)
         self.version_label = Label(self.tr("Version"), "secondary", self)
         self.version_combo = ComboBox(parent=self)
         self.version_combo.setFixedWidth(self.VERSION_COMBO_MIN_WIDTH)
@@ -131,10 +134,11 @@ class UpdateCard(QWidget):
         self.download_button = Button(self.tr("Download"), "download", "primary", parent=self)
         self.download_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self.download_url)))
         self.download_button.hide()
-        self.test_version_checkbox = QCheckBox(self.tr("Check Test Version"), self)
+        self.test_version_checkbox = Switch(parent=self)
         # A checkout's test versions include its branches and pull requests,
         # which is what someone running the code from git wants to see.
         self.test_version_checkbox.setChecked(self.local_checkout)
+        self.test_version_label = Label(self.tr("Check Test Version"), "secondary", self)
         self.check_progress = ProgressRing(16, parent=self)
         self.check_progress.hide()
         self.check_button = Button(self.tr("Check for updates"), "refresh", parent=self)
@@ -143,27 +147,46 @@ class UpdateCard(QWidget):
         self.update_button.clicked.connect(self.update_to_selected_version)
         self.update_button.setEnabled(False)
 
-        self.controls_layout = QHBoxLayout()
-        self.controls_layout.setContentsMargins(0, 0, 0, 0)
+        top_bar = QHBoxLayout()
+        top_bar.setContentsMargins(0, 0, 0, 0)
+        top_bar.setSpacing(10)
+        top_bar.addWidget(self.state_dot)
+        top_bar.addWidget(self.check_progress)
+        top_bar.addWidget(self.status_label, 1)
+        top_bar.addWidget(self.download_button)
+        top_bar.addWidget(self.check_button)
+        top_bar.addWidget(self.update_button)
+
+        options_bar = Card(self, look="inset")
+        self.controls_layout = QHBoxLayout(options_bar)
+        self.controls_layout.setContentsMargins(14, 10, 14, 10)
         self.controls_layout.setSpacing(10)
         self.controls_layout.addWidget(self.version_label)
         self.controls_layout.addWidget(self.version_combo)
-        self.controls_layout.addWidget(self.status_label, 1)
-        self.controls_layout.addWidget(self.download_button)
+        self.controls_layout.addStretch(1)
+        self.controls_layout.addWidget(self.test_version_label)
         self.controls_layout.addWidget(self.test_version_checkbox)
-        self.controls_layout.addWidget(self.check_progress)
-        self.controls_layout.addWidget(self.check_button)
-        self.controls_layout.addWidget(self.update_button)
         self._set_version_controls_visible(False)
 
-        self.notes_edit = ChangeLogView("", self)
-        self.notes_edit.hide()
+        self.notes_card = Card(self, look="inset")
+        notes_scroll = QScrollArea(self.notes_card)
+        notes_scroll.setWidgetResizable(True)
+        notes_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        notes_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        notes_scroll.setMaximumHeight(220)
+        self.notes_edit = ChangeLogView("", notes_scroll)
+        notes_scroll.setWidget(self.notes_edit)
+        notes_inner = QVBoxLayout(self.notes_card)
+        notes_inner.setContentsMargins(14, 12, 14, 12)
+        notes_inner.addWidget(notes_scroll)
+        self.notes_card.hide()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(14)
-        layout.addLayout(self.controls_layout)
-        layout.addWidget(self.notes_edit)
+        layout.setSpacing(12)
+        layout.addLayout(top_bar)
+        layout.addWidget(options_bar)
+        layout.addWidget(self.notes_card)
 
         self._versions_loaded.connect(self._apply_versions)
         self._update_finished.connect(self._apply_update_result)
@@ -352,10 +375,11 @@ class UpdateCard(QWidget):
 
     def _set_notes(self, text):
         self.notes_edit.setPlainText(text)
-        self.notes_edit.setVisible(bool(text))
+        self.notes_card.setVisible(bool(text))
 
     def _set_check_loading(self, loading):
         self.check_progress.setVisible(loading)
+        self.state_dot.setVisible(not loading)
 
     def _apply_update_result(self, result):
         self._set_busy(False)
@@ -391,6 +415,14 @@ class UpdateCard(QWidget):
         self.status_label.setText(message)
         self.status_label.setToolTip(message if error else "")
         self.status_label.setStyleSheet(f"color: {theme.color('danger').name()};" if error else "")
+        if error:
+            self.state_dot.set_tone("danger")
+        elif any(item.get("kind") in _UPDATE_KINDS and (self._direction(item) or 0) > 0 for item in self.versions):
+            self.state_dot.set_tone("accent")
+        elif self.versions:
+            self.state_dot.set_tone("success")
+        else:
+            self.state_dot.set_tone("neutral")
         self.download_button.setVisible(error and bool(self.download_url))
 
     @staticmethod
