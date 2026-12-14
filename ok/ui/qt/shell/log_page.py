@@ -61,6 +61,7 @@ class LogBuffer:
 
     def __init__(self, max_lines: int = MAX_LINES):
         self.lines = deque(maxlen=max_lines)  # (record_id, level, text)
+        self._lower_lines = deque(maxlen=max_lines)
         self._record_id = 0
         self._record_level = LEVELS["INFO"]
         self.warn_count = 0
@@ -71,6 +72,7 @@ class LogBuffer:
 
     def clear(self) -> None:
         self.lines.clear()
+        self._lower_lines.clear()
         self.warn_count = 0
         self.error_count = 0
 
@@ -91,17 +93,20 @@ class LogBuffer:
             self.warn_count += 1
         entry = (self._record_id, self._record_level, line)
         self.lines.append(entry)
+        self._lower_lines.append(line.lower())
         return entry
 
     def matching_records(self, min_level: int, text: str):
         """Ids of records at or above ``min_level`` whose text contains ``text``."""
 
         text = text.lower()
-        matched = set()
-        for record_id, level, line in self.lines:
-            if level >= min_level and (not text or text in line.lower()):
-                matched.add(record_id)
-        return matched
+        if not text:
+            return {record_id for record_id, level, _line in self.lines if level >= min_level}
+        return {
+            record_id
+            for (record_id, level, _line), low in zip(self.lines, self._lower_lines)
+            if level >= min_level and text in low
+        }
 
     def filtered_text(self, min_level: int, text: str) -> str:
         if min_level <= 0 and not text:
@@ -116,9 +121,10 @@ class LogHighlighter(QSyntaxHighlighter):
     def __init__(self, document):
         super().__init__(document)
         self.formats = {}
+        self._dirty = False
         self.refresh_colors()
 
-    def refresh_colors(self) -> None:
+    def refresh_colors(self, *, defer_if_hidden: bool = False) -> None:
         colors = {
             LEVELS["DEBUG"]: theme.color("text_tertiary"),
             LEVELS["INFO"]: theme.color("text"),
@@ -133,7 +139,11 @@ class LogHighlighter(QSyntaxHighlighter):
             if level == LEVELS["CRITICAL"]:
                 fmt.setFontWeight(QFont.Weight.Bold)
             self.formats[level] = fmt
-        self.rehighlight()
+        if defer_if_hidden:
+            self._dirty = True
+        else:
+            self._dirty = False
+            self.rehighlight()
 
     def highlightBlock(self, text: str) -> None:
         level = line_level(text)
@@ -157,6 +167,7 @@ class LogPage(QWidget):
         self._pending = ""
         self._paused = False
         self._loaded = False
+        self._last_filter_sig = None
 
         self.level_tabs = TabStrip("pill", self)
         for key, text in (
@@ -225,7 +236,7 @@ class LogPage(QWidget):
         layout.addWidget(self.view, 1)
         layout.addLayout(footer)
         theme.install(self)
-        theme.changed.connect(self.highlighter.refresh_colors)
+        theme.changed.connect(lambda: self.highlighter.refresh_colors(defer_if_hidden=not self.isVisible()))
 
         level = self.config.get("level", "ALL")
         self._level_key = level if level in ("ALL", "INFO", "WARNING", "ERROR") else "ALL"
@@ -251,6 +262,9 @@ class LogPage(QWidget):
             self._load_tail()
             self._apply_filter()
         else:
+            if self.highlighter._dirty:
+                self.highlighter._dirty = False
+                self.highlighter.rehighlight()
             self.poll()
         self.timer.start()
 
@@ -278,10 +292,20 @@ class LogPage(QWidget):
         self._filter_timer.start()
 
     def _apply_filter(self) -> None:
-        self.config["level"] = getattr(self, "_level_key", "ALL")
+        level_key = getattr(self, "_level_key", "ALL")
+        query = self.filter_text()
+        sig = (level_key, query, len(self.buffer), self.buffer._record_id)
+        if sig == self._last_filter_sig:
+            return
+        self._last_filter_sig = sig
+        self.config["level"] = level_key
         self.config["filter_text"] = self.filter_edit.text()
-        text = self.buffer.filtered_text(self.min_level(), self.filter_text())
-        self.view.setPlainText(text)
+        text = self.buffer.filtered_text(self.min_level(), query)
+        self.view.setUpdatesEnabled(False)
+        try:
+            self.view.setPlainText(text)
+        finally:
+            self.view.setUpdatesEnabled(True)
         self.scroll_to_tail()
         self._update_status()
 

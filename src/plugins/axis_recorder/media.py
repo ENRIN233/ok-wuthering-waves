@@ -40,9 +40,9 @@ DEFAULT_QUALITY = QUALITY_HIGH
 # 热键导出用的原图都留在内存里(BGRA 一帧 1080p 8.3MB / 2K 14.7MB / 4K 33.2MB)。
 # 这么多秒以内任何分辨率都留够(4K 约 530MB); 设得更长时, 多出来的部分不超过内存上限
 RING_GUARANTEE_SECONDS = 4.0
-RING_MEMORY_CAP = 320 * 1024 * 1024
+RING_MEMORY_CAP = 192 * 1024 * 1024
 # 一局打完原图再留这么久, 打完马上按热键也导得出来
-RING_IDLE_KEEP = 60.0
+RING_IDLE_KEEP = 30.0
 MAX_EXPORT_SECONDS = 10
 
 # 读屏那块原图: 读数变了才存, 同一处读屏最快每 0.2 秒一张

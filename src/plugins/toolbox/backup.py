@@ -4,10 +4,12 @@
 """
 
 import json
+import os
 import shutil
+import threading
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtCore import QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
@@ -50,14 +52,34 @@ def _pill_cell(text: str, tone: str) -> QWidget:
     return holder
 
 
+_SHA256_CACHE = {}  # (path_str, size, mtime_ns) -> hex digest
+
+
+def _cached_sha256(path: Path) -> str:
+    st = os.stat(path)
+    key = (str(path), st.st_size, st.st_mtime_ns)
+    cached = _SHA256_CACHE.get(key)
+    if cached is not None:
+        return cached
+    digest = sha256_file(path)
+    if len(_SHA256_CACHE) >= 2000:
+        _SHA256_CACHE.clear()
+    _SHA256_CACHE[key] = digest
+    return digest
+
+
 class BackupTab(ChineseText, CustomTab):
     """列出全部队伍，支持一键备份到指定目录，并对每个文件做 SHA256 校验。"""
+
+    backup_done = Signal(object)
 
     def __init__(self):
         super().__init__()
         self._rows = []
         self._denied = []
         self._repairing = False
+        self._backing_up = False
+        self.backup_done.connect(self._on_backup_done)
         self._build_ui()
         self.refresh()
 
@@ -383,10 +405,10 @@ class BackupTab(ChineseText, CustomTab):
             path.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
-    def _source_signature(self) -> dict:
+    def _source_signature(self, rows=None) -> dict:
         """{队伍名: {相对路径: sha256}}，用于判断"和上次是否一样"。"""
         signature = {}
-        for entry in self._rows:
+        for entry in (self._rows if rows is None else rows):
             if not entry["readable"]:
                 continue
             files = {}
@@ -394,7 +416,7 @@ class BackupTab(ChineseText, CustomTab):
                 if not source_file.is_file() or "__pycache__" in source_file.parts:
                     continue
                 try:
-                    files[source_file.relative_to(entry["folder"]).as_posix()] = sha256_file(source_file)
+                    files[source_file.relative_to(entry["folder"]).as_posix()] = _cached_sha256(source_file)
                 except OSError:
                     continue
             signature[entry["name"]] = files
@@ -440,6 +462,8 @@ class BackupTab(ChineseText, CustomTab):
         return True
 
     def _backup(self):
+        if self._backing_up:
+            return
         dest_text = self.dest_edit.text().strip()
         if not dest_text:
             show_toast(self.window(), self.t("Backup folder is empty."), tone="danger")
@@ -451,78 +475,104 @@ class BackupTab(ChineseText, CustomTab):
             show_toast(self.window(), str(error), tone="danger")
             return
 
-        signature = self._source_signature()
-        denied_names = sorted(entry["name"] for entry in self._rows if not entry["readable"])
+        rows_snapshot = [dict(entry) for entry in self._rows]
+        self._backing_up = True
+        self.backup_button.setEnabled(False)
+        self.refresh_button.setEnabled(False)
+        self.status_label.setText("正在校验与备份…")
 
-        # 内容与上一批完全一致时不再新建目录：备份是"快照"，重复的快照没有信息量。
-        previous = self._latest_manifest(dest_root)
-        if previous is not None:
-            previous_dir, previous_manifest = previous
-            if self._same_as_previous(signature, denied_names, previous_manifest):
-                message = self.t("Identical to {stamp}, skipped.").format(stamp=previous_dir.name)
-                self.status_label.setText(message)
-                show_toast(self.window(), message, title=self.t("Backup"), tone="neutral")
-                return
-
-        stamp = now_stamp()
-        target = dest_root / stamp
-        # 同一分钟内连点两次会撞名，加序号而不是覆盖已有批次。
-        suffix = 1
-        while target.exists():
-            suffix += 1
-            target = dest_root / f"{stamp}-{suffix}"
-        target.mkdir(parents=True, exist_ok=False)
-        manifest = {
-            "created_at": target.name,
-            "source": str(get_custom_team_root()),
-            "teams": [],
-            "unreadable": [],
-        }
-        copied = 0
-        verified = 0
-        mismatched = []
-        for entry in self._rows:
-            folder = entry["folder"]
-            if not entry["readable"]:
-                manifest["unreadable"].append(entry["name"])
-                continue
-            destination = target / entry["name"]
+        def worker():
             try:
-                shutil.copytree(folder, destination, ignore=IGNORED)
-            except OSError as error:
-                manifest["unreadable"].append(f"{entry['name']}: {error}")
-                shutil.rmtree(destination, ignore_errors=True)
-                continue
-            records = {}
-            for relative_text, source_hash in signature.get(entry["name"], {}).items():
-                copy_file = destination / relative_text
-                if not copy_file.is_file():
-                    mismatched.append(f"{entry['name']}/{relative_text}")
-                    continue
-                try:
-                    copy_hash = sha256_file(copy_file)
-                except OSError as error:
-                    mismatched.append(f"{entry['name']}/{relative_text}: {error}")
-                    continue
-                records[relative_text] = {"size": copy_file.stat().st_size, "sha256": copy_hash}
-                if source_hash == copy_hash:
-                    verified += 1
-                else:
-                    mismatched.append(f"{entry['name']}/{relative_text}")
-            manifest["teams"].append({
-                "name": entry["name"],
-                "author": entry["author"],
-                "version": entry["version"],
-                "code_mode": entry["mode"],
-                "files": records,
-            })
-            copied += 1
+                signature = self._source_signature(rows_snapshot)
+                denied_names = sorted(entry["name"] for entry in rows_snapshot if not entry["readable"])
 
-        manifest["verified_files"] = verified
-        manifest["mismatched"] = mismatched
-        (target / "manifest.json").write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+                # 内容与上一批完全一致时不再新建目录：备份是"快照"，重复的快照没有信息量。
+                previous = self._latest_manifest(dest_root)
+                if previous is not None:
+                    previous_dir, previous_manifest = previous
+                    if self._same_as_previous(signature, denied_names, previous_manifest):
+                        self.backup_done.emit(("skipped", previous_dir.name))
+                        return
 
+                stamp = now_stamp()
+                target = dest_root / stamp
+                # 同一分钟内连点两次会撞名，加序号而不是覆盖已有批次。
+                suffix = 1
+                while target.exists():
+                    suffix += 1
+                    target = dest_root / f"{stamp}-{suffix}"
+                target.mkdir(parents=True, exist_ok=False)
+                manifest = {
+                    "created_at": target.name,
+                    "source": str(get_custom_team_root()),
+                    "teams": [],
+                    "unreadable": [],
+                }
+                copied = 0
+                verified = 0
+                mismatched = []
+                for entry in rows_snapshot:
+                    folder = entry["folder"]
+                    if not entry["readable"]:
+                        manifest["unreadable"].append(entry["name"])
+                        continue
+                    destination = target / entry["name"]
+                    try:
+                        shutil.copytree(folder, destination, ignore=IGNORED)
+                    except OSError as error:
+                        manifest["unreadable"].append(f"{entry['name']}: {error}")
+                        shutil.rmtree(destination, ignore_errors=True)
+                        continue
+                    records = {}
+                    for relative_text, source_hash in signature.get(entry["name"], {}).items():
+                        copy_file = destination / relative_text
+                        if not copy_file.is_file():
+                            mismatched.append(f"{entry['name']}/{relative_text}")
+                            continue
+                        try:
+                            copy_hash = sha256_file(copy_file)
+                        except OSError as error:
+                            mismatched.append(f"{entry['name']}/{relative_text}: {error}")
+                            continue
+                        records[relative_text] = {"size": copy_file.stat().st_size, "sha256": copy_hash}
+                        if source_hash == copy_hash:
+                            verified += 1
+                        else:
+                            mismatched.append(f"{entry['name']}/{relative_text}")
+                    manifest["teams"].append({
+                        "name": entry["name"],
+                        "author": entry["author"],
+                        "version": entry["version"],
+                        "code_mode": entry["mode"],
+                        "files": records,
+                    })
+                    copied += 1
+
+                manifest["verified_files"] = verified
+                manifest["mismatched"] = mismatched
+                (target / "manifest.json").write_text(
+                    json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+                self.backup_done.emit(("done", target, copied, verified, mismatched, manifest))
+            except Exception as error:
+                self.backup_done.emit(("error", str(error)))
+
+        threading.Thread(target=worker, name="toolbox_backup", daemon=True).start()
+
+    def _on_backup_done(self, payload):
+        self._backing_up = False
+        self.backup_button.setEnabled(True)
+        self.refresh_button.setEnabled(True)
+        kind = payload[0]
+        if kind == "error":
+            self.status_label.setText(payload[1])
+            show_toast(self.window(), payload[1], title=self.t("Backup"), tone="danger")
+            return
+        if kind == "skipped":
+            message = self.t("Identical to {stamp}, skipped.").format(stamp=payload[1])
+            self.status_label.setText(message)
+            show_toast(self.window(), message, title=self.t("Backup"), tone="neutral")
+            return
+        _, target, copied, verified, mismatched, manifest = payload
         self._render_backup_summary(target, copied, verified, mismatched, manifest)
         show_toast(
             self.window(),

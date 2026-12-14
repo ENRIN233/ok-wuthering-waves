@@ -11,6 +11,7 @@ src/endgame/axis_overrides.json 里按文件名手工校正。
 """
 import ast
 import json
+import os
 import re
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
@@ -579,22 +580,50 @@ def _read_json(path):
     return payload if isinstance(payload, dict) else {}
 
 
+_LOCAL_ENTRY_CACHE = {}  # folder_str -> (sig, is_custom, entry_or_none)
+_VARIANT_ENTRY_CACHE = {}  # folder_str -> (sig, entry)
+
+
+def _folder_stat_sig(folder: Path, names):
+    sig = []
+    for name in names:
+        p = folder / name
+        try:
+            st = os.stat(p)
+            sig.append((name, st.st_size, st.st_mtime_ns))
+        except OSError:
+            sig.append((name, -1, -1))
+    return tuple(sig)
+
+
 def local_entries():
     """本地正在生效的队伍代码 + 存档里的其它版本。只读文件, 不写 state.json(列存档的那套会顺手写)。"""
     entries = []
     for team in list_custom_teams():
         live = get_custom_team_folder(team)
-        try:
-            custom = team_runs_custom_code(team)
-        except Exception as e:  # noqa: BLE001 读不了就当自定义代码, 交给配队去提示
-            logger.warning(f'endgame: compare {team} with built in failed: {e}')
-            custom = True
-        if custom:
-            manifest = _read_json(live / TEAM_MANIFEST_FILE)
-            entries.append(_entry_from_text(team, SOURCE_LOCAL, manifest.get('name'), manifest.get('author'),
-                                            manifest.get('version'), manifest.get('description'),
-                                            details=manifest.get('details'),
-                                            local_folder=str(live), is_live=True))
+        watch = (TEAM_MANIFEST_FILE, *(f'{n}.py' for n in team), *(f'{n}.import.py' for n in team))
+        sig = _folder_stat_sig(live, watch)
+        cache_key = str(live)
+        cached = _LOCAL_ENTRY_CACHE.get(cache_key)
+        if cached is not None and cached[0] == sig:
+            custom, entry = cached[1], cached[2]
+        else:
+            try:
+                custom = team_runs_custom_code(team)
+            except Exception as e:  # noqa: BLE001 读不了就当自定义代码, 交给配队去提示
+                logger.warning(f'endgame: compare {team} with built in failed: {e}')
+                custom = True
+            if custom:
+                manifest = _read_json(live / TEAM_MANIFEST_FILE)
+                entry = _entry_from_text(team, SOURCE_LOCAL, manifest.get('name'), manifest.get('author'),
+                                         manifest.get('version'), manifest.get('description'),
+                                         details=manifest.get('details'),
+                                         local_folder=cache_key, is_live=True)
+            else:
+                entry = None
+            _LOCAL_ENTRY_CACHE[cache_key] = (sig, custom, entry)
+        if custom and entry is not None:
+            entries.append(entry)
     for root in _variant_roots():
         try:
             team = normalize_team(root.name.split('__'))
@@ -602,17 +631,28 @@ def local_entries():
             continue
         active = _read_json(root / 'state.json').get('active')
         live_exists = get_custom_team_folder(team).is_dir()
+        watch = (TEAM_MANIFEST_FILE, *(f'{n}.py' for n in team))
         for folder in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith('.')):
             # 生效那份在库里的同名副本只是上次收回时的旧样子, 以队伍目录为准
             if live_exists and folder.name == active:
                 continue
+            cache_key = str(folder)
+            sig = _folder_stat_sig(folder, watch)
+            cached = _VARIANT_ENTRY_CACHE.get(cache_key)
+            if cached is not None and cached[0] == sig:
+                if cached[1] is not None:
+                    entries.append(cached[1])
+                continue
             if not all((folder / f'{name}.py').is_file() for name in team):
+                _VARIANT_ENTRY_CACHE[cache_key] = (sig, None)
                 continue
             manifest = _read_json(folder / TEAM_MANIFEST_FILE)
-            entries.append(_entry_from_text(team, SOURCE_LOCAL, manifest.get('name'), manifest.get('author'),
-                                            manifest.get('version'), manifest.get('description'),
-                                            details=manifest.get('details'),
-                                            local_folder=str(folder), variant_id=folder.name))
+            entry = _entry_from_text(team, SOURCE_LOCAL, manifest.get('name'), manifest.get('author'),
+                                     manifest.get('version'), manifest.get('description'),
+                                     details=manifest.get('details'),
+                                     local_folder=cache_key, variant_id=folder.name)
+            _VARIANT_ENTRY_CACHE[cache_key] = (sig, entry)
+            entries.append(entry)
     return entries
 
 

@@ -4,6 +4,14 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.26 (2026-12-14)
+- Performance optimizations across UI startup, editor responsiveness, background polling, and memory footprint:
+  - Auto Clear (`EndgameTab`): deferred building the 61-character roster grid (`_ensure_tiles_built`) until first expansion, saving initial startup decoding/widget cost; added adaptive `500ms`/`2000ms` polling intervals when idle; cached `local_entries()` in `axis_catalog` by file `(size, mtime_ns)`.
+  - Character Code (`character_code/tab.py`): added a 150ms debounce timer (`_diff_timer`) for `difflib.SequenceMatcher` diff highlighting during typing.
+  - Log (`LogPage`): cached pre-lowercased lines in `LogBuffer` for fast 50k-line search, deferred theme color rehighlighting while hidden, and disabled redundant repaints during bulk filter replacement.
+  - Toolbox (`BackupTab`): cached source file SHA256 hashes by `(size, mtime_ns)` and moved copy + verification into a background thread so large backups never freeze the window.
+  - Axis Recorder (`media.py`): lowered the lossless export ring cap from 320 MB to 192 MB and post-run idle retention from 60s to 30s.
+
 ## v3.9.25 (2026-12-14)
 - Fixed the Character Code tab when switching teams: rebuilt `member_tabs` and updated the Preset count before member sync (eliminating `KeyError` and `TabStrip.clear()` overlap artifacts), and switched character portraits to complete `128x128` `assets/char_heads/` assets instead of cropped HUD boxes.
 - Auto Clear (`EndgameTab`): collapsed the Roster section by default (click to expand and reveal the character grid).

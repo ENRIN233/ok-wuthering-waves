@@ -4,6 +4,14 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.26 (2026-12-14)
+- Optimizaciones de rendimiento en inicio de interfaz, respuesta del editor, sondeo en segundo plano y uso de memoria:
+  - «Combate Automático»: carga diferida de las 61 tarjetas de personaje hasta la primera expansión, sondeo adaptativo `500ms`/`2000ms` en reposo y caché incremental `(size, mtime_ns)` en `axis_catalog.local_entries()`.
+  - «Código de Personaje»: temporizador antirrebote de 150 ms para el resaltado de diferencias durante la escritura rápida.
+  - «Registro»: caché en minúsculas en `LogBuffer` para búsquedas de 50k líneas, resaltado diferido cuando la vista está oculta y supresión de repintados redundantes.
+  - «Caja de herramientas -> Respaldo»: caché SHA256 incremental y ejecución asíncrona en hilo secundario para evitar bloqueos de interfaz.
+  - «Grabación de rotaciones»: límite de búfer circular reducido de 320 MB a 192 MB y retención tras finalizar reducida de 60s a 30s.
+
 ## v3.9.25 (2026-12-14)
 - Corregida la sincronización al cambiar de equipo en «Código de Personaje» (reconstrucción de `member_tabs`, conteo de preajustes y eliminación de superposición en `TabStrip.clear()`), cambiando los retratos a los recursos completos `128×128` de `assets/char_heads/`.
 - «Combate Automático» ahora inicia con el selector de personajes («用人») plegado por defecto (se expande al hacer clic).

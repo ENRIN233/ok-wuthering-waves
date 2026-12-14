@@ -1319,7 +1319,7 @@ class EndgameTab(CustomTab):
         self.save_timer.setInterval(300)
         self.save_timer.timeout.connect(self._save_and_replan)
         self.tower_timer = QTimer(self)
-        self.tower_timer.setInterval(500)
+        self.tower_timer.setInterval(2000)
         self.tower_timer.timeout.connect(self._refresh_tower_state)
         self.tower_timer.timeout.connect(self._refresh_matrix_state)
         self.tower_timer.timeout.connect(self._refresh_wastes_state)
@@ -1466,6 +1466,18 @@ class EndgameTab(CustomTab):
         grid = QWidget()
         self.tile_grid = grid
         self.tile_layout = FlowLayout(grid, spacing=8)
+        self._tiles_built = False
+        if not self._roster_collapsed:
+            self._ensure_tiles_built()
+        body_layout.addWidget(grid)
+        layout.addWidget(self.roster_body)
+        return box
+
+    def _ensure_tiles_built(self):
+        if self._tiles_built:
+            return
+        self._tiles_built = True
+        grid = self.tile_grid
         ratio = screen_ratio(self)
         for form in ROVER_FORMS:
             title = ROVER_FORM_ZH[form]
@@ -1480,9 +1492,6 @@ class EndgameTab(CustomTab):
             tooltip = f'{info.zh_name}({kind})\n点一下切换用不用' if kind else info.zh_name
             self._add_tile(info.class_name, info.zh_name, tooltip, head_pixmap(info.class_name, HEAD_SIZE, ratio),
                            grid)
-        body_layout.addWidget(grid)
-        layout.addWidget(self.roster_body)
-        return box
 
     def _toggle_roster_collapsed(self):
         self._set_roster_collapsed(not self._roster_collapsed)
@@ -1492,6 +1501,11 @@ class EndgameTab(CustomTab):
         self._apply_roster_collapse(save=True)
 
     def _apply_roster_collapse(self, save: bool = False):
+        if not self._roster_collapsed:
+            was_built = self._tiles_built
+            self._ensure_tiles_built()
+            if not was_built:
+                self._refresh_roster_view()
         self.roster_body.setVisible(not self._roster_collapsed)
         self.roster_preview.setVisible(self._roster_collapsed)
         self.roster_toggle_button.setText('展开选人' if self._roster_collapsed else '收起')
@@ -1559,6 +1573,8 @@ class EndgameTab(CustomTab):
         self._refresh_copy_pickers()
 
     def _apply_tile_filter(self):
+        if not getattr(self, '_tiles_built', True):
+            return
         only_owned = self.only_owned_check.isChecked()
         for key, tile in self.tiles.items():
             tile.setVisible(not only_owned or self._tile_state(key)[0])
@@ -1584,6 +1600,7 @@ class EndgameTab(CustomTab):
 
     def _set_all_owned(self, owned):
         """全都用 / 全不用; 清空不动漂泊者(剧情都会给), 也不动命座(没勾的人命座也记着)。"""
+        self._ensure_tiles_built()
         for key in self.tiles:
             if isinstance(key, tuple):
                 if owned:
@@ -2034,6 +2051,10 @@ class EndgameTab(CustomTab):
         self.hero_status.setText(status_text if status_text else ('正在自动运行…' if active else ''))
         self.hero_status_box.setVisible(active or bool(status_text))
         set_style_property(self.hero_dot, 'active', active)
+        any_active = any(btn.text() == '停止' for btn in (self.tower_button, self.matrix_button, self.wastes_button))
+        target_interval = 500 if any_active else 2000
+        if self.tower_timer.interval() != target_interval:
+            self.tower_timer.setInterval(target_interval)
 
     def _refresh_hero_plan_summary(self, plan, download_count):
         if plan is None:

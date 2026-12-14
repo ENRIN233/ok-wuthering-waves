@@ -33,7 +33,7 @@ from src.gui.CharacterCodeTab import CharacterCodeTab as _BuiltinTab
 
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QSplitter, QTextEdit, QVBoxLayout, QWidget,
@@ -506,7 +506,13 @@ class CharacterCodeTab(_BuiltinTab):
         _patch_workshop_endpoints()
         self._ui_ready = False
         self._diff_count = 0
+        self._defer_diff = False
+        self._diff_timer = None
         super().__init__()
+        self._diff_timer = QTimer(self)
+        self._diff_timer.setSingleShot(True)
+        self._diff_timer.setInterval(150)
+        self._diff_timer.timeout.connect(self._run_deferred_diff)
         self._buttons_aligned = True
         # 插件导入时 og.app 可能还没建好，页面真正创建时再补一次（只跑一次）。
         _audit_missing_names()
@@ -922,7 +928,18 @@ QLabel#editorStatusLabel {{
         else:
             self.char_image_label.clear()
 
+    def _run_deferred_diff(self):
+        self._defer_diff = False
+        if not self._ui_ready:
+            return
+        self._highlight_changed_lines()
+
     def _highlight_changed_lines(self):
+        if getattr(self, "_defer_diff", False) and self._diff_timer is not None:
+            self._diff_timer.start()
+            return
+        if self._diff_timer is not None:
+            self._diff_timer.stop()
         super()._highlight_changed_lines()
         selections = self.editor.extraSelections()
         if selections:
@@ -934,7 +951,11 @@ QLabel#editorStatusLabel {{
         self._sync_studio_chrome()
 
     def _editor_text_changed(self):
-        super()._editor_text_changed()
+        self._defer_diff = True
+        try:
+            super()._editor_text_changed()
+        finally:
+            self._defer_diff = False
         self._sync_studio_chrome()
 
     def _update_code_mode_button(self):
