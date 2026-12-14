@@ -4,6 +4,10 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.24 (2026-12-14)
+- Redesigned the Toolbox (`MirrorTab` / `BackupTab`) and Multi-account configuration UI: added fixed header `TabStrip('pill')` + `AnimatedStackedWidget` switching, Workshop cache KPI tiles + `SettingGroup`/`Switch` controls + progress bar, Kit `Table` team backup view with semantic status pills and auto-collapsing permissions panel, order badges and inline reordering for multi-account cards, and fixed `MultiAccountConfigDialog` panel width sizing while removing duplicate headers.
+- Polished the About/Update, Log, Game Hotkey, Tasks, Scheduled Task dialog, Diagnosis, and Kit overlay transitions: rebuilt `AboutTab` / `UpdateCard` into a two-tier brand card and structured updater; upgraded `LogPage` to pill level filters, incremental warn/error pills, and bottom jump-to-latest control; grouped Game Hotkeys into categorized keycap rows; converted task multi-selection checkboxes to rounded option chips; replaced native `QTimeEdit`/`QCheckBox` in `ScheduleForm`; added wheel zoom + two-line `ShotDelegate` to `DiagnosisPage`; aligned the Axis Recorder feedback dialog with Kit `Dialog`, Endgame tower copy chip, and soft entrance fades for Kit overlays.
+
 ## v3.9.23 (2026-12-14)
 - Redesigned the Character Code tab and its dialogs inside `character_code/tab.py`: organized the left team sidebar into a Kit `Card` with live team/character search and consolidated secondary/destructive actions under a More menu; upgraded the right studio to rounded character portraits (with `char_heads` fallback), a 3-member `TabStrip('pill')` switcher, semantic code-state pills, and an inset-card code editor header showing file name and diff line count; aligned `WorkshopDialog` and import/info dialogs by removing redundant table gridlines and structuring key-value rows.
 

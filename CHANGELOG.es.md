@@ -4,6 +4,10 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.24 (2026-12-14)
+- Rediseño de Caja de herramientas y Configuración multicuenta: cabecera fija `TabStrip('pill')` + `AnimatedStackedWidget`, tarjetas KPI y controles `SettingGroup`/`Switch` con barra de progreso para la caché offline, tabla Kit `Table` con insignias de estado y panel de permisos autoplegable en copias de seguridad; insignias de orden, píldoras de estado y botones subir/bajar en tarjetas multicuenta, eliminando cabeceras duplicadas y el ancho comprimido en `MultiAccountConfigDialog`.
+- Mejoras en Acerca de/Actualización, Registro, Atajos de juego, Tareas, Tareas programadas, Diagnóstico y transiciones Kit: tarjeta de marca y actualizador reestructurados; filtro por píldoras, contadores WARN/ERROR y botón inferior «Ir al final» en `LogPage`; agrupación y aspecto de tecla en `Game Hotkey`; chips redondeados en selecciones múltiples; reemplazo de `QTimeEdit`/`QCheckBox` en `ScheduleForm`; zoom con rueda y `ShotDelegate` en Diagnóstico; unificación del diálogo de feedback en `RecorderTab`, chip de copia en Endgame y fundido suave en `Dialog`/`Popover`/`Toast`.
+
 ## v3.9.23 (2026-12-14)
 - Rediseño de la pestaña de Código de Personaje y sus diálogos en `character_code/tab.py`: panel izquierdo convertido en una Kit Card con búsqueda en tiempo real y menú «Más» para acciones secundarias/destructivas; editor derecho mejorado con retrato redondeado, selector segmentado `TabStrip` de 3 miembros, insignia de estado y cabecera con conteo de líneas modificadas; diálogos de taller e importación alineados sin líneas de cuadrícula innecesarias.
 
