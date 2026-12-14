@@ -4,6 +4,11 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## v3.9.32 (2026-12-14)
+- **黒フラッシュなしの高速ページ遷移（`ok/ui/qt/kit/motion.py`）**：`AnimatedStackedWidget` の `QGraphicsOpacityEffect` と毎フレーム `setGeometry()` を廃止し、純粋な `page.move()` 平行移動＋ `OutQuart`（`160 ms` / `16 px`）へ刷新しました。
+- **アダプティブ平滑スクロール導入（`ok/ui/qt/kit/smooth_scroll.py`）**：`QElapsedTimer` ベースの二次イーズアウト補間（タッチパッドの `pixelDelta` や境界バブリングを維持）を `Tab`、ナビゲーション、タスク、設定、概要、プラグイン、スケジュール各画面へ適用しました。
+- **モーション曲線とレイアウト最適化**：ナビ、スイッチ、ダイアログ、ポップオーバー、トーストのイージングを `OutQuart` に統一し、`SettingRow`（`ok/ui/qt/kit/cards.py`）に同幅リサイズ時の `heightForWidth()` 重複抑止を追加しました。
+
 ## v3.9.31 (2026-12-14)
 - `v3.9.29`/`v3.9.30` の実験的 UI 変更（`_TransitionOverlay` スナップショット合成、`TaskDetail` の `takeWidget()` フォームキャッシュ、`PluginTab` 遅延構築など）を `v3.9.28` の安定ベースラインへ戻し、画面切り替え時の黒フラッシュと一時ウィンドウ表示を解消しました。
 - `v3.9.28` ベース上で描画リスクのない保守的な高速化のみを維持：

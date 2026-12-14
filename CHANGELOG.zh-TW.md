@@ -4,6 +4,11 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## v3.9.32 (2026-12-14)
+- **無閃黑高速切頁動效（`ok/ui/qt/kit/motion.py`）**：移除 `AnimatedStackedWidget` 的整頁 `QGraphicsOpacityEffect` 與逐幀 `setGeometry()`，改為純 `page.move()` 平移與 `OutQuart` 緩動（`160 ms` / `16 px`），徹底消除透明緩衝導致的閃黑與子控制項重複排版。
+- **全域自適應平滑滾輪（`ok/ui/qt/kit/smooth_scroll.py`）**：新增 `SmoothScrollFilter` / `install_smooth_scroll`（基於 `QElapsedTimer` 的二次緩出插值，保留觸控板像素滾動與嵌套邊界透傳），覆蓋 `Tab`、導覽欄、任務頁、設定頁、全域設定頁、關於頁、外掛頁與排程頁。
+- **微互動與版面最佳化**：將導覽、開關、對話框、浮層與 Toast 動效統一調整為 `OutQuart`；於 `SettingRow`（`ok/ui/qt/kit/cards.py`）加入同寬 `Resize` `heightForWidth()` 去重。
+
 ## v3.9.31 (2026-12-14)
 - 將 `v3.9.29`/`v3.9.30` 中的實驗性 UI 改動完整回退至 `v3.9.28` 渲染基線（移除 `_TransitionOverlay` 快照合成、移除 `TaskDetail` 表單 `takeWidget()` 快取、恢復 `PluginTab` 原生載入與彈窗/浮層原生動效），徹底消除介面切換閃黑與桌面閃窗問題。
 - 在 `v3.9.28` 基線上僅保留零渲染風險的效能最佳化：

@@ -4,6 +4,11 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v3.9.32 (2026-12-14)
+- **无闪黑高速切页动效（`ok/ui/qt/kit/motion.py`）**：移除 `AnimatedStackedWidget` 的整页 `QGraphicsOpacityEffect` 离屏透明合成与逐帧 `setGeometry()`，改为纯 `page.move()` 位置平移 + `OutQuart` 缓动（`160 ms` / `16 px`），消除全页透明遮罩导致的闪黑隐患与子控件布局重算。
+- **全局 60fps 自适应平滑滚轮（`ok/ui/qt/kit/smooth_scroll.py`）**：新增 `SmoothScrollFilter` / `install_smooth_scroll`（基于 `QElapsedTimer` 真实时间步进的二次缓出插值，完整透传触控板高精度滚动及嵌套边界），覆盖 `Tab`（含自动打本、多账号、工具箱、角色代码、跑轴复盘）、侧边栏、任务页、设置页、全局配置页、关于页、插件页与计划任务页。
+- **微交互与布局细节打磨**：将导航指示与图标渐变、`Switch`、`Dialog`、`Popover` 与 `Toast` 动画统一调整为更跟手的 `OutQuart` 曲线；在 `SettingRow`（`ok/ui/qt/kit/cards.py`）中加入同宽 `Resize` `heightForWidth()` 去重保护。
+
 ## v3.9.31 (2026-12-14)
 - 将 `v3.9.29`/`v3.9.30` 中的实验性 UI 改动完整回退至 `v3.9.28` 渲染基线（移除 `_TransitionOverlay` 快照合成、移除 `TaskDetail` 表单 `takeWidget()` 缓存、恢复 `PluginTab` 原生加载与翻译及弹窗/浮层原生动效），彻底消除界面切换闪黑与桌面闪窗隐患。
 - 在 `v3.9.28` 稳定基线上仅保留零渲染风险的纯 CPU 性能优化：

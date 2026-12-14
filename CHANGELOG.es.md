@@ -4,6 +4,11 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.32 (2026-12-14)
+- **Transiciones sin parpadeo negro (`ok/ui/qt/kit/motion.py`)**: Se reemplazó `QGraphicsOpacityEffect` y `setGeometry()` por fotograma en `AnimatedStackedWidget` por traslación pura con `page.move()` y curva `OutQuart` (`160 ms` / `16 px`).
+- **Desplazamiento suave adaptativo (`ok/ui/qt/kit/smooth_scroll.py`)**: Se añadió `SmoothScrollFilter` (`QElapsedTimer`, interpolación cuadrática conservando `pixelDelta` de panel táctil y límites anidados) en `Tab`, navegación, tareas, ajustes, acerca de, complementos y programación.
+- **Pulido de curvas y diseño**: Se actualizaron las animaciones de navegación, interruptor, diálogo, popover y toast a `OutQuart` y se deduplicó `heightForWidth()` al mismo ancho en `SettingRow` (`ok/ui/qt/kit/cards.py`).
+
 ## v3.9.31 (2026-12-14)
 - Se revirtieron los cambios experimentales de interfaz de `v3.9.29`/`v3.9.30` (superposición `_TransitionOverlay`, caché `takeWidget()` en `TaskDetail`, carga diferida de `PluginTab`) a la base de renderizado de `v3.9.28` para eliminar el parpadeo negro y ventanas fugaces.
 - Se conservaron únicamente optimizaciones conservadoras sin riesgo visual sobre `v3.9.28`:

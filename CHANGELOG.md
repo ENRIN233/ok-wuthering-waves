@@ -4,6 +4,11 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.32 (2026-12-14)
+- **Zero-Flash Page Transitions (`ok/ui/qt/kit/motion.py`)**: Replaced `QGraphicsOpacityEffect` + per-frame `setGeometry()` in `AnimatedStackedWidget` with pure `page.move()` position translation and `OutQuart` easing (`160 ms` / `16 px`), eliminating full-page offscreen rasterization overhead and alpha-0 black-flash artifacts.
+- **Adaptive Smooth Scrolling (`ok/ui/qt/kit/smooth_scroll.py`)**: Added `SmoothScrollFilter` / `install_smooth_scroll` (`QElapsedTimer` ease-out quadratic wheel interpolation with native touchpad `pixelDelta` and boundary passthrough) across `Tab`, `NavigationView`, `TasksPage`, `SettingsPage`, `GlobalConfigTab`, `AboutTab`, `PluginTab`, and `ScheduleTaskTab`.
+- **UI Motion & Layout Polish**: Updated `NavItem`, `Switch`, `Dialog`, `Popover`, and `Toast` animations to `OutQuart` with snappier durations, and added same-width `Resize` `heightForWidth()` deduplication in `SettingRow` (`ok/ui/qt/kit/cards.py`).
+
 ## v3.9.31 (2026-12-14)
 - Reverted the experimental `v3.9.29`/`v3.9.30` UI changes (removed `_TransitionOverlay` pixmap compositing, removed `TaskDetail` `ConfigForm` `takeWidget()` caching, restored native `PluginTab` loading and original `Dialog`/`Popover`/`Toast` animations) back to the `v3.9.28` rendering baseline to eliminate Windows page-switch black flashes and transient window popups.
 - Retained conservative, zero-rendering-risk performance optimizations on top of `v3.9.28`:

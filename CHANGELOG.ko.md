@@ -4,6 +4,11 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## v3.9.32 (2026-12-14)
+- **검은 깜빡임 없는 고속 페이지 전환 (`ok/ui/qt/kit/motion.py`)**: `AnimatedStackedWidget`에서 `QGraphicsOpacityEffect` 및 매 프레임 `setGeometry()`를 제거하고 순수 `page.move()` 이동 + `OutQuart` (`160 ms` / `16 px`)로 교체했습니다.
+- **적응형 부드러운 스크롤 적용 (`ok/ui/qt/kit/smooth_scroll.py`)**: `QElapsedTimer` 기반 2차 감속 보간(터치패드 `pixelDelta` 및 중첩 경계 통과 유지)을 `Tab`, 내비게이션, 작업, 설정, 정보, 플러그인, 예약 페이지에 적용했습니다.
+- **모션 커브 및 레이아웃 다듬기**: 내비게이션, 스위치, 대화상자, 팝오버, 토스트 애니메이션을 `OutQuart`로 통일하고 `SettingRow` (`ok/ui/qt/kit/cards.py`)의 동일 너비 `Resize` `heightForWidth()` 중복 계산을 제거했습니다.
+
 ## v3.9.31 (2026-12-14)
 - `v3.9.29`/`v3.9.30`의 실험적 UI 변경 사항(`_TransitionOverlay` 픽스맵 합성, `TaskDetail` `takeWidget()` 폼 캐싱, `PluginTab` 지연 로딩 등)을 `v3.9.28` 안정 렌더링 기준선으로 되돌려 화면 전환 검은 깜빡임과 임시 창 현상을 제거했습니다.
 - `v3.9.28` 기준선 위에 렌더링 위험이 없는 보수적 성능 최적화만 유지:
