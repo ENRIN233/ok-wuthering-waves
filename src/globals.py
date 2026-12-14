@@ -13,6 +13,11 @@ class Globals:
         self._yolo_model = None
         self.mini_map_arrow = None
         self.logged_in = False
+        try:
+            from src import runtime_guard
+            runtime_guard.install()
+        except Exception as e:
+            logger.warning(f'runtime_guard init failed: {e}')
         from src.task.TrayNotifier import TrayNotifier
         self.tray_notifier = TrayNotifier()
 
