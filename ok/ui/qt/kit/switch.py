@@ -19,8 +19,8 @@ class Switch(QAbstractButton):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._position = 1.0 if checked else 0.0
         self._animation = QPropertyAnimation(self, b"position", self)
-        self._animation.setDuration(140)
-        self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._animation.setDuration(120)
+        self._animation.setEasingCurve(QEasingCurve.Type.OutQuart)
         self.setChecked(checked)
         self.toggled.connect(self._animate)
         theme.changed.connect(self.update)

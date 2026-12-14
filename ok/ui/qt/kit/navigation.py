@@ -6,10 +6,11 @@ from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushB
 from ok.ui.qt.kit.icons import icon as kit_icon, is_single_color, tinted_icon
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.motion import SlidingIndicator, paint_rounded
+from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
 from ok.ui.qt.kit.theme import set_style_property, theme
 
 _GEOMETRY_EVENTS = (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.Hide)
-ICON_FILL_DURATION = 260
+ICON_FILL_DURATION = 160
 # Width of the soft edge of the icon color sweep, as a fraction of the diagonal.
 ICON_FILL_EDGE = 0.35
 
@@ -60,9 +61,9 @@ def _diagonal_blend(base: QPixmap, top: QPixmap, progress: float) -> QPixmap:
 EXPANDED_WIDTH = 216
 COMPACT_WIDTH = 60
 ICON_TEXT_SPACING = 8
-COLLAPSE_DURATION = 180
+COLLAPSE_DURATION = 150
 # The sidebar highlight often travels far, so it moves faster than tab indicators.
-NAV_INDICATOR_DURATION = 150
+NAV_INDICATOR_DURATION = 140
 SIDEBAR_PADDING = 10
 # Centers the 18px icon in a COMPACT_WIDTH rail, so the icon never moves.
 ICON_LEFT = (COMPACT_WIDTH - 2 * SIDEBAR_PADDING - 18) // 2
@@ -114,7 +115,7 @@ class NavItem(QPushButton):
         self._fill_dpr = 1.0
         self._fill = QVariantAnimation(self)
         self._fill.setDuration(ICON_FILL_DURATION)
-        self._fill.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._fill.setEasingCurve(QEasingCurve.Type.OutQuart)
         self._fill.setStartValue(0.0)
         self._fill.setEndValue(1.0)
         self._fill.valueChanged.connect(self._paint_fill)
@@ -224,6 +225,7 @@ class NavigationView(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        install_smooth_scroll(scroll)
         contents = QWidget()
         contents.setObjectName("scrollContents")
         scroll.setWidget(contents)
@@ -254,7 +256,7 @@ class NavigationView(QWidget):
 
         self._animation = QVariantAnimation(self)
         self._animation.setDuration(COLLAPSE_DURATION)
-        self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._animation.setEasingCurve(QEasingCurve.Type.OutQuart)
         self._animation.valueChanged.connect(lambda width: self.setFixedWidth(int(width)))
         self._animation.finished.connect(self._finish_resize)
 

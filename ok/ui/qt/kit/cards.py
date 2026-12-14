@@ -52,6 +52,7 @@ class SettingRow(QWidget):
         self._row_layout.addLayout(self._control_box)
         self.set_indent(indent)
         self._control_width = control_width
+        self._last_hfw_sig = None
         self.control = None
         if control is not None:
             self.set_control(control)
@@ -79,7 +80,13 @@ class SettingRow(QWidget):
         handled = super().event(event)
         # Scroll areas need the wrapped height in the row's minimum. A layout
         # request also updates it when content changes at the same width.
-        if event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest) and self.hasHeightForWidth():
+        etype = event.type()
+        if etype in (QEvent.Type.Resize, QEvent.Type.LayoutRequest) and self.hasHeightForWidth():
+            sig = (self.width(), self.title_label.text(), self.description_label.text(),
+                   not self.description_label.isHidden())
+            if etype == QEvent.Type.Resize and sig == self._last_hfw_sig:
+                return handled
+            self._last_hfw_sig = sig
             height = self.heightForWidth(self.width())
             if self.minimumHeight() != height:
                 self.setMinimumHeight(height)

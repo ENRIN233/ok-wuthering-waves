@@ -1,6 +1,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
+from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
 from ok.ui.qt.kit.theme import theme
 from ok.ui.qt.util.touch_scroll import enable_touch_scrolling
 from ok.ui.qt.widget.Card import Card
@@ -27,6 +28,7 @@ class Tab(QScrollArea):
         self.vBoxLayout.setSpacing(PAGE_SPACING)
         self.vBoxLayout.setAlignment(Qt.AlignTop)
         self.setWidget(self.view)
+        install_smooth_scroll(self)
         enable_touch_scrolling(self)
         self.setObjectName(f"{self.__class__.__name__}_{id(self)}")
         theme.install(self)

@@ -22,6 +22,7 @@ from ok.ui.qt.kit.feedback import Pill
 from ok.ui.qt.kit.icons import icon
 from ok.ui.qt.kit.inputs import ComboBox
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
 from ok.ui.qt.kit.theme import set_style_property, theme
 from ok.ui.qt.tasks.tasks_page import monogram
 from ok.ui.qt.widget.ImportWarningDialog import ImportWarningDialog
@@ -144,6 +145,7 @@ class PluginTab(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        install_smooth_scroll(scroll)
         scroll.setWidget(self.plugins)
 
         layout = QVBoxLayout(self)

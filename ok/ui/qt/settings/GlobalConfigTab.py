@@ -2,6 +2,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QScrollArea, QVBoxLayout, QWidget
 
 from ok import Config, ConfigOption
+from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
 from ok.ui.qt.kit.theme import theme
 from ok.ui.qt.settings.config_section import ConfigSection
 
@@ -19,6 +20,7 @@ class GlobalConfigTab(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        install_smooth_scroll(scroll)
         contents = QWidget()
         contents.setObjectName("scrollContents")
         column = QVBoxLayout(contents)

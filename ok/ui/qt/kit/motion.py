@@ -5,12 +5,12 @@ selection indicator travels from the old item to the new one, and the
 incoming page enters with a small slide plus fade.
 """
 
-from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QRect, QRectF, Qt, QVariantAnimation
+from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QPoint, QRect, QRectF, Qt, QVariantAnimation
 from PySide6.QtGui import QPainter
-from PySide6.QtWidgets import QGraphicsOpacityEffect, QStackedWidget, QWidget
+from PySide6.QtWidgets import QStackedWidget, QWidget
 
-INDICATOR_DURATION = 180
-PAGE_DURATION = 180
+INDICATOR_DURATION = 160
+PAGE_DURATION = 160
 PAGE_DISTANCE = 16
 
 
@@ -40,7 +40,7 @@ class SlidingIndicator:
         self._progress = 1.0
         self._animation = QVariantAnimation(host)
         self._animation.setDuration(duration)
-        self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._animation.setEasingCurve(QEasingCurve.Type.OutQuart)
         self._animation.setStartValue(0.0)
         self._animation.setEndValue(1.0)
         self._animation.valueChanged.connect(self._on_progress)
@@ -109,11 +109,10 @@ def paint_rounded(widget: QWidget, rect: QRectF, radius: float, fill, border=Non
 
 
 class AnimatedStackedWidget(QStackedWidget):
-    """A stacked widget whose incoming page slides in and fades in.
+    """A stacked widget whose incoming page glides cleanly into place.
 
-    ``orientation`` is ``Qt.Orientation.Vertical`` for page navigation
-    (the page rises into place) or ``Qt.Orientation.Horizontal`` for tabs
-    (the page enters from the side of the newly selected tab).
+    Uses pure position translation (no ``QGraphicsOpacityEffect`` offscreen
+    buffer allocation or alpha-0 backdrop flash) matching Fluent navigation.
     """
 
     def __init__(self, orientation=Qt.Orientation.Vertical, distance: int = PAGE_DISTANCE,
@@ -123,9 +122,10 @@ class AnimatedStackedWidget(QStackedWidget):
         self._distance = distance
         self._page = None
         self._sign = 1
+        self._base_pos = QPoint(0, 0)
         self._animation = QVariantAnimation(self)
         self._animation.setDuration(duration)
-        self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._animation.setEasingCurve(QEasingCurve.Type.OutQuart)
         self._animation.setStartValue(0.0)
         self._animation.setEndValue(1.0)
         self._animation.valueChanged.connect(self._step)
@@ -158,9 +158,12 @@ class AnimatedStackedWidget(QStackedWidget):
         if page is None or not self.isVisible() or self._animation.duration() <= 0:
             return
         if page.graphicsEffect() is not None or page.property("skip_transition"):
-            return  # never replace an effect the page owns or wrap native child HWNDs
+            return  # never disturb custom effects or native child HWNDs
+        rect = self.contentsRect()
+        if page.size() != rect.size():
+            page.resize(rect.size())
         self._sign = sign
-        page.setGraphicsEffect(QGraphicsOpacityEffect(page))
+        self._base_pos = rect.topLeft()
         self._page = page
         self._step(0.0)
         self._animation.start()
@@ -174,16 +177,11 @@ class AnimatedStackedWidget(QStackedWidget):
             return
         progress = float(value)
         offset = round((1.0 - progress) * self._distance) * self._sign
-        rect = self.contentsRect()
-        if self._orientation == Qt.Orientation.Horizontal:
-            rect.translate(offset, 0)
-        else:
-            rect.translate(0, offset)
         try:
-            page.setGeometry(rect)
-            effect = page.graphicsEffect()
-            if isinstance(effect, QGraphicsOpacityEffect):
-                effect.setOpacity(progress)
+            if self._orientation == Qt.Orientation.Horizontal:
+                page.move(self._base_pos.x() + offset, self._base_pos.y())
+            else:
+                page.move(self._base_pos.x(), self._base_pos.y() + offset)
         except RuntimeError:  # the page was deleted mid-transition
             self._page = None
             self._animation.stop()
@@ -195,7 +193,10 @@ class AnimatedStackedWidget(QStackedWidget):
             return
         try:
             page.setGeometry(QRect(self.contentsRect()))
-            if isinstance(page.graphicsEffect(), QGraphicsOpacityEffect):
-                page.setGraphicsEffect(None)
         except RuntimeError:
             pass
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if self.is_animating():
+            self._settle()

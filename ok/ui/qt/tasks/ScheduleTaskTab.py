@@ -26,6 +26,7 @@ from ok.ui.qt.kit.feedback import Pill, show_toast
 from ok.ui.qt.kit.icons import icon
 from ok.ui.qt.kit.inputs import ComboBox, NumberBox
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
 from ok.ui.qt.kit.switch import Switch
 from ok.ui.qt.kit.theme import theme
 from ok.util.windows_schedule import (
@@ -582,6 +583,7 @@ class ScheduleTaskTab(QWidget):
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        install_smooth_scroll(self.scroll)
         self.scroll.setWidget(self.groups_widget)
 
         self.empty_widget = self._build_empty_state()

@@ -11,6 +11,7 @@ from ok.ui.qt.common.config import Language, cfg
 from ok.ui.qt.kit.cards import SettingGroup, SettingRow
 from ok.ui.qt.kit.inputs import ComboBox
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
 from ok.ui.qt.kit.tabs import TabStrip
 from ok.ui.qt.kit.theme import Backdrop, set_style_property, supported_backdrops, theme
 from ok.ui.qt.settings.config_section import ConfigSection, _app_tr, group_config_keys
@@ -62,6 +63,7 @@ class SettingsPage(QWidget):
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        install_smooth_scroll(self.scroll)
         contents = QWidget()
         contents.setObjectName("scrollContents")
         self.column = QVBoxLayout(contents)

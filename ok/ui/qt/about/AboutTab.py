@@ -10,6 +10,7 @@ from ok.ui.qt.kit.cards import Card
 from ok.ui.qt.kit.feedback import Pill, show_toast
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.layout import FlowLayout
+from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
 from ok.ui.qt.kit.theme import theme
 from ok.ui.qt.util.app import get_localized_app_config
 from ok.ui.qt.util.pyappify_startup import display_version, get_startup_version_change, is_pyappify_disabled
@@ -110,6 +111,7 @@ class AboutTab(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        install_smooth_scroll(scroll)
         contents = QWidget()
         contents.setObjectName("scrollContents")
         self.vBoxLayout = QVBoxLayout(contents)

@@ -17,6 +17,7 @@ from ok.ui.qt.kit.motion import AnimatedStackedWidget
 from ok.ui.qt.kit.navigation import NavigationView, NavItem
 from ok.ui.qt.kit.options import OptionCard, OptionGroup
 from ok.ui.qt.kit.popover import Popover
+from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
 from ok.ui.qt.kit.switch import Switch
 from ok.ui.qt.kit.table import Table
 from ok.ui.qt.kit.tabs import TabItem, TabStrip
@@ -28,5 +29,5 @@ __all__ = [
     "NavItem",
     "NavigationView", "NumberBox", "OptionCard", "OptionGroup", "Pill", "Popover", "ProgressRing", "SettingGroup",
     "SettingRow", "StatusDot", "Switch", "TabItem", "TabStrip", "Table", "Theme", "TitleBar", "Toast", "confirm", "icon",
-    "load_icon", "set_toast_anchor", "set_toast_top_margin", "show_toast", "theme",
+    "install_smooth_scroll", "load_icon", "set_toast_anchor", "set_toast_top_margin", "show_toast", "theme",
 ]

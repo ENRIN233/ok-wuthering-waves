@@ -27,6 +27,7 @@ from ok.ui.qt.kit.feedback import Pill, StatusDot
 from ok.ui.qt.kit.icons import icon as kit_icon, tinted_icon
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.motion import AnimatedStackedWidget
+from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
 from ok.ui.qt.kit.switch import Switch
 from ok.ui.qt.kit.table import Table
 from ok.ui.qt.kit.tabs import TabStrip
@@ -437,6 +438,7 @@ class TaskSection(Card):
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        install_smooth_scroll(self.scroll)
         contents = QWidget()
         contents.setObjectName("scrollContents")
         self.rows_layout = QVBoxLayout(contents)
@@ -603,6 +605,7 @@ class TaskDetail(QWidget):
         self.form_scroll.setWidgetResizable(True)
         self.form_scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.form_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        install_smooth_scroll(self.form_scroll)
         self.info_table = Table(0, 2)
         self.info_table.setHorizontalHeaderLabels([_t("TaskTab", "Info"), _t("TaskTab", "Value")])
         self.info_table.verticalHeader().hide()
