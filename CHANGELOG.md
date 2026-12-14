@@ -4,6 +4,9 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.27 (2026-12-14)
+- Fixed the update check error "PyAppify does not support checking for updates for pyappify_version: None": when the launcher exe is detected but the process was not started by the launcher, the check now falls back to the standalone git backend.
+
 ## v3.9.26 (2026-12-14)
 - Performance optimizations across UI startup, editor responsiveness, background polling, and memory footprint:
   - Auto Clear (`EndgameTab`): deferred building the 61-character roster grid (`_ensure_tiles_built`) until first expansion, saving initial startup decoding/widget cost; added adaptive `500ms`/`2000ms` polling intervals when idle; cached `local_entries()` in `axis_catalog` by file `(size, mtime_ns)`.

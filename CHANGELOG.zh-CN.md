@@ -4,6 +4,9 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v3.9.27 (2026-12-14)
+- 修复「检查更新」报 PyAppify does not support checking for updates for pyappify_version: None：检测到启动器文件但进程非启动器拉起时，回退到 standalone 方式读取版本。
+
 ## v3.9.26 (2026-12-14)
 - 全面优化页面启动、编辑响应、后台轮询与内存占用：
   - 「自动打本」默认收起状态下延迟构建 61 枚选人卡片及头像解码（点击「展开选人」时再按需创建），空闲时 `tower_timer` 自动降频至 `2000ms`；`axis_catalog.local_entries()` 增加文件 `(size, mtime_ns)` 增量缓存，避免重复读盘与正则解析。

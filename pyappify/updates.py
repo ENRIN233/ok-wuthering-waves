@@ -47,9 +47,12 @@ def get_version_list(
     if uses_launcher():
         pyappify_version = pkg().pyappify_version
         if not is_supported_pyappify_version(pyappify_version):
-            raise RuntimeError(
-                "PyAppify does not support checking for updates for "
-                f"pyappify_version: {pyappify_version}"
+            # Fork patch: the launcher executable can be detected on disk while the
+            # process was NOT started by the launcher, so PYAPPIFY_VERSION is unset
+            # (None). In that case the launcher API cannot be used anyway; fall back
+            # to the standalone git backend instead of raising an update-check error.
+            return standalone.get_version_list(
+                number_versions, release_only, timeout=timeout, exit_event=exit_event
             )
     elif not _is_python_test():
         return standalone.get_version_list(

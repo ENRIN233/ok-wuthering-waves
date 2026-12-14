@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.27 (2026-12-14)
+- Fixed the update check error about pyappify_version: None by falling back to the standalone backend when the launcher exe exists but the process was not launched by it.
+
 ## v3.9.26 (2026-12-14)
 - Optimizaciones de rendimiento en inicio de interfaz, respuesta del editor, sondeo en segundo plano y uso de memoria:
   - «Combate Automático»: carga diferida de las 61 tarjetas de personaje hasta la primera expansión, sondeo adaptativo `500ms`/`2000ms` en reposo y caché incremental `(size, mtime_ns)` en `axis_catalog.local_entries()`.
