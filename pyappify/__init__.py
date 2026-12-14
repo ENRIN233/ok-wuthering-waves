@@ -59,8 +59,9 @@ except (ValueError, TypeError):
 
 pyappify_executable = find_pyappify_executable()
 
-if app_version is None and not pyappify_version and not pyappify_executable:
-    # Running from a git clone without the launcher: use the version tag at HEAD.
+if app_version is None and not pyappify_version:
+    # Running without the launcher (plain clone, or working dir started directly):
+    # detect the checked-out version tag from git.
     from .standalone import detect_app_checkout
 
     app_version, app_ref = detect_app_checkout()

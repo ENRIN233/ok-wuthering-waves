@@ -4,6 +4,11 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.28 (2026-12-14)
+- Se corrigió la comprobación de actualizaciones y la detección de versión al iniciar directamente sin el lanzador PyAppify:
+  - Se eliminó la regla heredada `pyappify` (y se acotó `update/` a `/update/`) en `.gitignore` para que `working/pyappify/` y `ok/update/` se actualicen correctamente al sincronizar desde `repo`.
+  - Se actualizó `pyappify/__init__.py` para detectar el tag del repositorio con `detect_app_checkout()` cuando `PYAPPIFY_VERSION` no está definido, mostrando la versión real y notas incrementales incluso si `ok-ww.exe` existe en disco.
+
 ## v3.9.27 (2026-12-14)
 - Fixed the update check error about pyappify_version: None by falling back to the standalone backend when the launcher exe exists but the process was not launched by it.
 

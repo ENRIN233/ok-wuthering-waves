@@ -4,6 +4,11 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v3.9.28 (2026-12-14)
+- 彻底修复不使用启动器直接启动 ok-ww 时无法检查更新且版本号显示 `dev` 的问题：
+  - 移除 `.gitignore` 中遗留的 `pyappify` 忽略规则（并将 `update/` 收敛为 `/update/`），确保启动器同步 `repo` 到 `working` 时能正常更新 `working/pyappify/`（解决 v3.9.27 补丁未同步到运行目录的问题）与 `ok/update/`。
+  - 修复 `pyappify/__init__.py`：只要未由启动器拉起（`PYAPPIFY_VERSION` 为空），即使硬盘上存在 `ok-ww.exe` 也通过 `detect_app_checkout()` 读取真实版本标签，使直接启动时的标题栏、关于页版本号及增量更新日志均正常显示并可直接检查远端更新。
+
 ## v3.9.27 (2026-12-14)
 - 修复「检查更新」报 PyAppify does not support checking for updates for pyappify_version: None：检测到启动器文件但进程非启动器拉起时，回退到 standalone 方式读取版本。
 

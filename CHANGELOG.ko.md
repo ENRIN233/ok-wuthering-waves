@@ -4,6 +4,11 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## v3.9.28 (2026-12-14)
+- 런처 없이 직접 실행할 때 업데이트 확인 실패 및 버전이 `dev`로 표시되던 문제 수정:
+  - `.gitignore`에 남아 있던 `pyappify` 무시 규칙을 제거(`update/`도 `/update/`로 제한)하여 런처 동기화 시 `working/pyappify/` 및 `ok/update/`가 정상 갱신되도록 수정했습니다.
+  - `pyappify/__init__.py`에서 `PYAPPIFY_VERSION`이 비어 있으면 `ok-ww.exe` 존재 여부와 무관하게 `detect_app_checkout()`으로 실제 버전 태그를 감지하여, 직접 실행 시에도 정상 버전 표시와 원격 업데이트 확인이 동작합니다.
+
 ## v3.9.27 (2026-12-14)
 - pyappify_version: None 업데이트 확인 오류 수정(런처 exe 는 있지만 런처로 시작하지 않은 경우 standalone 으로 폴백).
 

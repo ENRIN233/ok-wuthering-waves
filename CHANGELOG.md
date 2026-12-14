@@ -4,6 +4,11 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.28 (2026-12-14)
+- Fixed direct-launch update checking and version detection when running without the PyAppify launcher:
+  - Removed the stale `pyappify` rule (and scoped `update/` to `/update/`) in `.gitignore` so launcher updates actually sync `working/pyappify/` and `ok/update/` instead of keeping stale files from earlier builds.
+  - Updated `pyappify/__init__.py` to detect the local repository tag via `detect_app_checkout()` whenever `PYAPPIFY_VERSION` is unset (even when `ok-ww.exe` exists on disk), so direct launch shows the real version and delta release notes instead of `dev`.
+
 ## v3.9.27 (2026-12-14)
 - Fixed the update check error "PyAppify does not support checking for updates for pyappify_version: None": when the launcher exe is detected but the process was not started by the launcher, the check now falls back to the standalone git backend.
 
