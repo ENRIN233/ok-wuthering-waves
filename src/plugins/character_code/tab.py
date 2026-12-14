@@ -382,12 +382,18 @@ def verify_team_code(team, tag=""):
         _log(f"character-code: 生效校验失败 {error}", "warning")
 
 
-def _rounded_portrait(pixmap: QPixmap, size: int = 44, radius: float = 9.0) -> QPixmap:
+def _rounded_portrait(pixmap: QPixmap, size: int = 44, radius: float = 9.0, dpr: float = None) -> QPixmap:
     if pixmap is None or pixmap.isNull():
         return QPixmap()
-    dpr = pixmap.devicePixelRatioF() if hasattr(pixmap, "devicePixelRatioF") else 1.0
+    if dpr is None:
+        dpr = pixmap.devicePixelRatioF() if hasattr(pixmap, "devicePixelRatioF") else 1.0
+    dpr = max(1.0, float(dpr or 1.0))
     phys = max(1, round(size * dpr))
-    scaled = pixmap.scaled(phys, phys, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    scaled = pixmap.scaled(
+        phys, phys,
+        Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+        Qt.TransformationMode.SmoothTransformation,
+    )
     out = QPixmap(phys, phys)
     out.fill(Qt.GlobalColor.transparent)
     painter = QPainter(out)
@@ -397,9 +403,9 @@ def _rounded_portrait(pixmap: QPixmap, size: int = 44, radius: float = 9.0) -> Q
     r = radius * dpr
     path.addRoundedRect(QRectF(0, 0, phys, phys), r, r)
     painter.setClipPath(path)
-    dx = (phys - scaled.width()) / 2
-    dy = (phys - scaled.height()) / 2
-    painter.drawPixmap(int(dx), int(dy), scaled)
+    sx = max(0, (scaled.width() - phys) // 2)
+    sy = max(0, (scaled.height() - phys) // 2)
+    painter.drawPixmap(0, 0, scaled, sx, sy, phys, phys)
     painter.end()
     out.setDevicePixelRatio(dpr)
     return out
@@ -828,6 +834,8 @@ QLabel#editorStatusLabel {{
             self.member_tabs.set_current(str(self.member_combo.itemData(idx) or idx))
         self.member_tabs.blockSignals(False)
         self.member_tabs.setVisible(self.member_combo.count() > 0)
+        self.member_tabs.updateGeometry()
+        self.member_tabs.adjustSize()
 
     def _sync_member_tab_selection(self):
         if not hasattr(self, "member_tabs"):
@@ -835,6 +843,9 @@ QLabel#editorStatusLabel {{
         idx = self.member_combo.currentIndex()
         if 0 <= idx < self.member_combo.count():
             key = str(self.member_combo.itemData(idx) or idx)
+            if key not in self.member_tabs.keys():
+                self._rebuild_member_tabs()
+                return
             if self.member_tabs.current_key() != key:
                 self.member_tabs.blockSignals(True)
                 self.member_tabs.set_current(key)
@@ -884,16 +895,32 @@ QLabel#editorStatusLabel {{
                     set_style_property(self.code_state_pill, "state", "none")
 
     def _update_char_image(self):
-        super()._update_char_image()
-        pixmap = self.char_image_label.pixmap()
+        cls = getattr(self, "current_char_cls", None)
+        if cls is None or not getattr(self, "show_char_feature_image", False):
+            self.char_image_label.clear()
+            return
+        pixmap = None
+        head_path = Path("assets") / "char_heads" / f"{cls.__name__}.png"
+        if head_path.is_file():
+            cache = getattr(self, "_full_head_cache", None)
+            if cache is None:
+                cache = {}
+                self._full_head_cache = cache
+            pixmap = cache.get(cls.__name__)
+            if pixmap is None:
+                loaded = QPixmap(str(head_path))
+                if not loaded.isNull():
+                    pixmap = loaded
+                    cache[cls.__name__] = pixmap
         if pixmap is None or pixmap.isNull():
-            cls = getattr(self, "current_char_cls", None)
-            if cls is not None and getattr(self, "show_char_feature_image", False):
-                head_path = Path("assets") / "char_heads" / f"{cls.__name__}.png"
-                if head_path.exists():
-                    pixmap = QPixmap(str(head_path))
+            super()._update_char_image()
+            pixmap = self.char_image_label.pixmap()
         if pixmap is not None and not pixmap.isNull():
-            self.char_image_label.setPixmap(_rounded_portrait(pixmap, 44, 8.0))
+            self.char_image_label.setPixmap(
+                _rounded_portrait(pixmap, 44, 8.0, dpr=self.devicePixelRatioF())
+            )
+        else:
+            self.char_image_label.clear()
 
     def _highlight_changed_lines(self):
         super()._highlight_changed_lines()

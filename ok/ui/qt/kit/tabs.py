@@ -307,6 +307,8 @@ class TabStrip(QFrame):
             widget = layout.itemAt(index).widget()
             if widget is not None:
                 layout.takeAt(index)
+                widget.hide()
+                widget.setParent(None)
                 widget.deleteLater()
 
     def item(self, key: str) -> TabItem:
