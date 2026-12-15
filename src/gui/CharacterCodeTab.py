@@ -30,6 +30,7 @@ from ok.ui.qt.tasks.EditTaskTab import CodeEditor
 from ok.ui.qt.tasks.PythonHighlighter import PythonHighlighter
 from ok.ui.qt.widget.CustomTab import CustomTab
 from src.char.CharFactory import apply_team_char_classes, char_dict
+from src.char.TeamDetails import ROVER_FORM_TEXT, ROVER_FORMS, card_html, rover_form_element
 from src.char.CustomCharLoader import (
     TEAM_CODE_MODE_BUILTIN, TEAM_CODE_MODE_IMPORT, TEAM_CODE_STATE_NONE,
     changed_import_members, create_custom_team, delete_custom_team, drifted_team_members,
@@ -500,6 +501,35 @@ def fetch_all_workshop_teams():
             all_codes.append(item)
 
     return sorted(all_codes, key=lambda code: int(code.get("timestamp") or 0), reverse=True)
+
+
+def fetch_and_cache_workshop_teams():
+    """拉工坊索引(要联网), 顺手存进自动打本用的那份缓存: 自动打本、队伍说明读的都是缓存, 这样两边不会一新一旧。"""
+    from src.endgame.axis_catalog import save_workshop_codes
+    codes = fetch_all_workshop_teams()
+    try:
+        save_workshop_codes(codes)
+    except OSError as e:  # 存不上不影响打开工坊
+        logger.warning(f"save workshop index cache failed: {e}")
+    return codes
+
+
+def team_head_uri(class_name):
+    """富文本(悬停卡片)里用的头像地址; 没有图返回 None。"""
+    path = (Path("assets") / "char_heads" / f"{class_name}.png").resolve()
+    return QUrl.fromLocalFile(str(path)).toString() if path.is_file() else None
+
+
+def details_member_name(member):
+    """界面语言里的名字, 漂泊者写形态(暗主 / Havoc Rover)。"""
+    if member.get("char") == "Rover" and member.get("form") in ROVER_FORMS:
+        return translate_ui(ROVER_FORM_TEXT[member["form"]])
+    return translate_ui(get_english_char_name(member.get("char")))
+
+
+def details_card_text(details, notes_limit=None):
+    """悬停卡片(Qt 富文本): 头像用本地 assets/char_heads 的图, 漂泊者带形态名。"""
+    return card_html(details, translate_ui, details_member_name, team_head_uri, notes_limit=notes_limit)
 
 
 def fetch_workshop_codes(team):
@@ -1549,7 +1579,7 @@ class CharacterCodeTab(CustomTab):
         if not self._guard_unsaved_changes():
             return
         try:
-            codes = fetch_all_workshop_teams()
+            codes = fetch_and_cache_workshop_teams()
         except Exception as e:
             show_info_bar(self.window(), str(e), title=self.tr("Workshop Error"), error=True)
             return

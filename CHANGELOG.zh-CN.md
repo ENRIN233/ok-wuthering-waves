@@ -4,6 +4,11 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v3.9.33 (2026-12-15)
+- **同步 coco-ww v2.0.2 → v2.0.3（自动打本「全自动分析(测试)」）**：推荐配队新增各玩法独立打法下拉；全自动分析不看手选，深塔先读每层深境干扰挑队，矩阵用出分模型读怪/排先后并支持打差了重打或换队、按伤害构成选增幅回路，海墟由程序挑队和信物；新增 `src/endgame/{damage_profile,matrix_cards,matrix_model}.py` 与矩阵重打次数设置。
+- **跑轴复盘对上游戏日志**：新增 `src/plugins/axis_recorder/gamelog.py`，每局收尾后读取鸣潮 `Client.log` 挑出招、没放出来、大招演出、协奏、换人与 BOSS 状态存为 `<局>.game.json`；复盘页增加「游戏」泳道、「此刻 · 游戏里」与菜单手动对上日志，并保留旧记录格式兼容。
+- **工坊与配队界面联动**：角色代码页打开工坊时顺便缓存工坊索引供自动打本使用；配队表悬停显示结构化队伍卡片，界面适配本项目自有 UI 重构，保留本地队优先加权、`yamadafz` 离线镜像源及原有依赖锁定。
+
 ## v3.9.32 (2026-12-14)
 - **无闪黑高速切页动效（`ok/ui/qt/kit/motion.py`）**：移除 `AnimatedStackedWidget` 的整页 `QGraphicsOpacityEffect` 离屏透明合成与逐帧 `setGeometry()`，改为纯 `page.move()` 位置平移 + `OutQuart` 缓动（`160 ms` / `16 px`），消除全页透明遮罩导致的闪黑隐患与子控件布局重算。
 - **全局 60fps 自适应平滑滚轮（`ok/ui/qt/kit/smooth_scroll.py`）**：新增 `SmoothScrollFilter` / `install_smooth_scroll`（基于 `QElapsedTimer` 真实时间步进的二次缓出插值，完整透传触控板高精度滚动及嵌套边界），覆盖 `Tab`（含自动打本、多账号、工具箱、角色代码、跑轴复盘）、侧边栏、任务页、设置页、全局配置页、关于页、插件页与计划任务页。

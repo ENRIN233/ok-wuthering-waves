@@ -4,6 +4,11 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.33 (2026-12-15)
+- **Synced coco-ww v2.0.2 → v2.0.3 (Auto endgame "Full Auto Analysis (test)" style)**: added a per-mode style selector in the recommended-team card; in Full Auto Analysis the planner ignores manual picks, Tower reads each floor's hazard debuffs before picking teams, Matrix uses the scoring model to read enemies and order teams with retry/switch-team support and damage-profile-based buff card picks, and Wastes picks teams and tokens automatically; added `src/endgame/{damage_profile,matrix_cards,matrix_model}.py` plus the matrix retry-count setting.
+- **Axis recorder game-log matching**: added `src/plugins/axis_recorder/gamelog.py` to read the game's `Client.log` after each run and store skills, rejected casts, ultimate time-stop, concerto, swaps and boss states as `<run>.game.json`; added the "Game" lane, "Now · in game" section and a manual match action in the Recorder tab, keeping legacy run-format support.
+- **Workshop and team UI integration**: opening the workshop from the character-code tab now refreshes the auto-endgame workshop cache; team hover cards show structured details using the fork's redesigned UI, while keeping fork-specific patches (local-team priority bonus, `yamadafz` offline mirror, unchanged pyproject/requirements pins).
+
 ## v3.9.32 (2026-12-14)
 - **Zero-Flash Page Transitions (`ok/ui/qt/kit/motion.py`)**: Replaced `QGraphicsOpacityEffect` + per-frame `setGeometry()` in `AnimatedStackedWidget` with pure `page.move()` position translation and `OutQuart` easing (`160 ms` / `16 px`), eliminating full-page offscreen rasterization overhead and alpha-0 black-flash artifacts.
 - **Adaptive Smooth Scrolling (`ok/ui/qt/kit/smooth_scroll.py`)**: Added `SmoothScrollFilter` / `install_smooth_scroll` (`QElapsedTimer` ease-out quadratic wheel interpolation with native touchpad `pixelDelta` and boundary passthrough) across `Tab`, `NavigationView`, `TasksPage`, `SettingsPage`, `GlobalConfigTab`, `AboutTab`, `PluginTab`, and `ScheduleTaskTab`.

@@ -4,6 +4,11 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.33 (2026-12-15)
+- **Sincronización de coco-ww v2.0.2 → v2.0.3 (modo «Análisis totalmente automático (prueba)» del fin de partida automático)**: selector de estilo por modo en la tarjeta de equipos recomendados; el análisis automático ignora las selecciones manuales, Torre lee las interferencias de cada piso, Matriz usa el modelo de puntuación para leer enemigos y ordenar equipos con reintentos/cambio de equipo y elección de cartas de mejora según el perfil de daño, y Fosa elige equipos y reliquias automáticamente; se añadieron `src/endgame/{damage_profile,matrix_cards,matrix_model}.py` y el ajuste de reintentos de Matriz.
+- **Registro de eje con el registro del juego**: nuevo `src/plugins/axis_recorder/gamelog.py` que lee `Client.log` tras cada partida y guarda habilidades, lanzamientos rechazados, ultimates, concierto, cambios y estados de jefes en `<partida>.game.json`; la pestaña de registro añade el carril «Juego», la sección «Ahora · en el juego» y la acción manual de emparejar, manteniendo compatibilidad con registros antiguos.
+- **Integración de taller y equipos**: abrir el taller desde la pestaña de códigos de personaje actualiza la caché del taller para el fin de partida automático; las tarjetas de equipo muestran detalles estructurados sobre la interfaz rediseñada del fork, conservando los parches propios (bonus a equipos locales, espejo offline `yamadafz`, dependencias bloqueadas sin cambios).
+
 ## v3.9.32 (2026-12-14)
 - **Transiciones sin parpadeo negro (`ok/ui/qt/kit/motion.py`)**: Se reemplazó `QGraphicsOpacityEffect` y `setGeometry()` por fotograma en `AnimatedStackedWidget` por traslación pura con `page.move()` y curva `OutQuart` (`160 ms` / `16 px`).
 - **Desplazamiento suave adaptativo (`ok/ui/qt/kit/smooth_scroll.py`)**: Se añadió `SmoothScrollFilter` (`QElapsedTimer`, interpolación cuadrática conservando `pixelDelta` de panel táctil y límites anidados) en `Tab`, navegación, tareas, ajustes, acerca de, complementos y programación.
