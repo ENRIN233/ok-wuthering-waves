@@ -4,6 +4,11 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.34 (2026-12-17)
+- **Sincronización de las correcciones funcionales de okww v3.8.31 (omitidos los cambios de empaquetado/enlaces de disco)**: modo de compatibilidad de nube (resolución 1080p/900p/720p configurable y límite de pulsaciones ESC al volver a la pantalla principal) y limitación de entrada en la nube.
+- **Cambio de cuenta más fiable**: exigir el aviso de Conexión antes de pulsar, reintentar abrir el menú ESC, cerrar la tarjeta mensual y los avisos de recompensa, y confirmar el cierre de sesión antes de cambiar.
+- Se añadieron las entradas i18n en los 6 idiomas; el empaquetado, pyappify, las dependencias bloqueadas y las notas de lanzamiento propias del fork permanecen intactos.
+
 ## v3.9.33 (2026-12-15)
 - **Sincronización de coco-ww v2.0.2 → v2.0.3 (modo «Análisis totalmente automático (prueba)» del fin de partida automático)**: selector de estilo por modo en la tarjeta de equipos recomendados; el análisis automático ignora las selecciones manuales, Torre lee las interferencias de cada piso, Matriz usa el modelo de puntuación para leer enemigos y ordenar equipos con reintentos/cambio de equipo y elección de cartas de mejora según el perfil de daño, y Fosa elige equipos y reliquias automáticamente; se añadieron `src/endgame/{damage_profile,matrix_cards,matrix_model}.py` y el ajuste de reintentos de Matriz.
 - **Registro de eje con el registro del juego**: nuevo `src/plugins/axis_recorder/gamelog.py` que lee `Client.log` tras cada partida y guarda habilidades, lanzamientos rechazados, ultimates, concierto, cambios y estados de jefes en `<partida>.game.json`; la pestaña de registro añade el carril «Juego», la sección «Ahora · en el juego» y la acción manual de emparejar, manteniendo compatibilidad con registros antiguos.
