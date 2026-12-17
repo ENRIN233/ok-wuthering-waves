@@ -342,39 +342,47 @@ def find_hwnd(title, exe_names, frame_width, frame_height, player_id=-1, class_n
     frame_aspect_ratio = frame_width / frame_height if frame_height != 0 else 0
 
     def is_match(hwnd, results):
-        if not win32gui.IsWindow(hwnd) or not win32gui.IsWindowEnabled(hwnd):
-            return True
-
-        cname = win32gui.GetClassName(hwnd)
-        if class_name is None:
-            if not win32gui.IsWindowVisible(hwnd):
+        # EnumWindows walks live windows; one can be destroyed between the
+        # IsWindow check and a later call (GetClassName/GetWindowText/etc.),
+        # which raises pywintypes.error 1400 and aborts the whole enumeration
+        # (leaving device_dict empty and the connection controls blank).
+        # Skip that single vanished window instead of failing the scan.
+        try:
+            if not win32gui.IsWindow(hwnd) or not win32gui.IsWindowEnabled(hwnd):
                 return True
-        elif _match_class_name(cname, class_name) < 0:
-            return True
 
-        text = win32gui.GetWindowText(hwnd)
-        if title:
-            if isinstance(title, str):
-                if title != text:
+            cname = win32gui.GetClassName(hwnd)
+            if class_name is None:
+                if not win32gui.IsWindowVisible(hwnd):
                     return True
-            elif not re.search(title, text):
+            elif _match_class_name(cname, class_name) < 0:
                 return True
 
-        name, full_path, cmdline = get_exe_by_hwnd(hwnd)
+            text = win32gui.GetWindowText(hwnd)
+            if title:
+                if isinstance(title, str):
+                    if title != text:
+                        return True
+                elif not re.search(title, text):
+                    return True
 
-        if exe_names:
-            if not name or not any((compare_path_safe(name, exe_name) or compare_path_safe(exe_name, full_path)) for exe_name in exe_names):
+            name, full_path, cmdline = get_exe_by_hwnd(hwnd)
+
+            if exe_names:
+                if not name or not any((compare_path_safe(name, exe_name) or compare_path_safe(exe_name, full_path)) for exe_name in exe_names):
+                    return True
+
+            if player_id != -1 and player_id != get_player_id_from_cmdline(cmdline):
+                logger.warning(f'player id check failed,cmdline {cmdline} {get_player_id_from_cmdline(cmdline)} != {player_id}')
                 return True
 
-        if player_id != -1 and player_id != get_player_id_from_cmdline(cmdline):
-            logger.warning(f'player id check failed,cmdline {cmdline} {get_player_id_from_cmdline(cmdline)} != {player_id}')
-            return True
-
-        x, y, _, _, width, height, m_scaling = get_window_bounds(hwnd)
-        if width <= 10 or height <= 10:
-            return True
-        # logger.debug(f'find_hwnd EnumWindows selected_hwnd {selected_hwnd} {results}')
-        results.append(HwndInfo(hwnd, full_path, width, height, x, y, text, cname, m_scaling))
+            x, y, _, _, width, height, m_scaling = get_window_bounds(hwnd)
+            if width <= 10 or height <= 10:
+                return True
+            # logger.debug(f'find_hwnd EnumWindows selected_hwnd {selected_hwnd} {results}')
+            results.append(HwndInfo(hwnd, full_path, width, height, x, y, text, cname, m_scaling))
+        except Exception as e:
+            logger.debug(f'find_hwnd is_match skipped a vanished window {hwnd}: {e}')
         return True
 
     results = []

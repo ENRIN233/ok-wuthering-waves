@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.35 (2026-12-17)
+- Se corrigió que el panel de conexión perdiera los menús de ventana de juego, método de captura e interacción: `ok/util/win32_window.py` ahora omite una ventana que desaparece durante `EnumWindows` (error 1400 de pywintypes en `GetClassName`/`GetWindowText`) en lugar de abortar el escaneo de dispositivos.
+
 ## v3.9.34 (2026-12-17)
 - **Sincronización de las correcciones funcionales de okww v3.8.31 (omitidos los cambios de empaquetado/enlaces de disco)**: modo de compatibilidad de nube (resolución 1080p/900p/720p configurable y límite de pulsaciones ESC al volver a la pantalla principal) y limitación de entrada en la nube.
 - **Cambio de cuenta más fiable**: exigir el aviso de Conexión antes de pulsar, reintentar abrir el menú ESC, cerrar la tarjeta mensual y los avisos de recompensa, y confirmar el cierre de sesión antes de cambiar.

@@ -4,6 +4,9 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.35 (2026-12-17)
+- Fixed the connection panel losing its game-window, capture-method and interaction drop-downs: `ok/util/win32_window.py` now skips a window that vanishes during `EnumWindows` (pywintypes error 1400 from `GetClassName`/`GetWindowText`) instead of aborting the whole device scan and leaving `device_dict` empty.
+
 ## v3.9.34 (2026-12-17)
 - **Synced okww v3.8.31 functional fixes (packaging/netdisk changes skipped)**: Cloud Game compatibility mode (configurable 1080p/900p/720p browser viewport and optional ESC rate limit while returning to the main screen) and cloud-input throttling.
 - **Account switching reliability**: require the Connect prompt before clicking a switch-account match, retry opening the ESC menu, dismiss monthly-card / tap-to-continue reward popups, and confirm logout before switching accounts.
