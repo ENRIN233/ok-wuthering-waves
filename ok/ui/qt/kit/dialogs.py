@@ -139,6 +139,12 @@ class Dialog(QWidget):
         self._result = False
         self.choice = None
         self._enter_anim.stop()
+        # Subclasses (e.g. WorkshopDialog, ImportTeamDialog) may set a larger
+        # panel width via self.panel.setFixedWidth(...) after __init__.
+        if self._min_width is None:
+            fixed = self.panel.minimumWidth()
+            if fixed == self.panel.maximumWidth() and fixed > self._width:
+                self._width = fixed
         self._fit()
         self._target_panel_y = self.panel.y()
         self.show()

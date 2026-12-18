@@ -4,6 +4,10 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.36 (2026-12-18)
+- Fixed custom-width `Dialog` panels being clamped back down to `440px` during `open()`/`_fit()`: `ok/ui/qt/kit/dialogs.py` now promotes an explicit `panel.setFixedWidth(...)` set by subclasses (`WorkshopDialog`, `ImportTeamDialog`, `ExportTeamDialog`, `TeamInfoDialog`, etc.) before fitting to the window.
+- Enlarged `PolishedWorkshopDialog` (`src/plugins/character_code/tab.py`) to `1140px` width and adaptive height up to `700px` with adjusted column widths (`108px` for Action), so the entire table through the last "Import" column fits cleanly in windowed `1200x800` mode without horizontal clipping.
+
 ## v3.9.35 (2026-12-17)
 - Fixed the connection panel losing its game-window, capture-method and interaction drop-downs: `ok/util/win32_window.py` now skips a window that vanishes during `EnumWindows` (pywintypes error 1400 from `GetClassName`/`GetWindowText`) instead of aborting the whole device scan and leaving `device_dict` empty.
 

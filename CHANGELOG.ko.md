@@ -4,6 +4,10 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## v3.9.36 (2026-12-18)
+- `Dialog.open()` / `_fit()`가 하위 클래스의 `panel.setFixedWidth(...)` 설정을 기본 `440px`로 되돌리던 문제를 수정했습니다 (`ok/ui/qt/kit/dialogs.py`).
+- 캐릭터 코드 「팀 공방」 가져오기 대화상자(`src/plugins/character_code/tab.py`)를 폭 `1140px`, 최대 높이 `700px`로 확장하고 작업 열 폭(`108px`)을 조정해 기본 `1200x800` 창 모드에서도 마지막 「가져오기」 칸까지 잘림 없이 모두 표시되도록 했습니다.
+
 ## v3.9.35 (2026-12-17)
 - 연결 패널의 「게임 창 / 캡처 방식 / 상호작용 선택」 드롭다운이 비는 문제 수정: `ok/util/win32_window.py`가 `EnumWindows` 중 사라진 창(`GetClassName`/`GetWindowText`의 pywintypes 1400)을 건너뛰어, 전체 장치 스캔이 중단되어 `device_dict`가 비는 것을 방지.
 

@@ -463,17 +463,44 @@ def _patch_dialogs():
 
         cls.__init__ = _make_init(orig_init)
 
-    # 3. WorkshopDialog 表格去网格线、隔行底色、搜索图标与小胶囊按钮
+    # 3. WorkshopDialog 表格去网格线、隔行底色、搜索图标与小胶囊按钮，窗口化下完整容纳最后一列「导入」
     class PolishedWorkshopDialog(_upstream.WorkshopDialog):
         def __init__(self, codes, team_name=None, parent=None):
             super().__init__(codes, team_name, parent)
+            self._width = 1140
+            self.panel.setFixedWidth(self._width)
+            self.panel.setMinimumHeight(600)
             self.search_edit.addAction(kit_icon("search", "text_tertiary"), QLineEdit.ActionPosition.LeadingPosition)
             set_style_property(self.count_label, "role", "chip")
             self.table.setShowGrid(False)
             self.table.setAlternatingRowColors(True)
             self.table.verticalHeader().setDefaultSectionSize(42)
-            self.table.setColumnWidth(5, 88)
+            self.table.setColumnWidth(0, 185)
+            self.table.setColumnWidth(2, 125)
+            self.table.setColumnWidth(3, 80)
+            self.table.setColumnWidth(4, 112)
+            self.table.setColumnWidth(5, 108)
             self.table.setStyleSheet("")
+
+        def _fit(self) -> None:
+            parent = self.parentWidget()
+            if parent is None:
+                return
+            self.setGeometry(parent.rect())
+            margin_x = 16
+            margin_y = 20
+            max_width = min(self._width, max(680, self.width() - 2 * margin_x))
+            self.panel.setFixedWidth(max_width)
+            # 按窗口高度自适应撑开面板高度，默认 1200×800 下留出充足表格可视行
+            target_height = min(700, max(480, self.height() - 2 * margin_y))
+            self.panel.setMinimumHeight(target_height)
+            self.panel.setMaximumHeight(max(target_height, self.height() - 2 * margin_y))
+            self.panel.adjustSize()
+            self.panel.move(
+                (self.width() - self.panel.width()) // 2,
+                max(margin_y, (self.height() - self.panel.height()) // 2),
+            )
+            self._target_panel_y = self.panel.y()
 
         def _update_table(self):
             super()._update_table()
@@ -481,9 +508,13 @@ def _patch_dialogs():
                 holder = self.table.cellWidget(row, 5)
                 if holder is None:
                     continue
+                if holder.layout() is not None:
+                    holder.layout().setContentsMargins(0, 2, 0, 2)
                 for btn in holder.findChildren(Button):
                     btn.set_variant("tonal")
-                    btn.setFixedSize(68, 28)
+                    btn.setFixedHeight(28)
+                    btn.setMinimumWidth(68)
+                    btn.setMaximumWidth(86)
 
     _upstream.WorkshopDialog = PolishedWorkshopDialog
     _upstream._okww_dialogs_polished = True

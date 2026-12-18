@@ -4,6 +4,10 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.36 (2026-12-18)
+- Se corrigió que `Dialog.open()` / `_fit()` redujera al valor predeterminado de `440px` el ancho personalizado fijado por subclases mediante `panel.setFixedWidth(...)` (`ok/ui/qt/kit/dialogs.py`).
+- Se amplió el diálogo de importación del Taller de equipos (`src/plugins/character_code/tab.py`) a `1140px` de ancho y hasta `700px` de alto adaptativo con ancho de `108px` en la columna de acción, de modo que en ventana `1200x800` quepa completa hasta la última celda «Importar».
+
 ## v3.9.35 (2026-12-17)
 - Se corrigió que el panel de conexión perdiera los menús de ventana de juego, método de captura e interacción: `ok/util/win32_window.py` ahora omite una ventana que desaparece durante `EnumWindows` (error 1400 de pywintypes en `GetClassName`/`GetWindowText`) en lugar de abortar el escaneo de dispositivos.
 

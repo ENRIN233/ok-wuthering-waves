@@ -4,6 +4,10 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## v3.9.36 (2026-12-18)
+- 修復 `Dialog` 在 `open()` / `_fit()` 時將子類顯式加寬的面板重新壓回預設 `440px` 的問題：`ok/ui/qt/kit/dialogs.py` 現會在適配前同步子類設定的 `panel.setFixedWidth(...)`，一併恢復工坊、匯出、匯入與隊伍資訊彈窗的完整寬度。
+- 擴大角色代碼「團隊工坊」匯入視窗尺寸（`src/plugins/character_code/tab.py`）：`PolishedWorkshopDialog` 調整為寬 `1140px`、隨視窗自適應高至 `700px`，並調整操作欄寬（`108px`）與按鈕尺寸，在預設 `1200x800` 視窗模式下即可完整顯示到最後一格「匯入」按鈕。
+
 ## v3.9.35 (2026-12-17)
 - 修復連線面板的「遊戲視窗 / 截圖方式 / 選擇互動方式」下拉全空問題：`ok/util/win32_window.py` 在 `EnumWindows` 遇到視窗列舉瞬間銷毀（`GetClassName`/`GetWindowText` 拋 pywintypes 1400）時略過該視窗，不再讓整個裝置掃描中斷、`device_dict` 變空。
 
