@@ -4,6 +4,14 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v3.9.37 (2026-12-20)
+- 修复日常任务先约电台打开逻辑（`src/task/DailyTask.py`）：优先按 `F4` 打开先约电台，未离开大世界再回退 `Alt+点击`（`try/finally` 确保释放 `Alt`），并合入上游 `v3.8.35` 的页面识别校验与跳过提示。
+- 修复云鸣潮 WebRTC 压缩下协奏环误判归零（`src/task/BaseCombatTask.py`）：仅在 `is_browser()` 时使用 `CLOUD_CON_COLOR_RELAX = 15`（6 属性两两零重叠最大容差）与 `5x5` 闭运算桥接 1~2px 断环，保留 3 点钟方向缺口校验，PC 端逻辑完全不变。
+- 同步主上游 `okww v3.8.31 -> v3.8.35` 增量修复：
+  - 新增「启用云游戏」开关（`config.py` / `src/cloud_compat.py` / `src/globals.py`）、繁体中文 OCR 简化「点击联线/联接」登录识别、复活回大世界防误触与重试保护（`BaseWWTask.py` / `BaseCombatTask.py`）。
+  - 梦魇巢穴重试上限（`NightmareNestTask.py`）、培养材料按所选行定位并核对周本次数/误入地图即停（`CultivationTask.py`）、声骸强化新增可选「备选有效词条」双组判断（`EnhanceEchoTask.py`）、4C 声骸重连与「重新挑战」校验（`FarmEchoTask.py`）。
+  - 差量移植 `ok-script 3.0.29` 非 UI 修复（未改动任何 `ok/ui/` 文件）：云游戏按页面尺寸检查分辨率（`browser.py`）、PC 防重复启动（`start_controller.py`）、窗口丢失保留 PC 首选（`DeviceManager.py`）、UI 日志投递异常不中断文件日志（`logger.py`）。
+
 ## v3.9.36 (2026-12-18)
 - 修复 `Dialog` 在 `open()` / `_fit()` 时把子类显式加宽的面板宽度重新压回默认 `440px` 的问题：`ok/ui/qt/kit/dialogs.py` 现在会在自适应适配前自动同步子类通过 `self.panel.setFixedWidth(...)` 设置的宽度，一并恢复工坊、导出、导入与队伍信息弹窗的完整宽度。
 - 扩大角色代码「团队工坊」导入弹窗尺寸（`src/plugins/character_code/tab.py`）：`PolishedWorkshopDialog` 面板扩至 `1140px` 宽、随窗口自适应最高 `700px` 高，并调整各列宽与操作列（`108px`）和按钮边界，使默认 `1200x800` 窗口化下无需横向滚动即可完整容纳到最后一格「导入」按钮。

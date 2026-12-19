@@ -4,6 +4,11 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.37 (2026-12-20)
+- Se corrigió la apertura del pase de batalla en `DailyTask` (`src/task/DailyTask.py`): primero pulsa `F4` y recurre a `Alt+clic` solo como alternativa (`try/finally` para soltar `Alt`), integrado con la verificación y aviso de omisión de `v3.8.35`.
+- Se corrigió la detección del anillo de concierto en compresión WebRTC en la nube (`src/task/BaseCombatTask.py`): `CLOUD_CON_COLOR_RELAX = 15` y kernel de cierre `5x5` solo cuando `is_browser()` es verdadero.
+- Se sincronizaron los deltas `okww v3.8.31 -> v3.8.35` y las correcciones no UI de `ok-script 3.0.29` (sin tocar `ok/ui/`): desactivar juego en la nube, inicio de sesión en chino tradicional OCR, protección de navegación tras revivir, límites de reintento en Nido de Pesadilla, selección de fila en Cultivo, segundo grupo alternativo de subestadísticas, verificación de redescarga 4C, resolución de página en la nube, control de doble lanzamiento en PC y tolerancia a fallos de entrega de logs UI.
+
 ## v3.9.36 (2026-12-18)
 - Se corrigió que `Dialog.open()` / `_fit()` redujera al valor predeterminado de `440px` el ancho personalizado fijado por subclases mediante `panel.setFixedWidth(...)` (`ok/ui/qt/kit/dialogs.py`).
 - Se amplió el diálogo de importación del Taller de equipos (`src/plugins/character_code/tab.py`) a `1140px` de ancho y hasta `700px` de alto adaptativo con ancho de `108px` en la columna de acción, de modo que en ventana `1200x800` quepa completa hasta la última celda «Importar».

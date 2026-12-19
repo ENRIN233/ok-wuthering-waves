@@ -4,6 +4,14 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.37 (2026-12-20)
+- Fixed Battle Pass opening in DailyTask (`src/task/DailyTask.py`): try pressing `F4` first before falling back to `Alt+click` (wrapped in `try/finally` to always release `Alt`), and log a clear warning when the Battle Pass page is not detected (merged with upstream `v3.8.35`).
+- Fixed Concerto ring detection under cloud-game WebRTC compression (`src/task/BaseCombatTask.py`): added `CLOUD_CON_COLOR_RELAX = 15` (non-overlapping across all 6 element ranges) and a `5x5` closing kernel when `is_browser()` is true, keeping PC behavior unchanged.
+- Synced `okww` `v3.8.31 -> v3.8.35` deltas:
+  - Cloud Game opt-out (`Enable Cloud Game`), Traditional Chinese OCR login prompt (`点击联线`/`点击联接`), `openF2Book(select_tab=...)` and revive navigation guard (`BaseWWTask.py`, `BaseCombatTask.py`).
+  - Nightmare Nest retry caps (`NightmareNestTask.py`), Cultivation row-scoped challenge & weekly/map checks (`CultivationTask.py`), Echo Enhancement optional second substat group (`EnhanceEchoTask.py`), and 4C Echo reconnect/Rechallenge verification (`FarmEchoTask.py`).
+  - Selectively ported `ok-script 3.0.29` non-UI fixes (no `ok/ui/` files touched): browser viewport check independent of desktop window size (`ok/device/capture_methods/browser.py`), PC duplicate-launch guard (`ok/core/start_controller.py`), PC selection fallback (`ok/device/DeviceManager.py`), and resilient UI log handler (`ok/util/logger.py`).
+
 ## v3.9.36 (2026-12-18)
 - Fixed custom-width `Dialog` panels being clamped back down to `440px` during `open()`/`_fit()`: `ok/ui/qt/kit/dialogs.py` now promotes an explicit `panel.setFixedWidth(...)` set by subclasses (`WorkshopDialog`, `ImportTeamDialog`, `ExportTeamDialog`, `TeamInfoDialog`, etc.) before fitting to the window.
 - Enlarged `PolishedWorkshopDialog` (`src/plugins/character_code/tab.py`) to `1140px` width and adaptive height up to `700px` with adjusted column widths (`108px` for Action), so the entire table through the last "Import" column fits cleanly in windowed `1200x800` mode without horizontal clipping.
