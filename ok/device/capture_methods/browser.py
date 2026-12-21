@@ -37,6 +37,8 @@ TAP_CHECK_INTERVAL = 1.0
 SCREENSHOT_TIMEOUT_MS = 3000
 FRAME_SOURCE_TIMEOUT = 10
 TAP_RETRY_AFTER_FAILURE = 30
+TAP_RETRY_BACKOFF = (5, 10, TAP_RETRY_AFTER_FAILURE)
+TAP_STATUS_LOG_INTERVAL = 15.0
 
 # Pages ask for pointer lock on mouse down (e.g. cloud game SDKs). The automated browser window is
 # usually not the OS foreground window, so Chromium rejects the lock (pointerlockerror) and such pages
@@ -111,6 +113,9 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         self._webrtc = None
         self._tap_offset = (0.0, 0.0)
         self._next_tap_check = 0.0
+        self._last_tap_result = None
+        self._last_tap_log_at = 0.0
+        self._ws_failures = 0
         self._frame_source = None
         self._frame_lock = threading.Lock()
         self._loopback_origins = set()
@@ -435,18 +440,35 @@ class BrowserCaptureMethod(BaseCaptureMethod):
             self._webrtc = WebRtcFrameReceiver()
         if time.monotonic() >= self._next_tap_check:
             # Also re-checks a running tap: the page may have replaced or moved its video.
-            self._next_tap_check = time.monotonic() + TAP_CHECK_INTERVAL
+            now = time.monotonic()
+            self._next_tap_check = now + TAP_CHECK_INTERVAL
             result, offset = self._run_quietly(self._install_tap_async()) or ('error', None)
             if result != 'ok':
                 if result == 'ws-failed':
+                    idx = min(self._ws_failures, len(TAP_RETRY_BACKOFF) - 1)
+                    retry_delay = TAP_RETRY_BACKOFF[idx]
+                    self._ws_failures += 1
+                    self._next_tap_check = now + retry_delay
                     logger.warning('BrowserCaptureMethod page cannot connect to the WebRTC frame receiver; '
-                                   f'retrying in {TAP_RETRY_AFTER_FAILURE}s')
-                    self._next_tap_check = time.monotonic() + TAP_RETRY_AFTER_FAILURE
+                                   f'retrying in {retry_delay}s')
+                else:
+                    retry_delay = TAP_CHECK_INTERVAL
+                    if result != self._last_tap_result or now - self._last_tap_log_at >= TAP_STATUS_LOG_INTERVAL:
+                        logger.info(f'BrowserCaptureMethod WebRTC tap status={result}; '
+                                    f'retrying in {retry_delay:.1f}s (using page screenshot fallback)')
+                        self._last_tap_log_at = now
+                self._last_tap_result = result
                 self._webrtc.disconnect()
                 return None
+            if self._last_tap_result not in (None, 'ok'):
+                logger.info(f'BrowserCaptureMethod WebRTC tap ready (offset={offset})')
+            self._ws_failures = 0
+            self._last_tap_result = 'ok'
+            self._last_tap_log_at = now
             self._tap_offset = offset
         message = self._webrtc.request()
         if message is None:
+            self._next_tap_check = 0.0
             return None
         status, frame, content_rect, element_rect = parse_message(message)
         if status == STATUS_ENDED:

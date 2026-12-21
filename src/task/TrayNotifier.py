@@ -50,6 +50,7 @@ class TrayNotifier:
     def __init__(self, global_config=None):
         self._global_config = global_config
         self._connected = False
+        self._active_task_ids = set()
         try:
             communicate.task.connect(self._on_task)
             communicate.task_done.connect(self._on_task_done)
@@ -145,8 +146,16 @@ class TrayNotifier:
     def _on_task(self, task):
         # TaskExecutor emits task with running=True at start and running=False
         # in _finish_task; GUI emits may carry objects without `running`.
-        if not getattr(task, 'running', False):
+        if task is None:
+            self._active_task_ids.clear()
             return
+        task_id = id(task)
+        if not getattr(task, 'running', False):
+            self._active_task_ids.discard(task_id)
+            return
+        if task_id in self._active_task_ids:
+            return
+        self._active_task_ids.add(task_id)
         enabled = self._enabled(ON_START)
         name = getattr(task, 'name', '') or task.__class__.__name__
         logger.info(f'TrayNotifier task start signal: {name}, notify={enabled}')
@@ -156,6 +165,7 @@ class TrayNotifier:
     def _on_task_done(self, task):
         if task is None:
             return
+        self._active_task_ids.discard(id(task))
         enabled = self._enabled(ON_COMPLETE)
         name = getattr(task, 'name', '') or task.__class__.__name__
         logger.info(f'TrayNotifier task done signal: {name}, notify={enabled}')
@@ -169,6 +179,7 @@ class TrayNotifier:
         if error:
             return
         if message == 'Stopped':
+            self._active_task_ids.clear()
             if self._enabled(ON_INTERRUPT):
                 self._show('Task interrupted', title or '')
             return

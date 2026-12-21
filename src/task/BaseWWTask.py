@@ -38,11 +38,15 @@ WIDE_MODE_UI_SCALE = 0.75
 # 编队界面的判据。team_close 是可交互按钮, 鼠标悬停时会放大变形, 匹配分数掉到 0.62;
 # team_start_challenge 在同一帧不随悬停变化, 且下一步本来就要点它。
 TEAM_SCREEN_FEATURES = ('team_start_challenge', 'team_close')
+# 队伍 HUD「不在」要一直有人看着才连成一段: 两次看到不在隔了这么久 (中间没人看), 从后一次重新算。见 note_team_hud
+TEAM_HUD_GAP = 5.0
 
 
 class BaseWWTask(BaseTask):
     map_zoomed = False
     _cloud_back_brake = None
+    # 最近一次看到队伍 HUD 在 / 这一段「不在」从哪一帧起 / 最近一次看到不在, 都是画面截下来的时刻。见 note_team_hud
+    team_hud = (0.0, 0.0, 0.0)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -421,19 +425,36 @@ class BaseWWTask(BaseTask):
         else:
             return True
 
+    @staticmethod
+    def _parse_stamina_boxes(boxes):
+        current = 0
+        back_up = 0
+        has_stamina = False
+        for box in boxes:
+            if match := stamina_re.search(box.name):
+                current = int(match.group(1))
+                has_stamina = True
+            elif match := number_re.search(box.name):
+                back_up = int(match.group(1))
+        return current, back_up, has_stamina
+
     def get_stamina(self):
         boxes = self.wait_ocr(0.49, 0.0, 0.92, 0.10, raise_if_not_found=False,
                               match=[number_re, stamina_re])
         if not boxes:
             self.screenshot('stamina_error')
             return -1, -1, -1
-        current = 0
-        back_up = 0
-        for box in boxes:
-            if match := stamina_re.search(box.name):
-                current = int(match.group(1))
-            elif match := number_re.search(box.name):
-                back_up = int(match.group(1))
+        current, back_up, has_stamina = self._parse_stamina_boxes(boxes)
+        # 云游戏偶发 OCR 漏读高位数字（如 120/240 读成 1/240），小值时复读一次确认
+        if not has_stamina or current < 60:
+            self.sleep(0.3)
+            self.next_frame()
+            retry_boxes = self.ocr(0.49, 0.0, 0.92, 0.10, match=[number_re, stamina_re])
+            if retry_boxes:
+                r_current, r_back_up, r_has_stamina = self._parse_stamina_boxes(retry_boxes)
+                if r_has_stamina and (not has_stamina or r_current > current):
+                    logger.info(f'get_stamina recheck corrected: {current}/{back_up} -> {r_current}/{r_back_up}')
+                    current, back_up = r_current, r_back_up
         self.info_set('current_stamina', current)
         self.info_set('back_up_stamina', back_up)
         return current, back_up, current + back_up
@@ -619,8 +640,9 @@ class BaseWWTask(BaseTask):
 
     def walk_to_treasure(self, send_f=True, raise_if_not_found=True):
         self.log_info(self.tr('start walk_to_treasure'))
-        if not self.walk_to_box(self.find_treasure_icon, end_condition=self.find_f_with_claim_text):
-            if not self.walk_to_box(self.find_treasure_icon, end_condition=self.find_f_with_text):
+        time_out = 45 if self.is_browser() else 30
+        if not self.walk_to_box(self.find_treasure_icon, time_out=time_out, end_condition=self.find_f_with_claim_text):
+            if not self.walk_to_box(self.find_treasure_icon, time_out=time_out, end_condition=self.find_f_with_text):
                 raise Exception(self.tr('can not walk to treasure!'))
         if send_f:
             self.walk_until_f(time_out=2, backward_time=0, raise_if_not_found=raise_if_not_found)
@@ -1017,9 +1039,25 @@ class BaseWWTask(BaseTask):
                 exist_count += 1
         if exist_count == 2 or exist_count == 1:
             self.logged_in = True
+            self.note_team_hud(True)
             return True, current, exist_count + 1
         else:
+            self.note_team_hud(False)
             return False, -1, exist_count + 1
+
+    def note_team_hud(self, visible):
+        """记下这一帧队伍 HUD 在不在 (team_hud), 按画面是哪一刻截的算, 同一帧读几遍只算一次。"""
+        at = getattr(getattr(self, 'executor', None), '_last_frame_time', None)
+        if at is None:
+            at = time.time()
+        seen, missing, gone = self.team_hud
+        if visible:
+            if at > seen:
+                self.team_hud = (at, missing, gone)
+        elif at > gone:
+            if missing <= seen or at - gone > TEAM_HUD_GAP:
+                missing = at
+            self.team_hud = (seen, missing, at)
 
         # Function to check if a component forms a ring
 

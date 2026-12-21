@@ -4,6 +4,11 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.38 (2026-12-21)
+- Correcciones de captura y ejecución en la nube: `browser.py` (retroceso progresivo `5s→10s→30s` en `ws-failed` y registros limitados), `BaseCombatTask.py` (mantener el área máxima ante múltiples anillos con aviso limitado), `BaseWWTask.py` (`45s` de espera al premio y relectura de estamina baja), `TrayNotifier.py` (sin notificaciones duplicadas de inicio).
+- Sincronización `okww v3.8.35 -> v3.8.37`: ajuste único de la ventana en la nube (`src/cloud_window.py`), distinción entre prob. crítico y daño crítico en Ecos, verificación de inventario en Cultivo y fusión de `DailyTask.py` (`F4` primero, verificación de título/nivel del pase y omisión rápida fuera de temporada).
+- Integración incremental `coco-ww v2.0.3 -> v2.0.6` (sin `MacroKit`, `dialogs.py` ni `v2.0.7` sin publicar): tabla integrada OpenCC tradicional→simplificado (`ok/third_party/opencc_t2s.py`) y mejoras de endgame automático (lectura de enemigos/afijos, parada por puntuación objetivo, reintentos, vuelta al puesto 1, parada en pantalla de resultados y tokens).
+
 ## v3.9.37 (2026-12-20)
 - Se corrigió la apertura del pase de batalla en `DailyTask` (`src/task/DailyTask.py`): primero pulsa `F4` y recurre a `Alt+clic` solo como alternativa (`try/finally` para soltar `Alt`), integrado con la verificación y aviso de omisión de `v3.8.35`.
 - Se corrigió la detección del anillo de concierto en compresión WebRTC en la nube (`src/task/BaseCombatTask.py`): `CLOUD_CON_COLOR_RELAX = 15` y kernel de cierre `5x5` solo cuando `is_browser()` es verdadero.

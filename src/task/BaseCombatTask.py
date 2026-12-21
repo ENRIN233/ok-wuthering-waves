@@ -18,6 +18,14 @@ from src.task.BaseWWTask import isolate_white_text_to_black, isolate_dim_text_to
 
 logger = Logger.get_logger(__name__)
 cd_regex = re.compile(r'\d{1,2}\.\d')
+# 深塔、矩阵、海墟打着打着没锁到怪: 隔这么久点一下中键
+RELOCK_INTERVAL = 0.5
+# 程序自己开打时先锁怪: 没锁上隔这么久再点, 最多等这么久(怪刷出来的一瞬间锁不上), 还锁不上照样开打
+FIRST_LOCK_INTERVAL = 0.3
+FIRST_LOCK_TIME_OUT = 1.0
+# 自动打本, 宏跑着的时候: 这么久没见到队伍 HUD 了, 按键前看一眼是不是已经出结算页; 最快隔 FIGHT_OVER_INTERVAL 看一次(秒)
+HUD_GONE_LOOK = 2.0
+FIGHT_OVER_INTERVAL = 1.0
 # 云游戏 WebRTC (I420/NV12 4:2:0 色度半采样 + 有损压缩) 会让协奏环像素出现色偏与 1~2px 断环。
 # 15 为 6 组 con_colors 间两两仍无 RGB 重叠的最大整数容差; 配合 5x5 闭运算桥接小缺口。
 CLOUD_CON_COLOR_RELAX = 15
@@ -77,6 +85,8 @@ class BaseCombatTask(CombatCheck):
     hot_key_verified = False  # 热键是否已验证
     con_full_size = None  # 不同角色协奏值充满时的大小记录
     freeze_durations = []  # 记录冻结/卡肉的持续时间
+    # 自动打本: 这一局已经见过结算页了(stop_at_result 记, force_abyss_combat、combat_end 清)
+    _result_seen = False
     if con_full_size is None:
         con_full_size = Config("_con_full_size", {
             "0": 0,
@@ -103,6 +113,8 @@ class BaseCombatTask(CombatCheck):
         self._abyss_combat_active = False
         self._abyss_timer_checked_at = 0
         self._abyss_timer_value = None
+        self._relock_at = 0.0  # 上一次补锁的时刻(keep_target_locked)
+        self._over_looked = 0.0  # 上一次在宏按键前看打完没有的时刻(stop_after_fight)
 
         self.char_texts = ['char_1_text', 'char_2_text', 'char_3_text']
         self.add_text_fix({'Ｅ': 'e'})
@@ -438,18 +450,47 @@ class BaseCombatTask(CombatCheck):
         self._abyss_combat_active = False
         self._abyss_timer_checked_at = 0
         self._abyss_timer_value = None
+        self._relock_at = 0.0  # 上一次补锁的时刻(keep_target_locked)
+        self._over_looked = 0.0  # 上一次在宏按键前看打完没有的时刻(stop_after_fight)
         return super().do_reset_to_false()
 
     def do_check_in_combat(self, target):
         if time.monotonic() < self._abyss_force_combat_until:
+            self.keep_target_locked()
             return True
         # A lost lock-on during an Abyss phase is not the end of the challenge.
         # Require actual timer OCR instead of trusting white HUD pixels.
         if getattr(self, '_abyss_combat_active', False) and self.in_team()[0]:
             remaining = self.get_abyss_remaining_time()
             if remaining is not None and remaining > 0:
+                self.keep_target_locked()
                 return self.scene.set_in_combat()
         return super().do_check_in_combat(target)
+
+    def keep_target_locked(self):
+        """深塔、矩阵、海墟: 计时在走就不判脱战, 没锁到怪也接着打(上面 do_check_in_combat), 锁定丢了在这里补:
+        点一下中键, 不等它锁上。"""
+        if time.monotonic() - self._relock_at < RELOCK_INTERVAL or self.in_liberation:
+            return
+        if not self.config.get('Auto Target', True):
+            return
+        char = self.get_current_char()
+        if char is not None and char.skip_combat_check():
+            return
+        if not self.has_target() and self.in_team()[0]:
+            self._relock_at = time.monotonic()
+            self.middle_click()
+
+    def lock_first_target(self):
+        """程序自己开打(深塔、矩阵、海墟): force_abyss_combat 以后、出招以前先点中键锁怪。返回锁没锁上。"""
+        started, clicked = time.monotonic(), 0.0
+        while not (locked := self.has_target()) and time.monotonic() - started < FIRST_LOCK_TIME_OUT:
+            if time.monotonic() - clicked >= FIRST_LOCK_INTERVAL:
+                clicked = time.monotonic()
+                self.middle_click()
+            super().next_frame()
+        self.log_info(f'开打前锁怪: {"锁上了" if locked else "没锁上, 照样开打"}({time.monotonic() - started:.1f}s)')
+        return locked
 
     def get_abyss_remaining_time(self, force=False):
         now = time.monotonic()
@@ -504,6 +545,7 @@ class BaseCombatTask(CombatCheck):
         return self.force_abyss_combat(started_at=last_seen)
 
     def force_abyss_combat(self, started_at=None):
+        self._result_seen = False
         self._in_combat = True
         self._abyss_combat_active = True
         self._abyss_force_combat_until = (time.monotonic() if started_at is None else started_at) + 5
@@ -1047,10 +1089,20 @@ class BaseCombatTask(CombatCheck):
         """战斗结束时调用的清理方法。"""
         current_char = self.get_current_char(raise_exception=False)
         if current_char:
-            current_char.on_combat_end(self.chars)
+            if self.at_result():
+                logger.info(f'结算页上了, 不做 {current_char} 收尾的切人')
+            else:
+                current_char.on_combat_end(self.chars)
         for char in self.chars:
             if char:
                 char.reset_state()
+        self._result_seen = False
+
+    def at_result(self):
+        """自动打本(任务写了 fight_over)这一局打完、已经在结算页上了: 见过结算页(stop_at_result), 或者队伍 HUD 不在了。"""
+        if getattr(self, 'fight_over', None) is None:
+            return False
+        return self._result_seen or not self.in_team()[0]
 
     def switch_healer(self):
         if self.switch_healer_enabled():
@@ -1080,6 +1132,44 @@ class BaseCombatTask(CombatCheck):
             self.next_frame()
             if not self.in_combat():
                 self.raise_not_in_combat('sleep check not in combat')
+
+    def click(self, *args, **kwargs):
+        self.stop_after_fight()
+        return super().click(*args, **kwargs)
+
+    def send_key(self, *args, **kwargs):
+        self.stop_after_fight()
+        return super().send_key(*args, **kwargs)
+
+    def sleep(self, timeout):
+        if self._result_seen:
+            self.stop_after_fight()
+        return super().sleep(timeout)
+
+    def stop_after_fight(self):
+        """自动打本(任务写了 fight_over): 按键前、等大招演完的时候(BaseChar.click_liberation)看一眼打完没有,
+        出结算页了就按脱战停手。"""
+        if self._result_seen:
+            if not self.in_team()[0]:
+                raise NotInCombatException('结算页上了, 宏停手')
+            self._result_seen = False
+        over = getattr(self, 'fight_over', None)
+        if over is None or not (self._abyss_combat_active and (self.skip_combat_check or self.in_liberation)):
+            return
+        now = time.time()
+        if now - self.team_hud[0] < HUD_GONE_LOOK or now - self._over_looked < FIGHT_OVER_INTERVAL:
+            return
+        self._over_looked = now
+        self.executor.next_frame()
+        if not self.in_team()[0] and over():
+            self.stop_at_result('结算页出来了, 宏停手')
+
+    def stop_at_result(self, message):
+        """自动打本: 结算页出来了, 按脱战交回任务的 combat_loop。"""
+        logger.info(message)
+        self.reset_to_false(reason=message)
+        self._result_seen = True
+        raise NotInCombatException(message)
 
     def check_combat(self):
         """检查当前是否处于战斗状态, 如果不是则抛出异常。"""
@@ -1493,6 +1583,7 @@ class BaseCombatTask(CombatCheck):
         ring_count = 0
         is_full = False
         the_area = 0
+        max_area = 0
         for label in range(1, num_labels):
             x, y, width, height, area = stats[label, :5]
             bounding_box_area = width * height
@@ -1505,6 +1596,8 @@ class BaseCombatTask(CombatCheck):
                 if is_full_ring(component_mask):
                     is_full = True
                 the_area = area
+                if area > max_area:
+                    max_area = area
                 ring_count += 1
 
         # Save or display the image with contours
@@ -1512,8 +1605,16 @@ class BaseCombatTask(CombatCheck):
         # cv2.imwrite(fr'test\count_rings_{is_full}_{self.screen_width}.png', masked_image)
         if ring_count > 1:
             is_full = False
-            the_area = 0
-            self.logger.warning(f'is_con_full found multiple rings {ring_count}')
+            if browser:
+                # 云游戏技能特效或局部断口偶发双连通块时，保留最大连通块估算进度，避免整帧归零
+                the_area = max_area
+                now = time.monotonic()
+                if now - getattr(self, '_last_multi_ring_warn_at', 0.0) >= 5.0:
+                    self._last_multi_ring_warn_at = now
+                    self.logger.warning(f'is_con_full found multiple rings {ring_count} (cloud fallback max_area={int(max_area)})')
+            else:
+                the_area = 0
+                self.logger.warning(f'is_con_full found multiple rings {ring_count}')
 
         return the_area, is_full
 

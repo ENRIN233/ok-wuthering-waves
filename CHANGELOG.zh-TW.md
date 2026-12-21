@@ -4,6 +4,11 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## v3.9.38 (2026-12-21)
+- 雲端遊戲執行與擷取修復：`browser.py`（`ws-failed` 漸進退避 `5s→10s→30s` 與狀態日誌節流）、`BaseCombatTask.py`（雲端多連通塊保留最大面積並節流警告）、`BaseWWTask.py`（雲端領獎逾時 `45s` 與體力 OCR 異常低值複讀）、`TrayNotifier.py`（任務開始氣泡去重）。
+- 同步主上游 `okww v3.8.35 -> v3.8.37`：雲端瀏覽器視窗自動貼合一次（`src/cloud_window.py`）、聲骸主屬性區分「暴擊」與「暴擊傷害」、培養材料獎勵詳情不可讀時核對庫存、`DailyTask.py` 合併優先 `F4` 與瀏覽器標題/等級核對及「暫未開播」快速跳過。
+- 同步生態上游 `coco-ww v2.0.3 -> v2.0.6`（跳過 `MacroKit`、`dialogs.py` 與未發版 `v2.0.7`）：內建 OpenCC 繁轉簡字表（`ok/third_party/opencc_t2s.py`）、自動打本矩陣/深塔/海墟全面升級（詞條與讀怪、總分停手、預期重打與椰果軸保底、開場切 1 號位、結算停手、信物與返回海墟重打），並保留本專案 UI 與離線後備修補。
+
 ## v3.9.37 (2026-12-20)
 - 修復每日任務先約電台開啟邏輯（`src/task/DailyTask.py`）：優先按 `F4`，未離開大世界再回退 `Alt+點擊`（`try/finally` 確保釋放 `Alt`），並整合上游 `v3.8.35` 頁面辨識與跳過提示。
 - 修復雲端鳴潮 WebRTC 壓縮下協奏環誤判為 0（`src/task/BaseCombatTask.py`）：僅於 `is_browser()` 時啟用 `CLOUD_CON_COLOR_RELAX = 15` 與 `5x5` 閉運算，PC 端維持不變。

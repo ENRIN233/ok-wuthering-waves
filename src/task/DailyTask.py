@@ -18,6 +18,9 @@ from src.task.task_icons import task_icon
 
 logger = Logger.get_logger(__name__)
 
+BATTLE_PASS_TITLE = re.compile(r'^(?:先[约約][电電][台臺]|Pioneer\s*Podcast|先駆ラジオ)$', re.I)
+BATTLE_PASS_LEVEL = re.compile(r'^(?:Lv\.?\s*)?\d{1,3}$', re.I)
+BATTLE_PASS_CLOSED_TEXT = re.compile(r'暂未开播|暫未開播')
 CHECK_WEEKLY_GARDEN = 'Check Weekly Garden'
 AUTO_FARM_NIGHTMARE_NEST = 'Auto Farm all Nightmare Nest'
 MERGE_ECHO_IF_DISCARDED_OVER_1000 = 'Merge Echo If discarded > 1000'
@@ -307,10 +310,29 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         # A number alone can also appear over the world HUD.
         if self.in_team()[0] or self.in_world():
             return False
+        if self.is_browser():
+            if self.find_one(Labels.esc_setting):
+                return False
+            if len(self.ocr(0.048, 0.03, 0.23, 0.095, match=BATTLE_PASS_TITLE)) != 1:
+                return False
+            # The level badge sits to the left of the XP fraction.
+            return len(self.ocr(0.12, 0.17, 0.20, 0.26, match=BATTLE_PASS_LEVEL)) == 1
         return bool(self.ocr(0.2, 0.13, 0.32, 0.22, match=re.compile(r'\d+')))
 
+    def battle_pass_closed(self):
+        """检测先约电台赛季空窗期弹窗（暂未开播）。"""
+        if self.in_team()[0] or self.in_world():
+            return False
+        return bool(self.ocr(0.18, 0.28, 0.82, 0.65, match=BATTLE_PASS_CLOSED_TEXT))
+
+    def _terminal_battle_pass(self):
+        if not self.find_one(Labels.esc_setting):
+            return None
+        entries = self.ocr(0.40, 0.20, 0.94, 0.36, match=BATTLE_PASS_TITLE)
+        return entries[0] if len(entries) == 1 else None
+
     def _open_battle_pass(self):
-        """优先按 F4 打开先约电台（云游戏与 PC 均更稳），未离开大世界再回退 Alt+点击。"""
+        """优先按 F4 打开先约电台（云游戏与 PC 均更稳）；未离开大世界时浏览器改走终端、PC 回退 Alt+点击。"""
         self.ensure_main()
         if self.in_team_and_world():
             self.log_info('按 f4 打开先约电台')
@@ -318,32 +340,53 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             if self.wait_until(lambda: not self.in_team_and_world(), time_out=3.5, settle_time=0.5):
                 return True
         if self.in_team_and_world():
-            self.log_info('f4 未打开先约电台，回退 Alt+点击图标')
-            self.send_key_down('alt')
-            try:
-                self.sleep(0.15)
-                self.click_relative(0.86, 0.05)
-                self.sleep(0.1)
-            finally:
-                self.send_key_up('alt')
+            if self.is_browser():
+                self.log_info('f4 未打开先约电台，回退从终端打开')
+                self.send_key('esc')
+                entry = self.wait_until(self._terminal_battle_pass, time_out=5, settle_time=0.3)
+                if not entry:
+                    return False
+                # The icon is directly above its caption in the first row.
+                self.click(entry.center()[0], round(self.height * 0.19))
+            else:
+                self.log_info('f4 未打开先约电台，回退 Alt+点击图标')
+                self.send_key_down('alt')
+                try:
+                    self.sleep(0.15)
+                    self.click_relative(0.86, 0.05)
+                    self.sleep(0.1)
+                finally:
+                    self.send_key_up('alt')
             return bool(self.wait_until(lambda: not self.in_team_and_world(), time_out=3.5, settle_time=0.5))
         return True
 
     def claim_battle_pass(self):
         self.log_info(self.tr('battle pass'))
         opened = self._open_battle_pass()
+        state = None
         if opened:
-            opened = self.wait_until(self.battle_pass_open, time_out=10, settle_time=1)
-        if opened:
+            def _bp_ready():
+                if self.battle_pass_open():
+                    return 'open'
+                if self.battle_pass_closed():
+                    return 'closed'
+                return None
+            state = self.wait_until(_bp_ready, time_out=10, settle_time=1)
+        if state == 'open':
             self.click_relative(0.04, 0.3, after_sleep=1)
             self.click_relative(0.68, 0.91, hcenter=True, after_sleep=3)
             self.click_relative(0.04, 0.17, after_sleep=2)
             self.click_relative(0.68, 0.91, hcenter=True, after_sleep=2)
-            self.wait_until(self.battle_pass_open, time_out=10, settle_time=1)
-        else:
-            self.log_warning(self.tr('Battle Pass page not detected. Skipping rewards.'), screenshot=True)
+            self.wait_until(self.battle_pass_open, time_out=4, settle_time=1)
+            self.ensure_main()
+            return True
+        if state == 'closed':
+            self.log_info('先约电台当前暂未开播，跳过奖励领取。')
+            self.ensure_main()
+            return True
+        self.log_warning(self.tr('Battle Pass page not detected. Skipping rewards.'), screenshot=True)
         self.ensure_main()
-        return bool(opened)
+        return False
 
     def open_daily(self):
         self.log_info(self.tr('open_daily'))

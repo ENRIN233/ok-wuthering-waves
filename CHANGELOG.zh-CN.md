@@ -4,6 +4,21 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v3.9.38 (2026-12-21)
+- 云游戏运行与捕获修复：
+  - `ok/device/capture_methods/browser.py`：`ws-failed` 改为 `5s -> 10s -> 30s` 渐进退避、增加节流状态日志，`request()` 返回 `None` 时立即重置检测计时。
+  - `src/task/BaseCombatTask.py`：云游戏下 `count_rings()` 遇到双连通块时保留最大连通块估算进度（`is_full=False`），并将 `multiple rings` 警告节流为每 `5s` 一次。
+  - `src/task/BaseWWTask.py`：云游戏 `walk_to_treasure()` 单次超时放宽至 `45s`，`get_stamina()` 对可疑低值（`< 60`）间隔 `0.3s` 复读一次。
+  - `src/task/TrayNotifier.py`：对同一运行周期的任务去重，消除重复或结束前误弹「任务已开始」。
+- 同步主上游 `okww v3.8.35 -> v3.8.37` 增量：
+  - 新增云游戏窗口按渲染尺寸自动贴合一次（`src/cloud_window.py`、`src/globals.py`）。
+  - 批量修改声骸主属性精确区分「暴击」与「暴击伤害」，无法确认则停止（`src/task/ChangeEchoTask.py`）。
+  - 培养材料无法读取奖励详情时回培养目标页复核库存，无法确认增量即停（`src/task/CultivationTask.py`）。
+  - 函数级合并 `DailyTask.py`：保留优先按 `F4`，未离开大世界时浏览器改走终端、PC 回退 `Alt+点击`；合入浏览器先约电台标题与等级核对、新增「暂未开播」弹窗快速跳过，收尾复检超时收敛至 `4s`。
+- 同步生态上游 `coco-ww v2.0.3 -> v2.0.6` 增量（跳过 `MacroKit`、`ok/ui/qt/kit/dialogs.py` 与未发版 `v2.0.7`）：
+  - 内置 OpenCC 繁简字表兜底（`ok/third_party/opencc_t2s.py`、`ok/task/task.py`）。
+  - 自动打本全链路升级（矩阵/深塔/海墟 `src/endgame/*`、`src/task/{Matrix,Tower,Wastes}Task.py`、`src/task/arena_common.py`、`BaseCombatTask.py`、`BaseWWTask.py`、`BaseChar`/`Carlotta`/`Changli`、`CombatCheck.py`、`EndgameTab.py`）：怪词条与放大镜读怪、总分到 N 停、期望重打与椰果轴凹分保底、开打前切回 1 号位、结算页停手、海墟信物按伤害构成与剩余次数挑、返回海墟重打；保留本项目自有 UI、本地配队优先、`yamadafz` 镜像与离线兜底补丁。
+
 ## v3.9.37 (2026-12-20)
 - 修复日常任务先约电台打开逻辑（`src/task/DailyTask.py`）：优先按 `F4` 打开先约电台，未离开大世界再回退 `Alt+点击`（`try/finally` 确保释放 `Alt`），并合入上游 `v3.8.35` 的页面识别校验与跳过提示。
 - 修复云鸣潮 WebRTC 压缩下协奏环误判归零（`src/task/BaseCombatTask.py`）：仅在 `is_browser()` 时使用 `CLOUD_CON_COLOR_RELAX = 15`（6 属性两两零重叠最大容差）与 `5x5` 闭运算桥接 1~2px 断环，保留 3 点钟方向缺口校验，PC 端逻辑完全不变。

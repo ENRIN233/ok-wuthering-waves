@@ -3,6 +3,7 @@
 先给每份代码打分(evaluate), 同一支队的几份只留一份(best_per_team), 再按玩法分配:
 - 深塔: 只排深境区(稳定区、实验区难度低, 不排)。每层一支队, 角色疲劳够就能跨层复用;
   从最难的层往下, 每层挑还用得起的最高分队。残响、回音之塔复写了的层不用打, 但那几层用的人照样扣疲劳。
+  全自动分析(PlanOptions.tower_auto)看每层的怪和干扰, 要打的层放在一起排(tower_model)。
 - 终焉矩阵: 稳态协议、奇点扩张的疲劳分开算, 各排各的; 每人一点疲劳(上一队), 奶位两点(MATRIX_TWO_STAMINA, 用户 12-11)。
   稳态协议默认挑 3 支不超疲劳、总分最高的;
   奇点扩张尽量多出队(用户 12-09 要的): 先在有轴的队、内置标准队里挑不超疲劳、总分最高的几队(auto_teams),
@@ -15,7 +16,8 @@
 - 冥歌海墟: 页面上勾了的层(默认 9、10、11 层和无尽湍渊; 1~8 层勾了才排)每层上下半两支不重人的队,
   层和层之间能再用同样的人(没有疲劳)。上半进场协奏能量满, 自动只排内置代码; 下半和深塔一样轴能用。
   两半都能手选「原代码」或这队的轴(有的轴打得了上半)。
-  每队带的信物一起挑(wastes_tokens): 难的层先挑, 金色、紫色每个一期 2 次; 带得上对属性的金色信物的队加一点分。
+  每队带的信物一起挑(wastes_tokens, 按这队的伤害构成算谁乘得多): 难的层先挑, 金色、紫色每个一期 2 次;
+  带上金色信物的队加一点分。全自动分析照深塔的规矩算一支队值多少(wastes_model)。
 深塔、海墟排不上的位置也拿剩下的人凑数。凑数和按定位凑一样, 只在开了「没有现成的队时按定位凑」时用。
 用户可以给每个位置挑人(PlanOptions.teams, 三个人): 用这队自动用的那份轴(轮椅轴优先, 见 _axis_key), 没有轴就内置代码打;
 再给这格指定一份轴(PlanOptions.manual: 这队的某份轴, 或「原代码」NATIVE_PICK = 这队用内置代码)。
@@ -44,6 +46,7 @@
 实跑时以编队界面读到的剩余疲劳为准, 每层重排(plan_tower 的 fatigue 参数)。
 """
 import itertools
+import math
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
@@ -57,8 +60,8 @@ from src.endgame.axis_catalog import (
 )
 from src.endgame import wastes_tokens
 from src.endgame.characters import (
-    CHEAP_CHAINS, DUAL_MODES, ELEMENT_ZH, ROLE_ZH, ROVER, ROVER_FORMS, all_characters, matrix_stamina, member_zh,
-    rover_role, team_zh,
+    CHEAP_CHAINS, DUAL_MODES, ELEMENT_ZH, RELEASE_AFTER, ROLE_ZH, ROVER, ROVER_FORM_ZH, ROVER_FORMS, all_characters,
+    matrix_stamina, member_zh, rover_role, team_zh,
 )
 
 KIND_SCORES = {
@@ -132,8 +135,11 @@ WASTES_ENDLESS = 'endless'
 WASTES_LEVELS = tuple(range(1, 12))  # 1~6 禁忌海域, 7~11 再生海域
 WASTES_ALL_LEVELS = WASTES_LEVELS + (WASTES_ENDLESS,)
 WASTES_DEFAULT_LEVELS = (9, 10, 11, WASTES_ENDLESS)  # 前 8 层(复写的、常驻的)勾了才排
-WASTES_GOLD_BONUS = 10  # 这层带得上对这队属性的金色信物: 差不多的两支队先挑它
-WASTES_RESIST_PENALTY = 30  # 这半场的怪抗这队主C的属性(打本时读到的)
+WASTES_GOLD_BONUS = 10  # 按配队表: 这层带上金色信物(对这队有用才挑它): 差不多的两支队先挑它
+WASTES_RESIST_PENALTY = 30  # 按配队表: 这半场的怪抗这队主C的属性(打本时读到的)
+# 一半以上的怪抗主C的属性才算逆抗性(扣上面的分 / 全自动分析扣 RESISTED); 「怪物特性」写了抗性的半场是全抗。
+# 无尽湍渊这种写「无」的半场怪各是各的属性(放大镜里看), 用户 12-21: 抗冰的怪多就别上冰队, 抗暗的只有一只上暗队问题不大
+WASTES_MAJORITY = 0.5
 
 # 挑互不重人的几支队: 限了队数时只在分最高的这么多支里搜(再往后都是按定位凑的, 差别不大);
 # 最多试这么多步, 超了用试过的里最好的(第一条路就是一队队挑最强的, 不会比那差)
@@ -163,9 +169,16 @@ class PlanOptions:
     matrix_stable: bool = True  # 排不排稳态协议(会复写, 页面上默认不打, 见 settings.OPTIONS_DEFAULT)
     wastes_levels: tuple = WASTES_DEFAULT_LEVELS  # 海墟排哪几层(层号, 无尽湍渊是 WASTES_ENDLESS)
     wastes_tokens: dict = field(default_factory=dict)  # 海墟每格带哪个信物 {slot_id: 全名}; 没有 = 自动挑
-    wastes_gold: tuple = ()  # 本期金色信物从左到右 ((游戏里的名字, 属性), …)(打本时读到的); 没有 = 不知道
+    wastes_gold: tuple = ()  # 本期金色信物从左到右 ((游戏里的名字, 说明), …)(打本时读到的 / 内置的); 没有 = 不知道
     wastes_resist: dict = field(default_factory=dict)  # 海墟每格的怪抗什么属性 {slot_id: (属性, …)}(打本时读到的)
-    tower_effects: dict = field(default_factory=dict)  # 深塔每层的深境干扰 {slot_id: tower_run.FloorEffect}(打本时读到的)
+    # 「怪物特性」写「无」的格(无尽湍渊)每只怪的属性 {slot_id: (wastes_run.Monster, …)}(打本时在放大镜里读到的)
+    wastes_monsters: dict = field(default_factory=dict)
+    wastes_features: dict = field(default_factory=dict)  # 海墟每格的海域特性原文 {slot_id: 原文}(打本时读到的)
+    wastes_uses: dict = field(default_factory=dict)  # 这期金色、紫色信物还剩几次 {全名: 次数}(打本时在信物一览读到的); 没读到的按 2 次
+    # 全自动分析: 深塔怪的抗性、主C命座、疲劳一起算, 要打的层放在一起排(tower_model); 海墟照同样的规矩挑队(wastes_model)
+    tower_auto: bool = False
+    rover_form: Elements | None = None  # 漂泊者现在是哪个形态(打本时在角色列表上读到的): 要别的形态的队不排
+    tower_effects: dict = field(default_factory=dict)  # 深塔每层的怪和深境干扰 {slot_id: tower_run.FloorEffect}(打本时读到的)
 
 
 @dataclass
@@ -197,13 +210,17 @@ class Candidate:
 
 @lru_cache(maxsize=1)
 def release_rank():
-    """角色登记顺序(大体就是出场顺序) -> 0~1, 越新越大。"""
+    """角色登记顺序(大体就是出场顺序, 对不上的照 characters.RELEASE_AFTER 挪) -> 0~1, 越新越大。"""
     from src.char.CharFactory import char_dict
     order = []
     for info in char_dict.values():
         name = info['cls'].__name__
         if name not in order:
             order.append(name)
+    for name, before in RELEASE_AFTER.items():
+        if name in order and before in order:
+            order.remove(name)
+            order.insert(order.index(before) + 1, name)
     last = max(len(order) - 1, 1)
     return {name: index / last for index, name in enumerate(order)}
 
@@ -258,6 +275,9 @@ def evaluate(entry, roster, mode, options=None):
     if missing:
         candidate.excluded = f'没有{team_zh(missing, form)}'
         return candidate
+    if ROVER in entry.members and form is not None and options.rover_form not in (None, form):
+        candidate.excluded = f'漂泊者现在是{ROVER_FORM_ZH.get(options.rover_form, "别的形态")}'
+        return candidate
     if entry.kind == KIND_FARM:
         candidate.excluded = '刷图轴(4C/速刷), 打本不用'
         return candidate
@@ -306,9 +326,10 @@ def evaluate(entry, roster, mode, options=None):
         warnings.append('说明里没认出号位, 按辅助→副C→主C排的, 开打前对一下说明')
     if entry.runs_custom_code and ROVER in entry.members and form is None:
         warnings.append('说明里没认出漂泊者用哪个形态, 开打前对一下说明')
+    modes = entry.play_modes
     for name in entry.members:
-        if entry.runs_custom_code and name in DUAL_MODES and name not in entry.char_modes:
-            hints.append(f'说明里没写{member_zh(name)}用哪个模态, 自动编队不切(按游戏里现在的)')
+        if name in DUAL_MODES and name not in modes:
+            hints.append(f'{member_zh(name)}用哪个模态定不下来, 自动编队不切(按游戏里现在的)')
     if entry.note:
         hints.append(entry.note)
     candidate.score = score
@@ -764,34 +785,6 @@ def tower_floors(towers=TOWER_ORDER, costs=None):
             for floor, cost in sorted(costs.get(tower, {}).items())]
 
 
-# 每层的深境干扰(tower_run.FloorEffect): 主C属性抗性降低 / 伤害提升的加分、抗性提升的扣分, 队伍体系对上说明里的
-# 体系加分。抗性 ±10% 差不多顶小半链, 所以只在命座差不多的队之间换(主C 差一链是 CORE_CHAIN_WEIGHT)
-TOWER_FAVOR_BONUS = 100
-TOWER_RESIST_PENALTY = 150
-TOWER_SYSTEM_BONUS = 100
-
-
-def tower_affinity(candidate, floor_key, options):
-    """这支队打这一层的加减分(没读到这层的深境干扰 0)。"""
-    effect = (options.tower_effects or {}).get(slot_id(floor_key))
-    if effect is None:
-        return 0.0
-    element = team_element(candidate.members, candidate.entry.rover_form)
-    value = 0.0
-    if element is not None and element in effect.favored:
-        value += TOWER_FAVOR_BONUS
-    if element is not None and element in effect.disfavored:
-        value -= TOWER_RESIST_PENALTY
-    if effect.systems:
-        from src.endgame.matrix_model import team_systems  # matrix_model 引用了这里, 用到时再引
-        order = candidate.order or candidate.members
-        mine = {system for system, weight in team_systems(order, candidate.entry.rover_form, candidate.entry.char_modes)
-                if weight >= 1.0}
-        if mine & set(effect.systems):
-            value += TOWER_SYSTEM_BONUS
-    return value
-
-
 def _floor_difficulty(floor):
     # 深境之塔最难、扣得最多, 先给它挑; 同一座塔越高越难; 一样难的残响之塔先
     tower_rank = TOWER_ORDER.index(floor.tower) if floor.tower in TOWER_ORDER else len(TOWER_ORDER)
@@ -819,13 +812,14 @@ def _copy_teams_of(copy_teams, tower):
     return teams
 
 
-def plan_tower(entries, roster, options=None, floors=None, fatigue=None, budget=TOWER_FATIGUE):
+def plan_tower(entries, roster, options=None, floors=None, fatigue=None, held=None, budget=TOWER_FATIGUE):
     """深塔(深境区): 每层一支队。
 
     options.tower_copy: 残响、回音之塔复写到第几层。复写的层不用打, 但那几层用的人照样扣疲劳:
     填了复写的队(options.copy_teams, 一到三个人)就照填的扣; 没填的不扣, 计划里写明那几层的疲劳没算
     (实机看到复写的队常是另外的一两个人, 猜不出来, 不猜)。
     fatigue = 游戏里读到的剩余疲劳 {类名: 点数}(没给的人按 budget 算); 读到的已经扣过复写的, 不再扣。
+    held = {TowerFloor: 这层现在的记录是谁打的}: 他们重打自己那层不再扣疲劳(只有全自动分析看)。
     """
     options = options or PlanOptions()
     candidates, excluded, choices, natives = _prepare(entries, roster, MODE_TOWER, options)
@@ -876,14 +870,18 @@ def plan_tower(entries, roster, options=None, floors=None, fatigue=None, budget=
                                            for have, names in sorted(short.items())),)
         if notes:
             issues[floor] = notes
+    if options.tower_auto:
+        from src.endgame.tower_model import assign  # tower_model 引用了这里, 用到时再引
+        open_floors = [floor for floor in fight if floor not in chosen and floor not in native_floors]
+        for floor, candidate in assign(candidates, open_floors, left, options.tower_effects, roster, held).items():
+            for name in set(candidate.members) - set((held or {}).get(floor, ())):
+                left[name] = left.get(name, 0) - floor.cost
+            chosen[floor] = candidate
     owned = roster.owned_classes()
     for floor in sorted(fight, key=_floor_difficulty, reverse=True):
         if floor in chosen:
             continue
-        pool = natives if floor in native_floors else candidates
-        if options.tower_effects:  # 读到了每层的深境干扰: 这层属性、体系对上的先挑(排序稳定, 一样的照原来先后)
-            pool = sorted(pool, key=lambda item: item.score + tower_affinity(item, floor.key, options), reverse=True)
-        for candidate in pool:
+        for candidate in natives if floor in native_floors else candidates:
             if all(left.get(name, 0) >= floor.cost for name in candidate.members):
                 for name in candidate.members:
                     left[name] -= floor.cost
@@ -898,12 +896,12 @@ def plan_tower(entries, roster, options=None, floors=None, fatigue=None, budget=
                     left[name] -= floor.cost
                 chosen[floor] = fill[0]
 
-    hints = {}  # 手选的、只剩这队能上的: 主C属性正好是这层抗性提升的, 提示一下(和海墟「这半场的怪抗…」一样)
+    hints = {}  # 只剩逆抗性的队能上的提示一下(和海墟「这半场的怪抗…」一样)
     for floor, candidate in chosen.items():
         effect = (options.tower_effects or {}).get(slot_id(floor.key))
         element = team_element(candidate.members, candidate.entry.rover_form)
-        if effect is not None and element is not None and element in effect.disfavored:
-            hints[floor] = (f'这层{ELEMENT_ZH.get(element, element)}抗性提升',)
+        if effect is not None and element is not None and element in effect.resisted:
+            hints[floor] = (f'这层的怪抗{ELEMENT_ZH.get(element, element)}',)
 
     plan = ModePlan(MODE_TOWER, candidates=candidates, excluded=excluded, choices=choices)
     for tower in TOWER_ORDER:
@@ -1253,6 +1251,8 @@ class Pools:
     notes: dict = field(default_factory=dict)
     roster: object = None  # 凑数用(剩下的人凑一队)
     options: object = None
+    # 能用的椰果(进阶)轴(每份最新版, 分高的在前; 没开「允许进阶轴」就没有): 矩阵全自动分析拿来先凹分、轮椅轴保底
+    advanced: list = field(default_factory=list)
 
 
 def candidate_pools(entries, roster, mode, options=None):
@@ -1260,7 +1260,11 @@ def candidate_pools(entries, roster, mode, options=None):
     options = options or PlanOptions()
     ranked, _excluded, choices, natives = _prepare(entries, roster, mode, options)
     manual, notes = _manual_choices(options, choices, roster, mode)
-    return Pools(ranked=ranked, natives=natives, manual=manual, notes=notes, roster=roster, options=options)
+    advanced = sorted((candidate for candidate in choices
+                       if candidate.entry.kind == KIND_ADVANCED and not candidate.superseded),
+                      key=_rank_key, reverse=True)
+    return Pools(ranked=ranked, natives=natives, manual=manual, notes=notes, roster=roster, options=options,
+                 advanced=advanced)
 
 
 def wastes_levels(options=None):
@@ -1284,67 +1288,77 @@ def _wastes_difficulty(level):
     return -1 if level == WASTES_ENDLESS else level
 
 
+def wastes_resist_share(options, slot, element):
+    """这一格有几成的怪抗这个属性: 「怪物特性」写了这个抗性的 1.0; 写「无」的(无尽湍渊)按放大镜里每只怪的属性数
+    (怪抗自己的属性, options.wastes_monsters); 没读到 0。"""
+    if element is None:
+        return 0.0
+    if element in (options.wastes_resist or {}).get(slot, ()):
+        return 1.0
+    monsters = (options.wastes_monsters or {}).get(slot, ())
+    if not monsters:
+        return 0.0
+    return sum(monster.element == element for monster in monsters) / len(monsters)
+
+
 def _wastes_resisted(candidate, slot, options):
-    element = team_element(candidate.members, candidate.entry.rover_form)
-    return element is not None and element in (options.wastes_resist or {}).get(slot, ())
+    """这支队的主C算不算逆这一格的抗性(一半以上的怪抗他): 返回抗他的怪占几成, 不算返回 0。"""
+    share = wastes_resist_share(options, slot, team_element(candidate.members, candidate.entry.rover_form))
+    return share if share >= WASTES_MAJORITY else 0.0
 
 
-def _wastes_tokens_for(pair, slots, supply, tokens, options, endless, honored=frozenset()):
-    """一层两支队带的信物: 两种先后都试, 金色信物带得多的那种。返回 (加分, [(Token, 提示)], 用完的次数)。
-    honored = 用户自己挑了信物、次数先留给他的格子(不再从 supply 里扣)。"""
+def _wastes_tokens_for(pair, slots, supply, tokens, options, endless, model, honored=frozenset()):
+    """一层两支队带的信物(各按自己的伤害构成挑, wastes_tokens.choose): 两种先后都试, 加分多的那种(一样多看两队一共多打
+    多少)。返回 (加分, [(Token, 提示)], 用完的次数)。honored = 用户自己挑了信物、次数先留给他的格子(不再从 supply 里扣)。
+    model = wastes_model.WastesModel(伤害构成、加分怎么算)。"""
     best = None
     for order in ((0, 1), (1, 0)):
         left = dict(supply)
-        chosen = [None, None]
+        chosen = [(None, ''), (None, '')]
         for index in order:
             candidate = pair[index]
             if candidate is None:
-                chosen[index] = (None, '')
                 continue
             wanted = (options.wastes_tokens or {}).get(slots[index], wastes_tokens.AUTO)
             if slots[index] in honored:
                 chosen[index] = (wastes_tokens.find_token(wanted, tokens), '')
                 continue
-            element = team_element(candidate.members, candidate.entry.rover_form)
-            token, note = wastes_tokens.choose(element, left, tokens, wanted, endless)
+            token, note = wastes_tokens.choose(model.damage(candidate), left, tokens, wanted, endless)
             wastes_tokens.spend(token, left, endless)
             chosen[index] = (token, note)
-        bonus = sum(WASTES_GOLD_BONUS for token, _note in chosen if token is not None and token.tier == wastes_tokens.GOLD)
-        if best is None or bonus > best[0]:
-            best = (bonus, chosen, left)
-    return best
+        carried = [(candidate, token) for candidate, (token, _note) in zip(pair, chosen) if candidate is not None]
+        bonus = sum(model.token_bonus(candidate, token) for candidate, token in carried)
+        gains = sum(math.log(model.gain(candidate, token)) for candidate, token in carried)
+        key = (round(bonus, 6), round(gains, 6))
+        if best is None or key > best[0]:
+            best = (key, bonus, chosen, left)
+    return best[1:]
 
 
-def _wastes_value(candidate, slot, options):
-    return candidate.score - (WASTES_RESIST_PENALTY if _wastes_resisted(candidate, slot, options) else 0)
-
-
-def _wastes_pair(uppers, lowers, slots, supply, tokens, options, endless, honored=frozenset()):
-    """同一层上下半两支不重人的队, 总分(队的分 + 金色信物加分 - 抗性扣分)最高的: (上半, 下半, 信物) 或 None。"""
-    uppers = sorted(uppers, key=lambda candidate: _wastes_value(candidate, slots[0], options), reverse=True)
-    lowers = sorted(lowers, key=lambda candidate: _wastes_value(candidate, slots[1], options), reverse=True)
-    most = 2 * WASTES_GOLD_BONUS
+def _wastes_pair(uppers, lowers, slots, supply, tokens, options, endless, model, honored=frozenset()):
+    """同一层上下半两支不重人的队, 总分(这支队打这格值多少 + 信物加分, 见 wastes_model)最高的:
+    (上半, 下半, 信物, 用完的次数) 或 None。"""
+    uppers = sorted(uppers, key=lambda candidate: model.top(candidate, slots[0]), reverse=True)
+    lowers = sorted(lowers, key=lambda candidate: model.top(candidate, slots[1]), reverse=True)
     best, best_value = None, None
     for upper in uppers:
-        upper_value = _wastes_value(upper, slots[0], options)
-        if best_value is not None and lowers \
-                and upper_value + _wastes_value(lowers[0], slots[1], options) + most <= best_value:
+        upper_top = model.top(upper, slots[0])
+        if best_value is not None and lowers and upper_top + model.top(lowers[0], slots[1]) <= best_value:
             break
         for lower in lowers:
-            lower_value = _wastes_value(lower, slots[1], options)
-            if best_value is not None and upper_value + lower_value + most <= best_value:
+            if best_value is not None and upper_top + model.top(lower, slots[1]) <= best_value:
                 break
             if not set(upper.members).isdisjoint(lower.members):
                 continue
-            bonus, chosen, left = _wastes_tokens_for((upper, lower), slots, supply, tokens, options, endless,
+            bonus, chosen, left = _wastes_tokens_for((upper, lower), slots, supply, tokens, options, endless, model,
                                                      honored)
-            value = upper_value + lower_value + bonus
+            value = model.value(upper, slots[0]) + model.value(lower, slots[1]) + bonus
             if best_value is None or value > best_value:
                 best, best_value = (upper, lower, chosen, left), value
     return best
 
 
-def _plan_wastes_level(level, manual, notes, candidates, natives, tokens, supply, roster, options,
+def _plan_wastes_level(level, manual, notes, candidates, natives, tokens, supply, roster, options, model,
                        honored=frozenset()):
     """排一层的上下半: {位置键: dict(candidate, manual, issues, hints, native_pick, token, token_note) 或 dict(reason)}。
     手选的照放(上下半重人照放, 下半标出来); 上半自动只在内置代码的队里挑, 下半选了「原代码」的也是。"""
@@ -1369,18 +1383,22 @@ def _plan_wastes_level(level, manual, notes, candidates, natives, tokens, supply
         if clash:
             form = fixed[1].entry.rover_form
             issues[1] = issues.get(1, ()) + (f'和上半重人: ' + '、'.join(member_zh(name, form) for name in clash),)
-    uppers = [fixed[0]] if 0 in fixed else natives[:PACK_POOL]
-    lowers = [fixed[1]] if 1 in fixed else (natives if native_lower else candidates)[:PACK_POOL]
+    def pool(items, index):
+        """自动挑的候选: 全自动分析按这格值多少先排一遍再截(按配队表本来就按分排好了)。"""
+        return model.pool(items, slots[index], PACK_POOL) if model.auto else items[:PACK_POOL]
+
+    uppers = [fixed[0]] if 0 in fixed else pool(natives, 0)
+    lowers = [fixed[1]] if 1 in fixed else pool(natives if native_lower else candidates, 1)
     endless = level == WASTES_ENDLESS
     if 0 in fixed and 1 in fixed:
         _bonus, chosen, left = _wastes_tokens_for((fixed[0], fixed[1]), slots, supply, tokens, options, endless,
-                                                  honored)
+                                                  model, honored)
         best = (fixed[0], fixed[1], chosen, left)
     else:
-        best = _wastes_pair(uppers, lowers, slots, supply, tokens, options, endless, honored)
+        best = _wastes_pair(uppers, lowers, slots, supply, tokens, options, endless, model, honored)
     if best is None:
         best = _wastes_single(uppers, lowers, fixed, slots, supply, tokens, roster, options, endless, native_lower,
-                              honored)
+                              model, honored)
     result = {}
     upper, lower, chosen, left = best
     supply.clear()
@@ -1392,9 +1410,9 @@ def _plan_wastes_level(level, manual, notes, candidates, natives, tokens, supply
             result[key] = {'reason': '; '.join(issues.get(index, ()) + (reason,))}
             continue
         hints = ()
-        if _wastes_resisted(candidate, slots[index], options):
-            element = team_element(candidate.members, candidate.entry.rover_form)
-            hints += (f'这半场的怪抗{ELEMENT_ZH.get(element, "")}',)
+        if share := _wastes_resisted(candidate, slots[index], options):
+            element = ELEMENT_ZH.get(team_element(candidate.members, candidate.entry.rover_form), '')
+            hints += (f'这半场的怪抗{element}' if share >= 1 else f'这半场多数怪抗{element}',)
         token, token_note = chosen[index]
         result[key] = {'candidate': candidate, 'manual': index in fixed, 'issues': issues.get(index, ()),
                        'hints': hints + ((token_note,) if token_note else ()),
@@ -1402,7 +1420,7 @@ def _plan_wastes_level(level, manual, notes, candidates, natives, tokens, supply
     return result
 
 
-def _wastes_single(uppers, lowers, fixed, slots, supply, tokens, roster, options, endless, native_lower,
+def _wastes_single(uppers, lowers, fixed, slots, supply, tokens, roster, options, endless, native_lower, model,
                    honored=frozenset()):
     """凑不出两支不重人的(人少、手选的占了人): 先保住手选的, 再挑分高的一支, 另一半用剩下的人凑数(开着按定位凑时)。"""
     def disjoint(pool, other):
@@ -1411,10 +1429,10 @@ def _wastes_single(uppers, lowers, fixed, slots, supply, tokens, roster, options
     upper = fixed.get(0)
     lower = fixed.get(1)
     if upper is None and lower is None:
-        top_upper = max(uppers, key=lambda candidate: _wastes_value(candidate, slots[0], options), default=None)
-        top_lower = max(lowers, key=lambda candidate: _wastes_value(candidate, slots[1], options), default=None)
-        if top_upper is not None and (top_lower is None or _wastes_value(top_upper, slots[0], options)
-                                      >= _wastes_value(top_lower, slots[1], options)):
+        top_upper = max(uppers, key=lambda candidate: model.value(candidate, slots[0]), default=None)
+        top_lower = max(lowers, key=lambda candidate: model.value(candidate, slots[1]), default=None)
+        if top_upper is not None and (top_lower is None or model.value(top_upper, slots[0])
+                                      >= model.value(top_lower, slots[1])):
             upper = top_upper
         else:
             lower = top_lower
@@ -1436,13 +1454,15 @@ def _wastes_single(uppers, lowers, fixed, slots, supply, tokens, roster, options
                 upper = filled[0]
             else:
                 lower = filled[0]
-    _bonus, chosen, left = _wastes_tokens_for((upper, lower), slots, supply, tokens, options, endless, honored)
+    _bonus, chosen, left = _wastes_tokens_for((upper, lower), slots, supply, tokens, options, endless, model, honored)
     return upper, lower, chosen, left
 
 
 def _wastes_reserve(levels, tokens, options):
-    """用户自己挑的金色/紫色信物先留出次数(难的层先, 每个最多 2 次): 返回 (自动挑还能用的次数, 留到了的格子)。
-    超出 2 次的那几格不留, 排的时候照常按次数挑(用完了提示换成别的)。"""
+    """用户自己挑的金色/紫色信物先留出次数(难的层先, 每个最多还剩的次数: 打本时读到的 options.wastes_uses, 没读到按 2 次):
+    返回 (自动挑还能用的次数, 留到了的格子)。超出次数的那几格不留, 排的时候照常按次数挑(用完了提示换成别的)。"""
+    start = {name: count for name, count in (options.wastes_uses or {}).items()
+             if isinstance(count, int) and 0 <= count <= wastes_tokens.LIMITED_USES}
     used, honored = {}, set()
     for level in sorted(levels, key=_wastes_difficulty, reverse=True):
         if level == WASTES_ENDLESS:
@@ -1450,7 +1470,8 @@ def _wastes_reserve(levels, tokens, options):
         for half in WASTES_HALVES:
             slot = slot_id(wastes_slot(level, half)[1])
             token = wastes_tokens.find_token((options.wastes_tokens or {}).get(slot), tokens)
-            if token is None or not token.limited or used.get(token.name, 0) >= wastes_tokens.LIMITED_USES:
+            if token is None or not token.limited \
+                    or used.get(token.name, 0) >= start.get(token.name, wastes_tokens.LIMITED_USES):
                 continue
             used[token.name] = used.get(token.name, 0) + 1
             honored.add(slot)
@@ -1460,24 +1481,27 @@ def _wastes_reserve(levels, tokens, options):
                 slot = slot_id(wastes_slot(level, half)[1])
                 if wastes_tokens.find_token((options.wastes_tokens or {}).get(slot), tokens) is not None:
                     honored.add(slot)
-    supply = {name: wastes_tokens.LIMITED_USES - count for name, count in used.items()}
+    supply = dict(start)
+    supply.update({name: start.get(name, wastes_tokens.LIMITED_USES) - count for name, count in used.items()})
     return supply, frozenset(honored)
 
 
 def plan_wastes(entries, roster, options=None):
     """冥歌海墟: 勾了的层(默认 9、10、11 层和无尽湍渊)每层上下半两支不重人的队; 层和层之间能再用同样的人。
-    上半自动只用内置代码, 下半轴也能用; 每队带的信物一起挑: 难的层先挑, 金色、紫色每个按一期 2 次算
-    (无尽湍渊不限), 带得上金色信物的队加一点分。"""
+    上半自动只用内置代码, 下半轴也能用; 每队带的信物一起挑(按这队的伤害构成): 难的层先挑, 金色、紫色每个一期 2 次,
+    按这期还剩的次数算(打本时读到的 options.wastes_uses; 无尽湍渊不限)。一支队打一格值多少见 wastes_model。"""
+    from src.endgame.wastes_model import WastesModel  # wastes_model 引用了这里, 用到时再引
     options = options or PlanOptions()
     candidates, excluded, choices, natives = _prepare(entries, roster, MODE_WASTES, options)
     manual, notes = _manual_choices(options, choices, roster, MODE_WASTES)
     tokens = wastes_tokens.catalog(options.wastes_gold)
+    model = WastesModel(candidates, roster, options, tokens)
     levels = wastes_levels(options)
     supply, honored = _wastes_reserve(levels, tokens, options)
     rows = {}
     for level in sorted(levels, key=_wastes_difficulty, reverse=True):
         rows.update(_plan_wastes_level(level, manual, notes, candidates, natives, tokens, supply, roster, options,
-                                       honored))
+                                       model, honored))
     plan = ModePlan(MODE_WASTES, candidates=candidates, excluded=excluded, choices=choices)
     for level in levels:
         for half in WASTES_HALVES:

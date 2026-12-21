@@ -4,6 +4,21 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.38 (2026-12-21)
+- Cloud-game runtime and capture fixes:
+  - Progressive `ws-failed` retry backoff (`5s -> 10s -> 30s`), throttled status logs, and immediate reset on `None` response in `ok/device/capture_methods/browser.py`.
+  - Keep largest ring component area (with `is_full=False`) and throttle multi-ring warnings to once per 5s in cloud mode (`src/task/BaseCombatTask.py`).
+  - Relax `walk_to_treasure()` timeout to `45s` in cloud mode and recheck suspicious low `get_stamina()` OCR values (`< 60`) once (`src/task/BaseWWTask.py`).
+  - Deduplicate repeated `任务已开始` tray bubbles per active task cycle (`src/task/TrayNotifier.py`).
+- Synced `okww` `v3.8.35 -> v3.8.37` deltas:
+  - Fit cloud browser window once using measured renderer geometry (`src/cloud_window.py`, `src/globals.py`).
+  - Distinguish `暴击` from `暴击伤害` and stop if Echo main stat selection cannot be verified (`src/task/ChangeEchoTask.py`).
+  - Recheck cultivation stock on unreadable reward details and stop if increase cannot be confirmed (`src/task/CultivationTask.py`).
+  - Merged `DailyTask.py`: keep `F4` first, fall back to Terminal in browser mode or `Alt+click` on PC, verify Battle Pass title & level beside XP bar, detect off-season `暂未开播` popup to skip cleanly, and shorten post-claim recheck timeout to `4s`.
+- Synced `coco-ww` `v2.0.3 -> v2.0.6` deltas (excluding `MacroKit`, `ok/ui/qt/kit/dialogs.py`, and unreleased `v2.0.7`):
+  - Built-in OpenCC Traditional-to-Simplified fallback table (`ok/third_party/opencc_t2s.py`, `ok/task/task.py`).
+  - Auto-endgame upgrades across Matrix, Tower, and Wastes (`src/endgame/*`, `src/task/{Matrix,Tower,Wastes}Task.py`, `src/task/arena_common.py`, `src/task/BaseCombatTask.py`, `src/task/BaseWWTask.py`, `src/char/{BaseChar,Carlotta,Changli}.py`, `src/combat/CombatCheck.py`, `src/gui/EndgameTab.py`): enemy affix & monster element reading, target score stop, expected-gain/coco-axis retries, opener slot-1 check, `stop_after_fight()` result detection, Wastes token damage-profile scoring & remaining-use tracking, and `返回海墟` recovery, while preserving fork-specific UI, local-team priority, `yamadafz` mirror, and offline fallback patches.
+
 ## v3.9.37 (2026-12-20)
 - Fixed Battle Pass opening in DailyTask (`src/task/DailyTask.py`): try pressing `F4` first before falling back to `Alt+click` (wrapped in `try/finally` to always release `Alt`), and log a clear warning when the Battle Pass page is not detected (merged with upstream `v3.8.35`).
 - Fixed Concerto ring detection under cloud-game WebRTC compression (`src/task/BaseCombatTask.py`): added `CLOUD_CON_COLOR_RELAX = 15` (non-overlapping across all 6 element ranges) and a `5x5` closing kernel when `is_browser()` is true, keeping PC behavior unchanged.

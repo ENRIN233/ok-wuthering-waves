@@ -4,6 +4,11 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## v3.9.38 (2026-12-21)
+- 클라우드 게임 캡처/실행 수정: `browser.py`(`ws-failed` 점진적 백오프 `5s→10s→30s` 및 로그 스로틀), `BaseCombatTask.py`(다중 링 시 최대 면적 유지 및 경고 스로틀), `BaseWWTask.py`(보상 이동 제한 `45s`, 스태미나 이상 저값 재확인), `TrayNotifier.py`(시작 알림 중복 제거).
+- 메인 업스트림 `okww v3.8.35 -> v3.8.37` 동기화: 클라우드 창 1회 자동 맞춤(`src/cloud_window.py`), 에코 주옵션 치명타/치명타 피해 구분, 육성 재료 재고 재확인, `DailyTask.py` `F4` 우선·제목/레벨 검증·비시즌 팝업 건너뛰기.
+- 생태 업스트림 `coco-ww v2.0.3 -> v2.0.6` 증분 이식(`MacroKit`, `dialogs.py`, 미출시 `v2.0.7` 제외): 내장 OpenCC 번체→간체 표(`ok/third_party/opencc_t2s.py`), 자동 엔드게임(매트릭스/탑/폐허 적 분석·목표 점수 중단·기대치 재도전·1번 슬롯 복귀·결과화면 정지·토큰 최적화) 통합.
+
 ## v3.9.37 (2026-12-20)
 - 일일 임무 선약 방송국 열기 수정(`src/task/DailyTask.py`): `F4`를 먼저 시도하고 실패 시 `Alt+클릭`으로 폴백(`try/finally`로 `Alt` 해제 보장), 업스트림 `v3.8.35` 화면 확인 및 건너뜀 알림 통합.
 - 클라우드 WebRTC 압축 환경에서 협주 고리 오판 수정(`src/task/BaseCombatTask.py`): `is_browser()`일 때만 `CLOUD_CON_COLOR_RELAX = 15` 및 `5x5` 닫기 커널 적용(PC 동작 불변).
