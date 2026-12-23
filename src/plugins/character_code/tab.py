@@ -149,6 +149,7 @@ EXTRA_ZH_NAMES = {
     "Qingxiao": "清霄",
     "Lily": "莉莉",
     "Lili": "莉莉",
+    "Anna": "安娜",
 }
 
 

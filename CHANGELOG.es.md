@@ -4,6 +4,10 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.40 (2026-12-23)
+- Se corrigieron dos casos en los que el planificador de endgame ocultaba ejes locales: los ejes avanzados locales siguen visibles aunque «permitir avanzados» esté desactivado, y la versión local activa tiene prioridad sobre versiones más nuevas del taller no descargadas manteniendo ambas en el selector manual.
+- Se añadió la traducción al chino para Anna (`Anna -> 安娜`).
+
 ## v3.9.39 (2026-12-23)
 - Cambios de `okww v3.8.37 -> v4.0.1` (se conservan `GalGameTask`/`RahaiBlocksTask`, se omite `src/user_data_transfer.py`): ocultar cursor y clic central sin mover en la nube, espera de actualizaciones con reconexión, recompensas de versión y confirmación del pase gratuito, verificación de reintento del Explorador sin nombre y ajuste de Aemeath con sanador único.
 - Correcciones no-UI de `ok-script 3.0.29 -> 3.0.34` (`CoIncrementMTAUsage` para evitar cierres al reiniciar WGC, soporte WebRTC sin WGC y propagación de `task_exit_code`).

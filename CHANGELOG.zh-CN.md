@@ -4,6 +4,12 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v3.9.40 (2026-12-23)
+- 修复自动打本排查出的两处本地轴被隐藏/顶掉的问题（以爱琳莫本地预设复现）：
+  - 未勾选「允许进阶轴」时，不再把本地已有的进阶/椰果轴（`entry.local_folder` 存在，如 `爱琳莫基础4R2进阶轴`）排除掉，确保其在「本地配队」和「用哪份轴」下拉中可见并可手选（未下载的工坊进阶轴仍保持排除，`src/endgame/planner.py`）。
+  - 版本去重时本地正在生效的代码（`is_live=True`）优先于工坊未下载的新版本，且手选下拉同时保留本地最高版与工坊最高版（如本地 `3.1.0` 与工坊 `3.2.0` 并存可见，`src/endgame/planner.py`、`src/gui/EndgameTab.py`）。
+- 补齐安娜中文汉化（`src/plugins/character_code/tab.py` 的 `EXTRA_ZH_NAMES` 及 `i18n/zh_CN`、`i18n/zh_TW` 的 `.po`/`.mo` 补充 `Anna -> 安娜`）。
+
 ## v3.9.39 (2026-12-23)
 - 合并主上游 `okww v3.8.37 -> v4.0.1` 增量（保留 `GalGameTask` 与 `RahaiBlocksTask`，跳过暂未接 UI 的 `src/user_data_transfer.py`）：
   - 云游戏默认隐藏鼠标指针且中键重置视角不移动指针（`src/cloud_input.py`、`src/globals.py`、`config.py`、`src/task/BaseWWTask.py`，可在云游戏设置单独关闭）。

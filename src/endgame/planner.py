@@ -285,13 +285,15 @@ def evaluate(entry, roster, mode, options=None):
         # 工坊里有说明只写了「3」「11」的测试包
         candidate.excluded = '说明太少, 看不出是什么轴'
         return candidate
-    if entry.kind == KIND_ADVANCED and not options.allow_advanced:
+    if entry.kind == KIND_ADVANCED and not options.allow_advanced and not entry.local_folder:
         candidate.excluded = '进阶/椰果轴, 没开「允许进阶轴」'
         return candidate
     if entry.kind in (KIND_GENERIC, KIND_FILL) and not options.allow_generic:
         candidate.excluded = '没开「按定位凑队」'
         return candidate
     warnings, hints = [], []
+    if entry.kind == KIND_ADVANCED and not options.allow_advanced and entry.local_folder:
+        hints.append('进阶/椰果轴(本地已有, 保留在列表里供手动选用)')
     score = KIND_SCORES.get(entry.kind, 0)
     if entry.runs_custom_code and entry.local_folder:
         score += LOCAL_BONUS
@@ -420,7 +422,14 @@ def generic_entries(roster):
 
 def _local_key(candidate):
     entry = candidate.entry
-    return version_key(entry.version), entry.local_folder is not None, entry.is_live, entry.timestamp
+    # 本地正在生效的代码优先于工坊未下载的新版本, 避免切回本地旧版后被新版顶掉看不到
+    return (bool(entry.local_folder) and entry.is_live,
+            version_key(entry.version), entry.local_folder is not None, entry.timestamp)
+
+
+def _version_key(candidate):
+    entry = candidate.entry
+    return (version_key(entry.version), entry.local_folder is not None, entry.is_live, entry.timestamp)
 
 
 def team_form_key(entry):
@@ -430,12 +439,11 @@ def team_form_key(entry):
 
 
 def _newest_versions(candidates, by_title=False):
-    """同一作者同一支队同一类的轴只留最新版本(工坊同一条轴常有好几个版本; 本地版本更新的话留本地)。
+    """同一作者同一支队同一类的轴只留最新版本(本地正在生效的优先于未下载的工坊新版)。
 
-    by_title: 说明第一行(标题)不一样的算不同的轴, 各留各的最新版。包名多半就是三个人的类名(导出窗口默认填的),
-    同一作者同一队的几条不同的轴包名一样(楽山的绯洛穗 4R22居 1.0.0 / 启动5居循环4居 1.0.1 / 启动3居循环4居 1.1.1),
-    只看包名会只剩版本号最大的那份。给手选的列表用这个; 自动排还是只看包名(挑的跟以前一样)。"""
-    newest, rest = {}, []
+    by_title: 说明第一行(标题)不一样的算不同的轴, 各留各的最新版; 同时保留本地已有版本和工坊最高版本,
+    这样手选列表里不会把本地版本吞掉。"""
+    newest, by_ver, by_local, rest = {}, {}, {}, []
     for candidate in candidates:
         entry = candidate.entry
         if not entry.runs_custom_code or not entry.name.strip():
@@ -446,7 +454,19 @@ def _newest_versions(candidates, by_title=False):
             key += (name_key(entry.title),)
         if key not in newest or _local_key(candidate) > _local_key(newest[key]):
             newest[key] = candidate
-    return rest + list(newest.values())
+        if by_title:
+            if key not in by_ver or _version_key(candidate) > _version_key(by_ver[key]):
+                by_ver[key] = candidate
+            if entry.local_folder and (key not in by_local or _local_key(candidate) > _local_key(by_local[key])):
+                by_local[key] = candidate
+    kept = list(newest.values())
+    if by_title:
+        seen = {id(candidate) for candidate in kept}
+        for candidate in (*by_ver.values(), *by_local.values()):
+            if id(candidate) not in seen:
+                kept.append(candidate)
+                seen.add(id(candidate))
+    return rest + kept
 
 
 def _rank_key(candidate):

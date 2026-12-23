@@ -2515,7 +2515,7 @@ class EndgameTab(CustomTab):
         if entry.runs_custom_code:
             byline = ' '.join(part for part in (entry.author, entry.version) if part)
             title = f'{entry.title}  ({byline})' if byline else entry.title
-            newer = ('这个包有更新的版本, 自动排不挑它',) if candidate.superseded else ()
+            newer = ('已有本地生效版本或更新的版本, 自动排不挑它',) if candidate.superseded else ()
             detail = '  ·  '.join((f'{team}  {chains}',) + candidate.warnings + newer)
             tag = f'{entry.kind_label} · {code_status_label(entry)}'
         else:

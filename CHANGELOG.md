@@ -4,6 +4,12 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.40 (2026-12-23)
+- Fixed Endgame planner hiding local team presets in two cases (using Aemeath/Linnai/Mornye as the repro case):
+  - Local `KIND_ADVANCED` presets (`entry.local_folder` present, e.g. `爱琳莫基础4R2进阶轴`) are no longer excluded by `allow_advanced=False`, so they stay visible and selectable in both 「本地配队」 and the axis dropdown (`src/endgame/planner.py`). Un-downloaded workshop advanced axes remain excluded.
+  - Active local presets (`is_live=True`) now take precedence over newer un-downloaded workshop versions during version deduplication, and the manual picker keeps both the highest local version and highest workshop version visible (`src/endgame/planner.py`, `src/gui/EndgameTab.py`).
+- Added missing Chinese localization for Anna (`Anna -> 安娜` in `src/plugins/character_code/tab.py` and `i18n/zh_CN` + `i18n/zh_TW` `.po`/`.mo`).
+
 ## v3.9.39 (2026-12-23)
 - Merged `okww v3.8.37 -> v4.0.1` deltas (keeping `GalGameTask` and `RahaiBlocksTask`, skipping `src/user_data_transfer.py`):
   - Cloud browser hides the system pointer and keeps the pointer in place on middle-click camera centering (`src/cloud_input.py`, `src/globals.py`, `config.py`, `src/task/BaseWWTask.py`; toggleable in Cloud Game settings).

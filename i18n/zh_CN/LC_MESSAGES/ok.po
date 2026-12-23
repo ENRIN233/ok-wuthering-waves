@@ -2788,3 +2788,6 @@ msgstr "领取版本奖励"
 msgid ""
 "Check event gifts and collect all mail attachments at the start of each run."
 msgstr "每次开始日常任务时，检查并领取签到等活动赠礼和全部邮件附件。"
+
+msgid "Anna"
+msgstr "安娜"
