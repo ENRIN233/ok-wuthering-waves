@@ -560,10 +560,10 @@ class WastesTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
     def set_team(self, half, pick):
         """点这队那一行打开(换到)这队的角色列表, 编成 pick 的三个人。"""
         spots = self.spots(half)
-        self.click_ref(*spots.row, after_sleep=1.2)
+        self.click_ref(*spots.row, after_sleep=0.7)
         self.preview_centers = spots.circles
-        other = WASTES_LOWER if half == WASTES_UPPER else WASTES_UPPER
-        self.other_team = tuple(name for name in self.read_team(other) if name is not None)
+        self._current_half = half
+        self.other_team = None
         ok, reason = self.check_rover_form(pick)
         if not ok:
             return False, reason
@@ -617,6 +617,10 @@ class WastesTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
         self.scroll_list_to_top()
         frame = self.next_frame()
         grid = merge_cards(selected_cards(frame, self.list_layout), list_cards(frame, self.list_layout))
+        if self.other_team is None:
+            half = getattr(self, '_current_half', WASTES_UPPER)
+            other = WASTES_LOWER if half == WASTES_UPPER else WASTES_UPPER
+            self.other_team = tuple(name for name in self.read_team(other) if name is not None)
         protected = {(column_x, round(top / 40)) for column_x, top in
                      grid[:sum(1 for name in current if name is not None) + len(self.other_team)]}
         tried = 0

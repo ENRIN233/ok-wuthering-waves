@@ -766,8 +766,12 @@ class TowerTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
                 continue
             if isinstance(point, str):
                 return False, point
-            self.click(*point, after_sleep=0.5)
+            self.click(*point, after_sleep=0.25)
             after = preview_names(read_preview(self.next_frame(), names, self.heads, self.preview_centers))
+            if after == current:
+                # 画面还没刷新完时再多等一小会复读一次, 既提速也不误判点不动
+                self.sleep(0.35)
+                after = preview_names(read_preview(self.next_frame(), names, self.heads, self.preview_centers))
             if after == current:
                 stuck[target] = stuck.get(target, 0) + 1
                 if stuck[target] >= 2:

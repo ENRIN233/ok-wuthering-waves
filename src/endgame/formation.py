@@ -331,6 +331,8 @@ class HeadLibrary:
         self._images = {}
         self._variants = {}
         self._templates = {}
+        self._fast_templates = {}
+        self._shape_masks = {}
 
     def image(self, name):
         """默认头像(BGRA); 没有 None。"""
@@ -380,6 +382,32 @@ class HeadLibrary:
                                     for image, learned in images]
         return self._templates[key]
 
+    def fast_templates(self, name, size, kind):
+        """[(template, zero_mean_unit_f32)] 用于快筛; 按 (name, size, kind) 缓存。"""
+        key = (name, size, kind)
+        if key not in self._fast_templates:
+            items = []
+            for template in self.templates(name, size, kind):
+                tm = template.mask.astype(np.float32) / 255.0
+                tm_sum = np.maximum(tm.sum(axis=(0, 1), keepdims=True), 1e-6)
+                tf = template.bgr.astype(np.float32)
+                mean_c = (tf * tm).sum(axis=(0, 1), keepdims=True) / tm_sum
+                tzm = (tf - mean_c) * tm
+                t_norm = float(np.sqrt((tzm * tzm).sum()))
+                tzm = (tzm / max(t_norm, 1e-6)).astype(np.float32)
+                items.append((template, tzm))
+            self._fast_templates[key] = items
+        return self._fast_templates[key]
+
+    def shape_mask(self, size, kind):
+        """同尺寸/用途共用的二值外框遮罩 (m_f, m3, m_sum), 快筛一次算完所有候选的分母。"""
+        key = (size, kind)
+        if key not in self._shape_masks:
+            shape = CARD_MASKS[kind](size) if kind in CARD_MASKS else _circle_mask(size, CIRCLE_MASKS[kind])
+            m_f = (shape > 0).astype(np.float32)
+            self._shape_masks[key] = (m_f, cv2.merge([m_f, m_f, m_f]), max(float(m_f.sum()), 1e-6))
+        return self._shape_masks[key]
+
     def learn(self, name, crop):
         """把认出来的卡面(card_crop 截的)存成 name 的学到卡面, 下次直接认; 存不了返回 False。"""
         if self.learned_folder is None or crop is None or crop.size == 0 or not self.has(name):
@@ -395,6 +423,8 @@ class HeadLibrary:
         self._variants.pop(name, None)
         for key in [key for key in self._templates if key[0] == name]:
             del self._templates[key]
+        for key in [key for key in self._fast_templates if key[0] == name]:
+            del self._fast_templates[key]
         return True
 
 
@@ -442,8 +472,76 @@ class Recognized:
         return self.score - self.runner_up_score
 
 
-def _rank(region, names, library, sizes, kind, scale):
+RANK_FAST_MIN_NAMES = 12
+RANK_FAST_TOP_K = 8
+
+
+def _rank_size_fast(region, reg_f, reg_sq, names, library, size, kind, scale, must_include=None):
+    """两阶段等价快筛: 先用共用外框遮罩的 unmasked TM_CCORR 给全部候选排粗分(分母只算 1 次),
+    再对前 RANK_FAST_TOP_K 名(加 must_include)跑原版带遮罩 TM_CCOEFF_NORMED, 保证胜者/次高与原版完全一致。"""
+    sz = max(8, int(round(size * scale)))
+    if region.shape[0] < sz or region.shape[1] < sz:
+        return {}
+    if not hasattr(library, 'fast_templates') or not hasattr(library, 'shape_mask'):
+        return None
+    m_f, m3, m_sum = library.shape_mask(sz, kind)
+    s1 = np.stack([cv2.matchTemplate(reg_f[..., c], m_f, cv2.TM_CCORR) for c in range(3)], axis=-1)
+    s2 = cv2.matchTemplate(reg_sq, m3, cv2.TM_CCORR)
+    var = s2 - ((s1 * s1) / m_sum).sum(axis=-1)
+    den = np.sqrt(np.maximum(var, 0.0))
+    inv_den = np.where(den > 1e-5, 1.0 / np.maximum(den, 1e-5), 0.0)
+    by_name = {}
+    for name in names:
+        best_sc = -1.0
+        for _template, tzm in library.fast_templates(name, sz, kind):
+            if region.shape[0] < tzm.shape[0] or region.shape[1] < tzm.shape[1]:
+                continue
+            num = cv2.matchTemplate(reg_f, tzm, cv2.TM_CCORR)
+            sc = float((num * inv_den).max())
+            if sc > best_sc:
+                best_sc = sc
+        if best_sc > -1.0:
+            by_name[name] = best_sc
+    if not by_name:
+        return {}
+    cands = [name for name, _ in sorted(by_name.items(), key=lambda kv: -kv[1])[:RANK_FAST_TOP_K]]
+    cand_set = set(cands)
+    if must_include:
+        for name in must_include:
+            if name in by_name:
+                cand_set.add(name)
+    out = {}
+    for name in cand_set:
+        best = (-1.0, name, 0, (0, 0))
+        for template in library.templates(name, sz, kind):
+            result = _match(region, template)
+            if result is None:
+                continue
+            _, value, _, location = cv2.minMaxLoc(result)
+            if value > best[0] and value >= template.floor:
+                best = (float(value), name, size, location)
+        if best[0] > -1.0:
+            out[name] = best
+    return out
+
+
+def _rank(region, names, library, sizes, kind, scale, must_include=None):
     """region 里每个候选角色的最高分(卡面分数不到下限的不算), 从高到低: [(分, 名字, 尺寸, 左上角)]。"""
+    if len(names) > RANK_FAST_MIN_NAMES and hasattr(library, 'fast_templates') and hasattr(library, 'shape_mask'):
+        reg_f = region.astype(np.float32)
+        reg_sq = reg_f * reg_f
+        merged = {}
+        ok = True
+        for size in sizes:
+            part = _rank_size_fast(region, reg_f, reg_sq, names, library, size, kind, scale, must_include)
+            if part is None:
+                ok = False
+                break
+            for name, item in part.items():
+                if name not in merged or item[0] > merged[name][0]:
+                    merged[name] = item
+        if ok:
+            return sorted(merged.values(), key=lambda item: -item[0])
     ranked = []
     for name in names:
         best = (-1.0, name, 0, (0, 0))
@@ -461,14 +559,15 @@ def _rank(region, names, library, sizes, kind, scale):
     return ranked
 
 
-def identify_card_at(frame, x, y, names, library, pad_x=REFINE_PAD_X, pad_y=REFINE_PAD_Y, layout=TOWER_LIST):
+def identify_card_at(frame, x, y, names, library, pad_x=REFINE_PAD_X, pad_y=REFINE_PAD_Y, layout=TOWER_LIST,
+                     must_include=None):
     """(x, y) 是 2560 下普通卡头像框左上角的大概位置: 在附近比所有候选角色, 返回最像的(Recognized)或 None。
     Recognized.x/y 是这张卡的点击点(画面像素)。"""
     k, scale = frame_scale(frame), match_scale(frame)
     plain = layout.sizes[0]
     region, (left, top) = _region(frame, x - pad_x - 8, y - pad_y - 8, x + plain + pad_x + 8, y + plain + pad_y + 8,
                                   scale=scale)
-    ranked = _rank(region, names, library, layout.sizes, layout.kind, k * scale)
+    ranked = _rank(region, names, library, layout.sizes, layout.kind, k * scale, must_include=must_include)
     if not ranked:
         return None
     score, name, size, (dx, dy) = ranked[0]
@@ -917,7 +1016,8 @@ def find_card(frame, target, names, library, insufficient=card_insufficient, lay
             if pinned is None:
                 continue
             found = identify_card_at(frame, column_x, pinned, names, library,
-                                     pad_x=SELECTED_PAD, pad_y=SELECTED_PAD, layout=layout)
+                                     pad_x=SELECTED_PAD, pad_y=SELECTED_PAD, layout=layout,
+                                     must_include=(target,))
             if found is None:
                 continue
             found.selected = True
@@ -928,7 +1028,8 @@ def find_card(frame, target, names, library, insufficient=card_insufficient, lay
             tops = [top] + [other for other_x, other in grid
                             if other_x == column_x and other != top and abs(other - top) <= REFINE_PAD_Y]
             tries = [(found, _plain_card_good(frame, found, target, insufficient))
-                     for found in (identify_card_at(frame, column_x, start, names, library, layout=layout)
+                     for found in (identify_card_at(frame, column_x, start, names, library, layout=layout,
+                                                    must_include=(target,))
                                    for start in tops)
                      if found is not None]
         for found, good in tries:

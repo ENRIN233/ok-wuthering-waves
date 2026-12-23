@@ -4,6 +4,12 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.44 (2026-12-23)
+- Further sped up Endgame formation picking (`src/endgame/formation.py`, `src/task/TowerTask.py`, `src/task/WastesTask.py`):
+  - Two-stage exact `_rank()` screening: computes the shared outer-mask denominator once via unmasked `TM_CCORR` across all candidates, then re-scores top-8 (plus `target`) with exact OpenCV masked `TM_CCOEFF_NORMED` (`0/59` recall misses; `preview` ~4.2x faster, `card_wastes` ~3.2x faster, empty preview slots ~6x faster).
+  - Lazy-load `other_team` in `WastesTask.set_team()` only when entering `probe_unknown_cards()` (skips 2 unnecessary `read_team(other)` scans per Wastes run), and trim row-open sleep from `1.2s` to `0.7s`.
+  - `TowerTask.set_formation()` checks preview after `0.25s` and only sleeps an extra `0.35s` to re-read if the UI has not updated yet.
+
 ## v3.9.43 (2026-12-23)
 - Fixed Wastes/Tower/Matrix start marker (`abyss_tower_start_marker`) not being detected at 1080p/1440p/900p/720p, which prevented `walk_to_marker()` and pressing `F` to start combat:
   - `src/task/process_feature.py`: binarize the native 4K `abyss_tower_start_marker` template before downscaling with `INTER_AREA` instead of binarizing after downscale (1080p score raised from `0.702` to `0.825`, 720p from `0.573` to `0.712`, 1440p from `0.731` to `0.772`).

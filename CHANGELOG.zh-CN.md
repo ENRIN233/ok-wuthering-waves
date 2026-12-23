@@ -4,6 +4,12 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v3.9.44 (2026-12-23)
+- 进一步提升自动打本编队选人速度（`src/endgame/formation.py`、`src/task/TowerTask.py`、`src/task/WastesTask.py`）：
+  - `_rank()` 改为两阶段等价快筛：用共用外框遮罩 + 无遮罩 `TM_CCORR` 一次算出全库粗分（分母只算 1 次），再对前 8 名（及 `target` 本人）跑原版带遮罩 `TM_CCOEFF_NORMED` 精排（59/59 全角色召回零漏检；满槽 `preview` 提速约 `4.2×`、空槽提速约 `6×`、`card_wastes` 提速约 `3.2×`）。
+  - `WastesTask.set_team()` 将仅在 `probe_unknown_cards()`（新皮肤认不出时）才用到的 `other_team` 改为按需延迟读取（每局海墟省去 2 次冗余 `read_team` 扫描），并将点队伍行等待由 `1.2s` 调优至 `0.7s`。
+  - `TowerTask.set_formation()` 点击角色卡后改为 `0.25s` 先读一次预览，若画面未更新再补等 `0.35s` 复读，兼顾响应速度与稳定性。
+
 ## v3.9.43 (2026-12-23)
 - 修复海墟/深塔/矩阵开战标记（`abyss_tower_start_marker`）在 1080p/1440p/900p/720p 下因缩放后再二值化导致识别失败、从而不往前走到标记处并按 `F` 开打的问题：
   - `src/task/process_feature.py`：先在原生 4K 模板上执行 `binarize_for_matching`，再按 `INTER_AREA` 缩放到目标分辨率（避免细白线条被抗锯齿冲淡后被 `244` 阈值吞掉；实测 1080p 置信度 `0.702 -> 0.825`，720p `0.573 -> 0.712`，1440p `0.731 -> 0.772`）。

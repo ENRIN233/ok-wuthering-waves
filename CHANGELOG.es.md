@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.44 (2026-12-23)
+- Se aceleró aún más la selección de equipo en endgame: filtrado en dos etapas exactas en `_rank()` (sin máscara `TM_CCORR` + reevaluación exacta de los 8 mejores, 59/59 sin pérdidas), carga diferida de `other_team` en `WastesTask` (espera `0.7s`) y lectura adaptativa `0.25s` (+`0.35s` si no cambió) en `set_formation()`.
+
 ## v3.9.43 (2026-12-23)
 - Se corrigió la detección del marcador de inicio (`abyss_tower_start_marker`) en 1080p/1440p/900p/720p que impedía avanzar y pulsar `F` para iniciar el combate (`src/task/process_feature.py` binariza la plantilla 4K antes de redimensionar con `INTER_AREA`, subiendo en 1080p de `0.702` a `0.825`; umbral ajustado a `0.70` en `src/task/BaseCombatTask.py`).
 
