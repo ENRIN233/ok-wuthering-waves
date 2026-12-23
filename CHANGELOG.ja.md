@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## v3.9.43 (2026-12-23)
+- 1080p/1440p/900p/720p で開始マーカー（`abyss_tower_start_marker`）が認識されず前進して `F` で戦闘開始できない不具合を修正（`src/task/process_feature.py` で 4K 元テンプレートを先に二値化してから `INTER_AREA` 縮小し 1080p のスコアを `0.702 -> 0.825` に改善、`src/task/BaseCombatTask.py` のしきい値を `0.70` に調整）。
+
 ## v3.9.42 (2026-12-23)
 - エンドゲームの編成選択を高速化（`read_preview()` で中央サイズ `144` を優先スキャンし、`set_formation()` でクリック後結果を再利用・待機 `0.5s` に短縮）。
 - `find_start_marker()` の OCR 検出を `1.5s` 間隔にスロットリングし、`walk_to_marker()` と `WastesTask.wait_arena_or_result()` の負荷と診断ログを改善しました。

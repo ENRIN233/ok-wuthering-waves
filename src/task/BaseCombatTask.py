@@ -513,7 +513,7 @@ class BaseCombatTask(CombatCheck):
         if box is None:
             box = self.box_of_screen(0.15, 0.15, 0.85, 0.85)
         return (self.find_one('abyss_start_marker', box=box, threshold=0.75)
-                or self.find_one('abyss_tower_start_marker', box=box, threshold=0.75,
+                or self.find_one('abyss_tower_start_marker', box=box, threshold=0.70,
                                  frame_processor=binarize_for_matching))
 
     def check_abyss_start(self, has_f):

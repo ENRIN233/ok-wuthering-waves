@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## v3.9.43 (2026-12-23)
+- 1080p/1440p/900p/720p에서 시작 마커(`abyss_tower_start_marker`) 인식이 실패해 앞으로 이동해 `F`로 전투를 시작하지 못하던 문제를 수정(`src/task/process_feature.py`에서 4K 원본 템플릿을 먼저 이진화한 뒤 `INTER_AREA`로 축소해 1080p 점수를 `0.702 -> 0.825`로 개선, `src/task/BaseCombatTask.py` 임계값을 `0.70`으로 조정).
+
 ## v3.9.42 (2026-12-23)
 - 엔드게임 편성 선택 속도 개선(`read_preview()` 중간 크기 `144` 우선 매칭, `set_formation()` 결과 재사용 및 대기 `0.5s` 단축).
 - `find_start_marker()` OCR 팝업 검사 `1.5s` 제한, `walk_to_marker()` 프레임별 OCR 제거 및 `WastesTask.wait_arena_or_result()` 조기 `load_chars()` 제거·진단 로그 추가.

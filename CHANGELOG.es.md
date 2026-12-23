@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.43 (2026-12-23)
+- Se corrigió la detección del marcador de inicio (`abyss_tower_start_marker`) en 1080p/1440p/900p/720p que impedía avanzar y pulsar `F` para iniciar el combate (`src/task/process_feature.py` binariza la plantilla 4K antes de redimensionar con `INTER_AREA`, subiendo en 1080p de `0.702` a `0.825`; umbral ajustado a `0.70` en `src/task/BaseCombatTask.py`).
+
 ## v3.9.42 (2026-12-23)
 - Se aceleró la selección de equipo en endgame (`read_preview()` evalúa primero el tamaño central `144`, `set_formation()` reutiliza la vista previa posterior al clic y reduce la espera a `0.5s`).
 - Se limitó el OCR de `find_start_marker()` a cada `1.5s`, se omitió el OCR por fotograma en `walk_to_marker()`, se eliminó la llamada temprana a `in_combat()` en `WastesTask.wait_arena_or_result()` y se añadieron registros de diagnóstico.

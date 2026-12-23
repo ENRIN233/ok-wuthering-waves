@@ -4,6 +4,11 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.43 (2026-12-23)
+- Fixed Wastes/Tower/Matrix start marker (`abyss_tower_start_marker`) not being detected at 1080p/1440p/900p/720p, which prevented `walk_to_marker()` and pressing `F` to start combat:
+  - `src/task/process_feature.py`: binarize the native 4K `abyss_tower_start_marker` template before downscaling with `INTER_AREA` instead of binarizing after downscale (1080p score raised from `0.702` to `0.825`, 720p from `0.573` to `0.712`, 1440p from `0.731` to `0.772`).
+  - `src/task/BaseCombatTask.py`: lower `abyss_tower_start_marker` threshold from `0.75` to `0.70` so all supported resolutions including 720p pass reliably (max false-positive score across 23 non-marker screenshots is `0.398`).
+
 ## v3.9.42 (2026-12-23)
 - Speeded up Endgame formation picking (~6-8x faster preview matching):
   - `read_preview()` now probes center size `144` first (`~4.4x` faster on strong matches) and falls back to the remaining sizes only when ambiguous (`src/endgame/formation.py`).

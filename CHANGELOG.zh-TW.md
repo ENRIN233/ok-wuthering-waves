@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## v3.9.43 (2026-12-23)
+- 修復海墟／深塔／矩陣開戰標記（`abyss_tower_start_marker`）在 1080p/1440p/900p/720p 下因先縮放再二值化導致辨識失敗、無法向前走到標記處並按 `F` 開打的問題（`src/task/process_feature.py` 改為先在 4K 原圖二值化再以 `INTER_AREA` 縮放，`1080p` 分數 `0.702 -> 0.825`；`src/task/BaseCombatTask.py` 閾值調優至 `0.70`）。
+
 ## v3.9.42 (2026-12-23)
 - 提升自動打本編隊選角速度（`read_preview()` 先以中間尺寸 `144` 快掃、`set_formation()` 複用點擊後結果並縮短等待至 `0.5s`）。
 - 節流 `find_start_marker()` 內 OCR 彈窗檢測、`walk_to_marker()` 跳過逐幀 OCR，並移除 `WastesTask.wait_arena_or_result()` 提前觸發 `load_chars()` 的 `in_combat()` 呼叫，補齊進場與尋路日誌。
