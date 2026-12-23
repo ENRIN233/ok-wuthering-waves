@@ -4,6 +4,10 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.41 (2026-12-23)
+- La selección automática de endgame ahora prioriza los ejes personalizados locales frente a los ejes del taller no descargados (activo → archivado local → tipo).
+- Se añadió la traducción al chino de `Lily`, `Qingxiao` y `Suoming` y se unificó la grafía de `Suoming`.
+
 ## v3.9.40 (2026-12-23)
 - Se corrigieron dos casos en los que el planificador de endgame ocultaba ejes locales: los ejes avanzados locales siguen visibles aunque «permitir avanzados» esté desactivado, y la versión local activa tiene prioridad sobre versiones más nuevas del taller no descargadas manteniendo ambas en el selector manual.
 - Se añadió la traducción al chino para Anna (`Anna -> 安娜`).

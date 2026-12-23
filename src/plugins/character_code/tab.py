@@ -145,7 +145,7 @@ if not getattr(_upstream, "_okww_api_fallback", False):
 #   Lili 是 char-lili 插件注册的旧类名，官方 v3.8 起用 Lily；两个都收，
 #   免得插件还在时列表里两个名字一个中文一个英文。
 EXTRA_ZH_NAMES = {
-    "Suoming": "锁瞑",
+    "Suoming": "锁暝",
     "Qingxiao": "清霄",
     "Lily": "莉莉",
     "Lili": "莉莉",

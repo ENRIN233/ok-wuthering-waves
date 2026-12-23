@@ -2791,3 +2791,12 @@ msgstr "每次开始日常任务时，检查并领取签到等活动赠礼和全
 
 msgid "Anna"
 msgstr "安娜"
+
+msgid "Lily"
+msgstr "莉莉"
+
+msgid "Qingxiao"
+msgstr "清霄"
+
+msgid "Suoming"
+msgstr "锁暝"

@@ -4,6 +4,10 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.41 (2026-12-23)
+- Auto-pick in Endgame planner now prefers local custom axes over un-downloaded workshop axes (`is_live` first, then archived local variants, then `KIND_SCORES` order) in `src/endgame/planner.py`.
+- Added missing Chinese localization for `Lily` (`莉莉`), `Qingxiao` (`清霄`), and `Suoming` (`锁暝`/`鎖暝`) in `i18n/zh_CN` and `i18n/zh_TW` `.po`/`.mo`, and unified `Suoming` spelling (`锁瞑 -> 锁暝`) in `src/plugins/character_code/tab.py`.
+
 ## v3.9.40 (2026-12-23)
 - Fixed Endgame planner hiding local team presets in two cases (using Aemeath/Linnai/Mornye as the repro case):
   - Local `KIND_ADVANCED` presets (`entry.local_folder` present, e.g. `爱琳莫基础4R2进阶轴`) are no longer excluded by `allow_advanced=False`, so they stay visible and selectable in both 「本地配队」 and the axis dropdown (`src/endgame/planner.py`). Un-downloaded workshop advanced axes remain excluded.

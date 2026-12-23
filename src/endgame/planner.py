@@ -477,12 +477,13 @@ def _rank_key(candidate):
 
 
 def _axis_key(candidate):
-    """同一支队的几份轴挑哪份: 先看类型, 轮椅 > 普通 > 进阶/椰果 > 内置代码 > 按定位凑(KIND_SCORES 的顺序);
-    同类型再比分(说明写了这个本、本地有、作者样本的命座), 再比本地有 → 上传时间 → 版本号(同 _rank_key)。
-    12-15 用户定: 配好了队优先用轮椅轴 —— 最保底最稳, 出分也不低; 进阶/椰果轴要反复重开才打得出好分。
-    以前只比分, 类型差的那几十分会被这个本 +10、本地有 +5、样本命座不够 −5 抵掉(进阶和普通只差 10)。
-    挑哪几支队还是按分(_rank_key), 不看这个。"""
-    return (KIND_SCORES.get(candidate.entry.kind, 0),) + _rank_key(candidate)
+    """同一支队的几份轴挑哪份: 本地正在生效的自定义轴优先, 其次本地存档的自定义轴,
+    再看类型(轮椅 > 普通 > 进阶/椰果 > 内置代码 > 按定位凑, KIND_SCORES 的顺序),
+    同类型再比分(说明写了这个本、本地有、作者样本的命座)、上传时间、版本号(同 _rank_key)。"""
+    entry = candidate.entry
+    has_local = bool(entry.runs_custom_code and entry.local_folder)
+    is_live = has_local and bool(entry.is_live)
+    return (is_live, has_local, KIND_SCORES.get(entry.kind, 0)) + _rank_key(candidate)
 
 
 def best_per_team(candidates):

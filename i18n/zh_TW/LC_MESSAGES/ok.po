@@ -2870,3 +2870,12 @@ msgstr "每次開始日常任務時，檢查並領取簽到等活動贈禮和全
 
 msgid "Anna"
 msgstr "安娜"
+
+msgid "Lily"
+msgstr "莉莉"
+
+msgid "Qingxiao"
+msgstr "清霄"
+
+msgid "Suoming"
+msgstr "鎖暝"
