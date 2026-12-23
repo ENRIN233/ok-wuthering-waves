@@ -752,8 +752,8 @@ class TowerTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
         if missing:
             return False, '没有这些角色的头像素材: ' + '、'.join(missing)
         stuck = {}
+        current = preview_names(read_preview(self.next_frame(), names, self.heads, self.preview_centers))
         for _ in range(max_clicks):
-            current = preview_names(read_preview(self.next_frame(), names, self.heads, self.preview_centers))
             if current == tuple(order):
                 self.log_info('编队好了: ' + ' / '.join(member_zh(name) for name in order))
                 return True, ''
@@ -761,15 +761,18 @@ class TowerTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
             target, want_out = (remove[0], True) if remove else (add[0], False)
             point = self.locate_card(target, want_out, current, names, rover_form)
             if point is None:
-                continue  # 认不出的卡点出来就是他, 已经在队里了
+                # 认不出的卡点出来就是他, 已经在队里了: 重读预览
+                current = preview_names(read_preview(self.next_frame(), names, self.heads, self.preview_centers))
+                continue
             if isinstance(point, str):
                 return False, point
-            self.click(*point, after_sleep=0.8)
+            self.click(*point, after_sleep=0.5)
             after = preview_names(read_preview(self.next_frame(), names, self.heads, self.preview_centers))
             if after == current:
                 stuck[target] = stuck.get(target, 0) + 1
                 if stuck[target] >= 2:
                     return False, f'点{member_zh(target)}的卡没反应'
+            current = after
         return False, '编队没对上(预览认不出或点不动)'
 
     def locate_card(self, target, want_out, current, names, rover_form=None):
@@ -1069,8 +1072,12 @@ class TowerTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
             return True
         return False
 
-    def find_start_marker(self):
-        self.dismiss_arena_details()
+    def find_start_marker(self, dismiss=True):
+        if dismiss:
+            now = time.monotonic()
+            if now - getattr(self, '_last_dismiss_at', 0.0) >= 1.5:
+                self._last_dismiss_at = now
+                self.dismiss_arena_details()
         return self.find_abyss_start_marker(box=self.box_of_screen(*START_MARKER_BOX))
 
     def fight_once(self, job):

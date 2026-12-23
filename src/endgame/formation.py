@@ -976,6 +976,32 @@ def scan_cards(frame, names, library, insufficient=card_exhausted, layout=TOWER_
     return result
 
 
+PREVIEW_FAST_SCORE = 0.85
+PREVIEW_FAST_MARGIN = 0.12
+
+
+def _rank_preview_slot(region, names, library, scale):
+    """先用中间尺寸(144)快扫一遍(快 4~5 倍), 高置信且与第二像拉得开就直接返回;
+    否则补扫其余尺寸合并取各角色最高分, 保证与全尺寸扫描精度一致。"""
+    if region.size == 0:
+        return []
+    mid = PREVIEW_SIZES[len(PREVIEW_SIZES) // 2]
+    fast = _rank(region, names, library, (mid,), 'preview', scale)
+    if fast:
+        top = fast[0][0]
+        runner = fast[1][0] if len(fast) > 1 else -1.0
+        if top >= PREVIEW_FAST_SCORE and top - runner >= PREVIEW_FAST_MARGIN:
+            return fast
+    rest_sizes = tuple(s for s in PREVIEW_SIZES if s != mid)
+    if not rest_sizes:
+        return fast
+    merged = {item[1]: item for item in fast}
+    for item in _rank(region, names, library, rest_sizes, 'preview', scale):
+        if item[1] not in merged or item[0] > merged[item[1]][0]:
+            merged[item[1]] = item
+    return sorted(merged.values(), key=lambda item: -item[0])
+
+
 def read_preview(frame, names, library, centers=PREVIEW_CENTERS):
     """右下角预览一二三号位各是谁: [Recognized 或 None] ×3; 认不准(空位、分低、和别人分不开)的是 None。
     centers: 三个圆心(2560 下), 矩阵队伍页给 TEAM_CIRCLES。"""
@@ -984,7 +1010,7 @@ def read_preview(frame, names, library, centers=PREVIEW_CENTERS):
     for cx, cy in centers:
         region, (left, top) = _region(frame, cx - PREVIEW_RADIUS, cy - PREVIEW_RADIUS,
                                       cx + PREVIEW_RADIUS, cy + PREVIEW_RADIUS, scale=scale)
-        ranked = _rank(region, names, library, PREVIEW_SIZES, 'preview', k * scale)
+        ranked = _rank_preview_slot(region, names, library, k * scale)
         if not ranked:
             result.append(None)
             continue

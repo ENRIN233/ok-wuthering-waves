@@ -4,6 +4,14 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v3.9.42 (2026-12-23)
+- 大幅提升自动打本编队选人速度（预览匹配提速约 6～8 倍）：
+  - `read_preview()` 先以中间尺寸 `144` 快速匹配（高置信且拉得开直接返回，提速约 `4.4×`），仅在模糊时补扫其余尺寸（`src/endgame/formation.py`）。
+  - `TowerTask.set_formation()` 复用点击后的 `after` 预览结果作为下一轮 `current`（调用次数减半），并将 `after_sleep` 由 `0.8s` 优化至 `0.5s`（`src/task/TowerTask.py`）。
+- 优化海墟进场等待与走向开战标记流程及诊断日志：
+  - `find_start_marker()` 内 `dismiss_arena_details()` 的 OCR 弹窗检测节流至每 `1.5s` 最多一次，并在 `walk_to_marker()` 中跳过逐帧 OCR（`src/task/TowerTask.py`、`src/task/arena_common.py`）。
+  - `WastesTask.wait_arena_or_result()` 不再提前调用 `in_combat()`（避免未走到标记前就触发 `load_chars()` 并造成卡顿/误导日志），改用直接目标/血条判定，并补充进场/发现标记/移动方向/10s 未识别到标记自动截图日志（`src/task/WastesTask.py`、`src/task/arena_common.py`）。
+
 ## v3.9.41 (2026-12-23)
 - 自动打本「自动排」现在同一支队内优先使用本地自定义轴（生效中的本地轴最优先，其次本地存档轴，再按轮椅 > 普通 > 进阶顺序排未下载工坊轴，`src/endgame/planner.py`）。
 - 补齐 `Lily`（莉莉）、`Qingxiao`（清霄）、`Suoming`（锁暝/鎖暝）的 `i18n/zh_CN` 与 `i18n/zh_TW` `.po`/`.mo` 汉化，并统一 `src/plugins/character_code/tab.py` 中 `Suoming` 字形（`锁瞑 -> 锁暝`）。

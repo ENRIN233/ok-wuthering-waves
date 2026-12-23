@@ -68,16 +68,29 @@ class StartCheck:
                 self.send_key_down(key)
             held[axis] = key
 
+        def find_marker_fast():
+            try:
+                return self.find_start_marker(dismiss=False)
+            except TypeError:
+                return self.find_start_marker()
+
         start, last, passed_at = time.time(), None, None
+        seen_marker = False
+        last_dir = (None, None)
+        self.log_info(f'walk_to_marker: 开始寻找开战标记并前进 (time_out={time_out}s)')
         try:
             while time.time() - start < time_out:
                 self.next_frame()
                 if self.find_f_with_text():
+                    self.log_info(f'walk_to_marker: 已到达开战标记 ({time.time() - start:.1f}s)')
                     return True
-                marker = self.find_start_marker()
+                marker = find_marker_fast()
                 if marker:
                     x, y = marker.center()
                     last = (x / self.width_of_screen(1), y / self.height_of_screen(1))
+                    if not seen_marker:
+                        seen_marker = True
+                        self.log_info(f'walk_to_marker: 发现标记 ({last[0]:.2f}, {last[1]:.2f})')
                 if last is None:
                     continue
                 x, y = last
@@ -96,8 +109,12 @@ class StartCheck:
                     lateral = 'd' if offset > 0 else 'a'
                 elif abs(offset) < WALK_SIDE_OFF:
                     lateral = None
+                if (vertical, lateral) != last_dir:
+                    last_dir = (vertical, lateral)
+                    self.log_info(f'walk_to_marker: 移动方向 v={vertical} h={lateral} (marker={x:.2f},{y:.2f})')
                 hold('v', vertical)
                 hold('h', lateral)
+            self.log_warning(f'walk_to_marker: 超时未到达开战标记 (seen_marker={seen_marker}, last={last})')
             return False
         finally:
             for key in held.values():

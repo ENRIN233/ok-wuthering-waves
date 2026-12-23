@@ -4,6 +4,14 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.42 (2026-12-23)
+- Speeded up Endgame formation picking (~6-8x faster preview matching):
+  - `read_preview()` now probes center size `144` first (`~4.4x` faster on strong matches) and falls back to the remaining sizes only when ambiguous (`src/endgame/formation.py`).
+  - `TowerTask.set_formation()` reuses the post-click `after` preview as the next iteration's `current` (halving `read_preview()` calls) and trims `after_sleep` from `0.8s` to `0.5s` (`src/task/TowerTask.py`).
+- Improved Wastes arena entry and start-marker walking performance & diagnostics:
+  - Throttled `dismiss_arena_details()` OCR inside `find_start_marker()` to at most once per `1.5s`, and skipped OCR inside `walk_to_marker()` (`src/task/TowerTask.py`, `src/task/arena_common.py`).
+  - Stopped `WastesTask.wait_arena_or_result()` from calling `in_combat()` (which triggered premature `load_chars()` before the marker was reached); added direct target/health checks and clear diagnostic logs + 10s missing-marker capture (`src/task/WastesTask.py`, `src/task/arena_common.py`).
+
 ## v3.9.41 (2026-12-23)
 - Auto-pick in Endgame planner now prefers local custom axes over un-downloaded workshop axes (`is_live` first, then archived local variants, then `KIND_SCORES` order) in `src/endgame/planner.py`.
 - Added missing Chinese localization for `Lily` (`莉莉`), `Qingxiao` (`清霄`), and `Suoming` (`锁暝`/`鎖暝`) in `i18n/zh_CN` and `i18n/zh_TW` `.po`/`.mo`, and unified `Suoming` spelling (`锁瞑 -> 锁暝`) in `src/plugins/character_code/tab.py`.

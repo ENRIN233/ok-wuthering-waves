@@ -870,23 +870,39 @@ class WastesTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
         """等: 开战标记 'marker'; 计时在走(没标记直接开打) 'running'; 结算/回到海域详情 'result'; 超时 None。"""
         deadline = time.time() + time_out
         first = None
+        in_team_since = None
+        warned_no_marker = False
         while time.time() < deadline:
             self.next_frame()
             if self.find_start_marker():
+                self.log_info('wait_arena_or_result: 检测到开战标记 -> marker')
                 return 'marker'
             if self.in_team()[0]:
-                if self.in_combat():
+                now = time.time()
+                if in_team_since is None:
+                    in_team_since = now
+                    self.log_info('wait_arena_or_result: 已看到队伍 HUD，等待开战标记或计时')
+                if self.has_target() or self.check_health_bar():
+                    self.log_info('wait_arena_or_result: 检测到目标/血条 -> running')
                     return 'running'
                 remaining = self.get_abyss_remaining_time(force=True)
                 if remaining is not None:
                     if first is None:
-                        first = (time.time(), remaining)
+                        first = (now, remaining)
                     elif first[1] - remaining >= 1:
+                        self.log_info(f'wait_arena_or_result: 计时已开始({remaining}) -> running')
                         return 'running'
+                if not warned_no_marker and now - in_team_since >= 10:
+                    warned_no_marker = True
+                    self.log_warning('wait_arena_or_result: 已进场 10s 仍未识别到开战标记，保存现场截图')
+                    self.capture('wastes_no_marker_10s', always=True)
             else:
+                in_team_since = None
                 if self.read_page().kind in (PAGE_DETAIL, PAGE_MAP):
+                    self.log_info('wait_arena_or_result: 已回到海域详情/地图 -> result')
                     return 'result'
                 if RESULT_TEXT.search(_join(self.ocr(*RESULT_BOX, name='wastes_result'))):
+                    self.log_info('wait_arena_or_result: 识别到结算 -> result')
                     return 'result'
                 self.start_dialog()
             self.sleep(0.4)

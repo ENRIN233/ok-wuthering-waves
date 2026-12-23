@@ -4,6 +4,10 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## v3.9.42 (2026-12-23)
+- 提升自動打本編隊選角速度（`read_preview()` 先以中間尺寸 `144` 快掃、`set_formation()` 複用點擊後結果並縮短等待至 `0.5s`）。
+- 節流 `find_start_marker()` 內 OCR 彈窗檢測、`walk_to_marker()` 跳過逐幀 OCR，並移除 `WastesTask.wait_arena_or_result()` 提前觸發 `load_chars()` 的 `in_combat()` 呼叫，補齊進場與尋路日誌。
+
 ## v3.9.41 (2026-12-23)
 - 自動打本「自動排」現在優先使用本地自訂軸（生效中的本地軸最優先，其次本地存檔軸，再依輪椅 > 普通 > 進階順序）。
 - 補齊 `Lily`、`Qingxiao`、`Suoming` 繁簡中文翻譯並統一 `Suoming` 字形。
