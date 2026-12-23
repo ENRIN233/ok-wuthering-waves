@@ -4,6 +4,24 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v3.9.39 (2026-12-23)
+- 合并主上游 `okww v3.8.37 -> v4.0.1` 增量（保留 `GalGameTask` 与 `RahaiBlocksTask`，跳过暂未接 UI 的 `src/user_data_transfer.py`）：
+  - 云游戏默认隐藏鼠标指针且中键重置视角不移动指针（`src/cloud_input.py`、`src/globals.py`、`config.py`、`src/task/BaseWWTask.py`，可在云游戏设置单独关闭）。
+  - 登录持续等待长更新并在游戏自行重启后接续登录，避免重复启动（`src/game_launcher.py`、`src/task/BaseWWTask.py`）。
+  - 日常一条龙新增启动时领取签到赠礼与邮件附件（`领取版本奖励`，默认开启）；先约电台安全点击免费奖励弹窗「确定」并保留 `F4` 优先、终端回退、`暂未开播` 跳过与 4s 收尾复检（`src/task/DailyTask.py`）。
+  - F2 副本无铭探索者确认「重新挑战」并等待首领出现后再靠近（`src/task/FarmEchoTask.py`）。
+  - 爱弥斯与治疗角色双人队时无论是否触发变奏均留场输出（`src/char/Aemeath.py`）。
+- 差量移植 `ok-script 3.0.29 -> 3.0.34` 非 UI 修复（不动 `ok/ui/`，保留 `browser.py` 退避与 `opencc_t2s.py`）：
+  - `ok/rotypes/roapi.py` 通过 `CoIncrementMTAUsage` 保持 COM MTA 存活，修复 WGC 重启闪退。
+  - 支持无 WGC 时使用 WebRTC 捕获、合并 `--disable-blink-features`、改进 PC 设备回退匹配并传播 `task_exit_code`。
+- 合并生态上游 `coco-ww v2.0.6 -> v2.0.9` 增量（排除 `MacroKit`、`CustomCharLoader`、`CharacterCodeTab`、`BossBook` 与桌面快捷方式/图标改动）：
+  - 新增 4.0 角色安娜（方案 A：双共鸣模态按队友自动切辅助/主 C、头像、2K 模板及自动打本登记）。
+  - 修复切换下场 1 秒头像发灰带 CD 时误认成其他角色（`src/char/CharFactory.py`、`src/task/BaseCombatTask.py`）。
+  - 更新绯雪、穗穗内置手法与归刃防脱战；洛瑟菈关大招不再秒切；`AxisWatch` 仅在前台响应 F 键。
+  - 自动打本修复：深塔/海墟 `esc` 离场及矩阵倒人重开前先记脱战；深塔防误读隔壁塔 `12/12`、聚爆算异常效应与抗性/移除词条识别；海墟信物卡去重；矩阵认全角 `＋`；`planner.py` 按漂泊者形态隔离队列。
+  - 移植跑轴记录器 4 处竞态/崩溃修复至 `src/plugins/axis_recorder/`（小地图拖缩空指针、`slot=None` 崩溃、`_begin`/`end_run` 画面竞态、`screenrec` 自锁死）。
+- 按 msgid 追加 5 语种 6 条新词条并重编译 `.mo`（保留原有拉海洛方块与角色代码汉化）。
+
 ## v3.9.38 (2026-12-21)
 - 云游戏运行与捕获修复：
   - `ok/device/capture_methods/browser.py`：`ws-failed` 改为 `5s -> 10s -> 30s` 渐进退避、增加节流状态日志，`request()` 返回 `None` 时立即重置检测计时。

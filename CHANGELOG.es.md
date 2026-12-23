@@ -4,6 +4,12 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.39 (2026-12-23)
+- Cambios de `okww v3.8.37 -> v4.0.1` (se conservan `GalGameTask`/`RahaiBlocksTask`, se omite `src/user_data_transfer.py`): ocultar cursor y clic central sin mover en la nube, espera de actualizaciones con reconexión, recompensas de versión y confirmación del pase gratuito, verificación de reintento del Explorador sin nombre y ajuste de Aemeath con sanador único.
+- Correcciones no-UI de `ok-script 3.0.29 -> 3.0.34` (`CoIncrementMTAUsage` para evitar cierres al reiniciar WGC, soporte WebRTC sin WGC y propagación de `task_exit_code`).
+- Cambios de `coco-ww v2.0.6 -> v2.0.9` (sin `MacroKit`/`CustomCharLoader`/`CharacterCodeTab`/`BossBook`): Anna de doble modo con registro de endgame, menor confusión al cambiar personajes, mejoras de Hiyuki/Suisui/Lucilla, correcciones de endgame y arreglos de concurrencia en `axis_recorder`.
+- Se añadieron 6 cadenas de traducción en 5 idiomas y se recompilaron los `.mo`.
+
 ## v3.9.38 (2026-12-21)
 - Correcciones de captura y ejecución en la nube: `browser.py` (retroceso progresivo `5s→10s→30s` en `ws-failed` y registros limitados), `BaseCombatTask.py` (mantener el área máxima ante múltiples anillos con aviso limitado), `BaseWWTask.py` (`45s` de espera al premio y relectura de estamina baja), `TrayNotifier.py` (sin notificaciones duplicadas de inicio).
 - Sincronización `okww v3.8.35 -> v3.8.37`: ajuste único de la ventana en la nube (`src/cloud_window.py`), distinción entre prob. crítico y daño crítico en Ecos, verificación de inventario en Cultivo y fusión de `DailyTask.py` (`F4` primero, verificación de título/nivel del pase y omisión rápida fuera de temporada).

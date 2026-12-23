@@ -4,6 +4,24 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.39 (2026-12-23)
+- Merged `okww v3.8.37 -> v4.0.1` deltas (keeping `GalGameTask` and `RahaiBlocksTask`, skipping `src/user_data_transfer.py`):
+  - Cloud browser hides the system pointer and keeps the pointer in place on middle-click camera centering (`src/cloud_input.py`, `src/globals.py`, `config.py`, `src/task/BaseWWTask.py`; toggleable in Cloud Game settings).
+  - Login waits through long game updates and reconnects to the restarted client without launching a duplicate (`src/game_launcher.py`, `src/task/BaseWWTask.py`).
+  - Daily Task checks event check-in gifts and collects mail attachments at startup (`Claim Version Rewards`, enabled by default) and safely dismisses the free Battle Pass reward popup with Confirm while preserving `F4` priority, Terminal fallback, off-season `暂未开播` skip, and 4s final recheck (`src/task/DailyTask.py`).
+  - F2 Nameless Explorer farming verifies Rechallenge and boss spawn before approaching (`src/task/FarmEchoTask.py`).
+  - Aemeath stays on field and attacks when paired with a lone healer (`src/char/Aemeath.py`).
+- Selective `ok-script 3.0.29 -> 3.0.34` non-UI fixes (no `ok/ui/` changes, keeping custom `browser.py` backoff and `opencc_t2s.py`):
+  - Keep COM MTA alive via `CoIncrementMTAUsage` to prevent WGC restart crashes (`ok/rotypes/roapi.py`).
+  - Allow WebRTC browser capture without WGC availability, merge `--disable-blink-features`, improve Windows device preference matching, and propagate `task_exit_code` (`ok/device/DeviceManager.py`, `ok/device/browser_cdp.py`, `ok/device/capture_methods/browser.py`, `ok/task/TaskExecutor.py`, `ok/task/task.py`, `ok/__init__.py`, `ok/cli.py`).
+- Merged `coco-ww v2.0.6 -> v2.0.9` deltas (excluding `MacroKit`, `CustomCharLoader`, `CharacterCodeTab`, `BossBook`, and branding/shortcut changes):
+  - Added version 4.0 character Anna with dual-mode main-DPS/support rotation, avatar, templates, and endgame registration (`src/char/Anna.py`, `assets/char_heads/Anna.png`, `assets/templates/*anna*`, `src/Labels.py`, `src/char/CharFactory.py`, `src/endgame/*`).
+  - Reduced combat character misrecognition during switch cooldown gray-out (`src/char/CharFactory.py`, `src/task/BaseCombatTask.py`).
+  - Updated Hiyuki and Suisui rotations, guarded Lucilla when `Use Liberation` is off, and scoped `AxisWatch` F-key watching to foreground game (`src/char/Hiyuki.py`, `src/char/Suisui.py`, `src/char/Lucilla.py`, `src/combat/AxisWatch.py`).
+  - Endgame fixes: reset combat state before esc/restart dialogs, reject distant tower `12/12` counts, dedupe Wastes selected cards, recognize full-width `＋` in Matrix overwrite prompts, separate Rover form keys in `planner.py`, and fix tower resistance/anomaly parsing (`src/task/{Matrix,Tower,Wastes}Task.py`, `src/endgame/{matrix_run,planner,tower_buffs,tower_run}.py`).
+  - Fixed `axis_recorder` minimap drag-zoom crash, `slot=None` `char_name` crash, `_begin`/`end_run` sink race, and `screenrec._press_start` self-deadlock (`src/plugins/axis_recorder/*`).
+- Merged 6 new i18n msgids across 5 locales and recompiled `.mo` files (preserving existing Rahai Blocks and Character Code entries).
+
 ## v3.9.38 (2026-12-21)
 - Cloud-game runtime and capture fixes:
   - Progressive `ws-failed` retry backoff (`5s -> 10s -> 30s`), throttled status logs, and immediate reset on `None` response in `ok/device/capture_methods/browser.py`.

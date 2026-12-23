@@ -1,7 +1,7 @@
 import re
 import threading
 import time
-from typing import List
+from typing import Any, List
 import cv2
 from numpy import ndarray
 
@@ -1305,7 +1305,7 @@ class BaseTask(OCR):
         else:
             return ""
 
-    def run(self):
+    def run(self) -> Any:
         pass
 
     def trigger(self):

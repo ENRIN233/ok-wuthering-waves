@@ -4,6 +4,12 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## v3.9.39 (2026-12-23)
+- 合併主上游 `okww v3.8.37 -> v4.0.1` 增量（保留 `GalGameTask` 與 `RahaiBlocksTask`，跳過 `src/user_data_transfer.py`）：雲遊戲隱藏游標與中鍵原地重設視角、登入等待更新並接續重啟、日常「領取版本獎勵」與先約電臺獎勵彈窗確認、無銘探索者重新挑戰驗證、愛彌斯雙人隊留場輸出。
+- 差量移植 `ok-script 3.0.29 -> 3.0.34` 非 UI 修正（`CoIncrementMTAUsage` 修正 WGC 重啟閃退、WebRTC 無 WGC 支援、`--disable-blink-features` 合併與 `task_exit_code` 傳遞）。
+- 合併 `coco-ww v2.0.6 -> v2.0.9` 增量（排除 `MacroKit`、`CustomCharLoader`、`CharacterCodeTab`、`BossBook` 與快捷方式）：新增雙模態角色安娜與自動打本登記、修正切人灰頭像誤辨識、更新緋雪/穗穗/洛瑟菈手法、深塔/海墟/矩陣防卡死與辨識修正、以及 `src/plugins/axis_recorder/` 競態與當機修正。
+- 依 msgid 追加 5 語系 6 條新詞條並重新編譯 `.mo`。
+
 ## v3.9.38 (2026-12-21)
 - 雲端遊戲執行與擷取修復：`browser.py`（`ws-failed` 漸進退避 `5s→10s→30s` 與狀態日誌節流）、`BaseCombatTask.py`（雲端多連通塊保留最大面積並節流警告）、`BaseWWTask.py`（雲端領獎逾時 `45s` 與體力 OCR 異常低值複讀）、`TrayNotifier.py`（任務開始氣泡去重）。
 - 同步主上游 `okww v3.8.35 -> v3.8.37`：雲端瀏覽器視窗自動貼合一次（`src/cloud_window.py`）、聲骸主屬性區分「暴擊」與「暴擊傷害」、培養材料獎勵詳情不可讀時核對庫存、`DailyTask.py` 合併優先 `F4` 與瀏覽器標題/等級核對及「暫未開播」快速跳過。

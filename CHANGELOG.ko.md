@@ -4,6 +4,12 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## v3.9.39 (2026-12-23)
+- `okww v3.8.37 -> v4.0.1` 델타 병합 (`GalGameTask`/`RahaiBlocksTask` 유지, `src/user_data_transfer.py` 건너뜀): 클라우드 커서 숨김/가운데 클릭 카메라 유지, 업데이트 대기 및 재시작 재연결, 버전 보상/선약 방송 무료 보상 팝업 확인, 이름없는 탐색자 재도전 확인, 에이메스 2인 파티 개선.
+- `ok-script 3.0.29 -> 3.0.34` 비-UI 수정 이식 (WGC 재시작 충돌 방지 `CoIncrementMTAUsage`, WebRTC 비-WGC 지원, `task_exit_code` 전파).
+- `coco-ww v2.0.6 -> v2.0.9` 델타 병합 (`MacroKit`/`CustomCharLoader`/`CharacterCodeTab`/`BossBook` 제외): 안나(이중 모드 + 엔드게임 등록), 교체 직후 오인식 수정, 히유키/스이스이/루실라 개선, 엔드게임 수정, `axis_recorder` 경합/충돌 수정.
+- 5개 로캘에 6개 번역 항목 추가 및 `.mo` 재컴파일.
+
 ## v3.9.38 (2026-12-21)
 - 클라우드 게임 캡처/실행 수정: `browser.py`(`ws-failed` 점진적 백오프 `5s→10s→30s` 및 로그 스로틀), `BaseCombatTask.py`(다중 링 시 최대 면적 유지 및 경고 스로틀), `BaseWWTask.py`(보상 이동 제한 `45s`, 스태미나 이상 저값 재확인), `TrayNotifier.py`(시작 알림 중복 제거).
 - 메인 업스트림 `okww v3.8.35 -> v3.8.37` 동기화: 클라우드 창 1회 자동 맞춤(`src/cloud_window.py`), 에코 주옵션 치명타/치명타 피해 구분, 육성 재료 재고 재확인, `DailyTask.py` `F4` 우선·제목/레벨 검증·비시즌 팝업 건너뛰기.
