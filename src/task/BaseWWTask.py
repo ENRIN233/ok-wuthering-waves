@@ -34,6 +34,13 @@ UPDATE_ERROR = re.compile(
 UPDATE_RESTART = re.compile(r'游戏即将重启|遊戲即將重啟|game (?:will|is about to) restart', re.IGNORECASE)
 UPDATE_CONFIRM = re.compile(r'^(确认|確認|确定|確定|Confirm|OK)$', re.IGNORECASE)
 RECHALLENGE_TEXT = re.compile(r'^\s*(?:重新挑战|重新挑戰|再次挑战|再次挑戰|Rechallenge)\s*$', re.IGNORECASE)
+TAP_TO_CONTINUE_PATTERN = re.compile(
+    r'点击(?:任意)?空白处(?:继续|关闭)|點擊(?:任意)?空白處(?:繼續|關閉)|'
+    r'点击屏幕继续|點擊螢幕繼續|'
+    r'(?:click|tap)\s+(?:anywhere|(?:the\s+)?blank\s+(?:area|space)|screen)\s+to\s+(?:continue|close)|'
+    r'(?:click|tap)\s+to\s+continue',
+    re.IGNORECASE,
+)
 # 云游戏网页弹窗, 如 【云服务错误：1020】检测到您已长时间未进行操作，已和服务器断开连接。
 # 1020 弹窗按钮是"退出游戏", 4012 只有"确定"; 两者都会回到云游戏首页。
 CLOUD_DISCONNECT_TEXTS = re.compile(r'云服务错误|服务器断开|断开连接')
@@ -811,12 +818,25 @@ class BaseWWTask(BaseTask):
                 return False
         return super().back(*args, after_sleep=after_sleep, **kwargs)
 
+    def dismiss_tap_to_continue(self, after_sleep=1.0):
+        """关闭底部「点击空白处继续」等纯遮罩奖励提示；只在明确读到提示字时点击，绝不误点其它按钮。"""
+        prompt_box = self.box_of_screen(0.22, 0.80, 0.78, 0.96, hcenter=True, vcenter=True, name='continue_prompt')
+        matches = self.ocr(box=prompt_box, match=TAP_TO_CONTINUE_PATTERN, log=False)
+        if not matches:
+            return False
+        self.log_info(f'dismiss tap-to-continue prompt: {matches[0].name}')
+        self.click(matches[0], after_sleep=after_sleep)
+        return True
+
     def ensure_main(self, esc=True, time_out=30):
         if getattr(self, '_cloud_back_brake', None):
             self._cloud_back_brake.start_return()
         self.info_set('current task', f'wait main esc={esc}')
         self.login_screen_visible = False
         self._update_hwnd = None
+        self._main_esc_count = 0
+        self._main_esc_warn_at = 0.0
+        self._main_grace_done = False
         if not self.logged_in:
             time_out = LOGIN_TIMEOUT
         # Finish each wait on an update frame so the framework never reports a
@@ -851,6 +871,21 @@ class BaseWWTask(BaseTask):
         if self.handle_cloud_disconnect():
             return self.in_team_and_world()
         if esc:
+            if self.dismiss_tap_to_continue():
+                return False
+            if not getattr(self, '_main_grace_done', True):
+                # 刚启动/切窗时首帧可能尚未刷新: 先等 0.5s 复核, 避免在大世界误按 ESC 把菜单打开
+                self._main_grace_done = True
+                self.sleep(0.5)
+                return False
+            count = getattr(self, '_main_esc_count', 0) + 1
+            self._main_esc_count = count
+            now = time.monotonic()
+            if count >= 3 and now - getattr(self, '_main_esc_warn_at', 0.0) >= 10.0:
+                self._main_esc_warn_at = now
+                visible = getattr(getattr(getattr(self, 'executor', None), 'device_manager', None), 'hwnd_window', None)
+                vis_flag = getattr(visible, 'visible', None) if visible is not None else None
+                logger.warning(f'ensure_main: 已连续按 {count} 次 ESC 仍未识别到大世界队伍 HUD (hwnd_visible={vis_flag})')
             self.log_debug('main esc')
             self.back(after_sleep=2, returning_to_main=True)
             return False

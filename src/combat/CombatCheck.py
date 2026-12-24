@@ -416,16 +416,23 @@ class CombatCheck(BaseWWTask):
         browser = self.is_browser()
         boxes = find_color_rectangles(self.frame, enemy_health_color_red, min_width, min_height,
                                        max_height=max_height, threshold=CLOUD_HEALTH_BAR_FILL if browser else 0.95)
-        if browser:
-            # 放宽颜色填充后仍要求横向条形, 排除伤害数字和零散红色特效。
-            boxes = [box for box in boxes if box.width >= box.height * 3]
+        # 要求横向条形(PC >= 2.5, 云游戏 >= 3): 排除红光特效/场景红色色块/伤害数字把战斗(及宏的 check_enemy_gone)拖住
+        min_aspect = 3 if browser else 2.5
+        boxes = [box for box in boxes if box.width >= box.height * min_aspect]
 
         if len(boxes) > 0:
+            if self._in_combat and not self.in_liberation:
+                now = time.monotonic()
+                if now - getattr(self, '_last_hp_log_at', 0.0) >= 10.0:
+                    self._last_hp_log_at = now
+                    sample = [(b.x, b.y, b.width, b.height) for b in boxes[:3]]
+                    logger.info(f'has_health_bar matched {len(boxes)} box(es): {sample}')
             self.draw_boxes('enemy_health_bar_red', boxes, color='blue')
             return True
         else:
-            # 云游戏视频压缩会让少量血条像素偏离颜色范围, 放宽填充比例
-            boxes = find_color_rectangles(self.frame, boss_health_color, min_width, min_height * 1.3,
+            # 云游戏视频压缩会让少量血条像素偏离颜色范围, 放宽填充比例; 顶部 Boss 血条至少 40/3840 宽(1080p 下 20px)
+            boss_min_width = self.width_of_screen(40 / 3840)
+            boxes = find_color_rectangles(self.frame, boss_health_color, boss_min_width, min_height * 1.3,
                                           box=self.box_of_screen(1269 / 3840, 58 / 2160, 2533 / 3840, 200 / 2160,
                                                                  hcenter=True, vcenter=True),
                                           threshold=0.85 if self.is_browser() else 0.95)

@@ -4,6 +4,13 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v3.9.46 (2026-12-24)
+- 修复启动后反复按 `ESC`、先约电台领奖被奖励遮罩卡住跳过、以及无音区打完怪后空 A 与收尾多等 `10s` 的问题：
+  - `src/task/BaseWWTask.py`：新增 `TAP_TO_CONTINUE_PATTERN` 与 `dismiss_tap_to_continue()`（仅在明确识别到「点击空白处继续」等文字时点击底部）；`is_main(esc=True)` 优先关闭该遮罩、首帧先等 `0.5s` 复核防误开菜单，连续按 `>= 3` 次 `ESC` 时每 `10s` 打一条 `WARNING`（含 `hwnd_visible`）。
+  - `src/task/DailyTask.py`：`_wait_for_battle_pass_rewards()` 同步调用 `dismiss_tap_to_continue(after_sleep=0.5)`，解决领取先约电台奖励后被纯遮罩挡住而误跳过。
+  - `src/combat/CombatCheck.py`：PC 端 `has_health_bar()` 补上横条宽高比过滤（`>= 2.5`，云游戏 `>= 3`），顶部 Boss 血条最小宽度提至 `40/3840`（`1080p` 下 `20px`），并加 `10s` 节流坐标诊断日志。
+  - `src/task/TacetTask.py`：`target_enemy_time_out` 由 `10` 调优至 `5`（每局收手后少空等 `5s`，迟来波次仍由 `clear_tacet_and_reach_reward()` 自动兜底接战）。
+
 ## v3.9.45 (2026-12-24)
 - 选择性同步 `coco-ww v2.0.9 -> v2.0.10`（跳过「导出日志」弹窗及 5 个 `ok/ui/qt/` 改动、`HomeTab`、`README`、`char_fuzz` 与 `tests/`）：
   - 补上清宵、穗穗、秧秧·玄翎内置放声骸（`src/char/{Qingxiao,Suisui,YangYangSp}.py`）。

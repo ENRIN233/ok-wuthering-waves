@@ -23,7 +23,7 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
         }
         self.structure = [4, 5, 5, 7]
         self.total_number = sum(self.structure)
-        self.target_enemy_time_out = 10
+        self.target_enemy_time_out = 5
         default_config.update(self.default_config)
         self.config_description = {
             'Which Tacet Suppression to Farm': 'The Tacet Suppression number in the F2 list.',

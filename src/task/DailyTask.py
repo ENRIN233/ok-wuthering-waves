@@ -404,6 +404,8 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
                     self.click(button, after_sleep=0.5)
                     confirmed = True
                 return False
+            if self.dismiss_tap_to_continue(after_sleep=0.5):
+                return False
             return self.battle_pass_open()
 
         return self.wait_until(page_ready, time_out=time_out, settle_time=1)

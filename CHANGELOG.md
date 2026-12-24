@@ -4,6 +4,13 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.46 (2026-12-24)
+- Fixed startup `ESC` looping, Battle Pass reward overlay skipping, and post-clear Tacet empty-attacking:
+  - `src/task/BaseWWTask.py`: add `TAP_TO_CONTINUE_PATTERN` and `dismiss_tap_to_continue()` (click only when the literal prompt text is detected); in `is_main(esc=True)`, dismiss tap-to-continue overlays before pressing `ESC`, add a `0.5s` first-frame grace check before firing the first `ESC`, and log a throttled `WARNING` (with `hwnd_visible`) after 3+ consecutive `ESC` presses.
+  - `src/task/DailyTask.py`: call `dismiss_tap_to_continue(after_sleep=0.5)` inside `_wait_for_battle_pass_rewards()` so plain `Items Obtained / Click anywhere to continue` overlays no longer cause Battle Pass rewards to be skipped.
+  - `src/combat/CombatCheck.py`: enforce horizontal bar aspect ratio (`>= 2.5` on PC, `>= 3` on cloud) in `has_health_bar()`, raise top-center `boss_health_color` minimum width to `40/3840` (`20px` at 1080p), and add a 10s-throttled diagnostic log showing matched box coordinates.
+  - `src/task/TacetTask.py`: lower `target_enemy_time_out` from `10` to `5` seconds (saving 5s of idle retargeting after clearing each run; late wave spawns remain covered by `clear_tacet_and_reach_reward()`).
+
 ## v3.9.45 (2026-12-24)
 - Synced `coco-ww v2.0.9 -> v2.0.10` selectively (skipped `LogExport` / 5 `ok/ui/qt/` edits, `HomeTab`, `README`, `char_fuzz`, and `tests/`):
   - Echo casting fixes for Qingxiao, Suisui, and YangYangSp (`src/char/{Qingxiao,Suisui,YangYangSp}.py`).

@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## v3.9.46 (2026-12-24)
+- 修復啟動後反覆按 `ESC`、先約電臺領獎被「點擊空白處繼續」遮罩卡住跳過，以及無音區清完怪後空 A 與收尾多等 `10s` 的問題：新增 `dismiss_tap_to_continue()` 與首幀 `0.5s` 緩衝及連續 `ESC` 告警（`BaseWWTask.py`、`DailyTask.py`）；PC 端 `has_health_bar()` 補橫條寬高比過濾（`>= 2.5`）並收緊 Boss 血條最小寬度、加上 `10s` 節流座標日誌（`CombatCheck.py`）；`TacetTask.target_enemy_time_out` 調優至 `5s`。
+
 ## v3.9.45 (2026-12-24)
 - 選擇性同步 `coco-ww v2.0.9 -> v2.0.10`（跳過「匯出日誌」與 5 個 `ok/ui/qt/` 改動）：補上清宵、穗穗、秧秧·玄翎放聲骸，合入預設關閉的「懸浮按鍵框」（`src/keybar/*`，適配 `src.plugins.axis_recorder` 與 `LiveLog.close()`，無閃黑／零待機開銷）。
 - 一併合入自動打本實機修正（修復 `walk_to_marker()` `A↔D` 繞圈振盪並統一深塔/矩陣尋路、雙彈窗節流重置、矩陣編隊短等待、4K 先二值化覆蓋 `purple_target_distance_icon` 與 `e_forte`），並將 `config.py` `links.github` 改指本專案倉庫。

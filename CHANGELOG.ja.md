@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## v3.9.46 (2026-12-24)
+- 起動後の `ESC` 連打、先駆ラジオ報酬の「空白をタップして続行」によるスキップ、無音区クリア後の空振りと終了時 `10s` 待機を修正（`BaseWWTask.py`、`DailyTask.py`、`CombatCheck.py`、`TacetTask.py`）。
+
 ## v3.9.45 (2026-12-24)
 - `coco-ww v2.0.9 -> v2.0.10` を選択同期（`LogExport` および `ok/ui/qt/` 変更はスキップ）：清宵・穂穂・秧秧(玄翎)の音骸発動を追加し、デフォルトオフのフローティングキーバー（`src/keybar/*`、`src.plugins.axis_recorder` 適合・`LiveLog.close()` 対応）を統合。
 - 実機修正を同梱（`walk_to_marker()` の A/D 振動修正と塔/行列統一、ポップアップ連続処理改善、行列編成待機短縮、`process_feature.py` の 4K 先二値化汎用化）、`config.py` の `links.github` を本リポジトリへ変更。

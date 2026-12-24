@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.46 (2026-12-24)
+- Se corrigieron el bucle de `ESC` al iniciar, el bloqueo por superposición «pulsa para continuar» en el Pase de Batalla y los ataques al aire / espera final de `10s` en Campo Tácito (`BaseWWTask.py`, `DailyTask.py`, `CombatCheck.py`, `TacetTask.py`).
+
 ## v3.9.45 (2026-12-24)
 - Sincronización selectiva `coco-ww v2.0.9 -> v2.0.10` (sin `LogExport` ni cambios en `ok/ui/qt/`): uso de Eco para Qingxiao/Suisui/YangYangSp y barra flotante de teclas opcional (`src/keybar/*`, desactivada por defecto, adaptada a `src.plugins.axis_recorder` con `LiveLog.close()`).
 - Incluye las correcciones de endgame (`walk_to_marker()` sin oscilación A/D unificado en Torre/Matriz, reinicio de `_last_dismiss_at`, esperas adaptativas en Matriz y prebinarización 4K en `process_feature.py`) y actualiza `links.github` en `config.py` a este repositorio.
