@@ -4,6 +4,10 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.45 (2026-12-24)
+- Sincronización selectiva `coco-ww v2.0.9 -> v2.0.10` (sin `LogExport` ni cambios en `ok/ui/qt/`): uso de Eco para Qingxiao/Suisui/YangYangSp y barra flotante de teclas opcional (`src/keybar/*`, desactivada por defecto, adaptada a `src.plugins.axis_recorder` con `LiveLog.close()`).
+- Incluye las correcciones de endgame (`walk_to_marker()` sin oscilación A/D unificado en Torre/Matriz, reinicio de `_last_dismiss_at`, esperas adaptativas en Matriz y prebinarización 4K en `process_feature.py`) y actualiza `links.github` en `config.py` a este repositorio.
+
 ## v3.9.44 (2026-12-23)
 - Se aceleró aún más la selección de equipo en endgame: filtrado en dos etapas exactas en `_rank()` (sin máscara `TM_CCORR` + reevaluación exacta de los 8 mejores, 59/59 sin pérdidas), carga diferida de `other_team` en `WastesTask` (espera `0.7s`) y lectura adaptativa `0.25s` (+`0.35s` si no cambió) en `set_formation()`.
 

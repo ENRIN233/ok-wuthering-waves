@@ -13,6 +13,7 @@ class Globals:
         self._yolo_model = None
         self.mini_map_arrow = None
         self.logged_in = False
+        self.key_bar = None
         # DeviceManager shares this browser config and reads it when creating capture.
         if og.config.get('browser'):
             from src.cloud_compat import apply_browser_settings
@@ -52,8 +53,21 @@ class Globals:
     def yolo_detect(self, image, threshold=0.6, label=-1):
         return self.yolo_model.detect(image, threshold=threshold, label=label)
 
+    def create_key_bar(self):
+        # 换语言会重建主窗口, 悬浮按键框是另一个窗口, 只建一次
+        if self.key_bar is not None:
+            return
+        try:
+            from PySide6.QtWidgets import QApplication
+            from src.keybar.bar import KeyBar
+            self.key_bar = KeyBar(og.executor.global_config.get_config('Basic Options'))
+            QApplication.instance().aboutToQuit.connect(self.key_bar.dispose)
+        except Exception as e:
+            logger.error(f'悬浮按键框没建起来: {e}')
+
     def on_show_main_window(self, window):
         """把「自动打本」从游戏板块移到运行板块（不改 vendored ok/）。"""
+        self.create_key_bar()
         try:
             from ok.ui.qt.MainWindow import SECTION_RUN
             endgame = getattr(window, '_endgame_tab', None)

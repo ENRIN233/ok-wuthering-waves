@@ -4,6 +4,15 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v3.9.45 (2026-12-24)
+- 选择性同步 `coco-ww v2.0.9 -> v2.0.10`（跳过「导出日志」弹窗及 5 个 `ok/ui/qt/` 改动、`HomeTab`、`README`、`char_fuzz` 与 `tests/`）：
+  - 补上清宵、穗穗、秧秧·玄翎内置放声骸（`src/char/{Qingxiao,Suisui,YangYangSp}.py`）。
+  - 合入可选「悬浮按键框」（`src/keybar/*`，默认关闭，位于基本设置 → 游戏）：适配 `src.plugins.axis_recorder` 路径、补 `LiveLog.close()` 避免句柄泄漏、无启动建窗/无 `QGraphicsEffect`/关闭时零定时器开销；同步补入 `gamelog.LiveLog`、`recorder.classify()` 跳过 `keybar` 目录及 `config.py` / `src/globals.py` 挂钩。
+- 一并合入自动打本实机修复（`src/task/{arena_common,TowerTask,MatrixTask,process_feature}.py`）：
+  - 修复 `walk_to_marker()` 在漩涡处的 `A↔D` 绕圈横跳振荡（`WALK_SIDE_ONLY=0.42` + 跨中线跳变阻尼 + 侧边退出盲退），并将深塔、矩阵与 `press_start()` 重试统一改走 `walk_to_marker()`。
+  - `dismiss_arena_details()` 关掉弹窗后重置 `_last_dismiss_at` 防双弹窗多等 `1.5s`；缩短矩阵编队固定等待；`process_feature.py` 通用化 4K 先二值化再缩放覆盖 `purple_target_distance_icon` 与 `e_forte`。
+- 将 `config.py` 的 `links.github` 跳转链接指向本仓库 `https://github.com/ENRIN233/ok-wuthering-waves`。
+
 ## v3.9.44 (2026-12-23)
 - 进一步提升自动打本编队选人速度（`src/endgame/formation.py`、`src/task/TowerTask.py`、`src/task/WastesTask.py`）：
   - `_rank()` 改为两阶段等价快筛：用共用外框遮罩 + 无遮罩 `TM_CCORR` 一次算出全库粗分（分母只算 1 次），再对前 8 名（及 `target` 本人）跑原版带遮罩 `TM_CCOEFF_NORMED` 精排（59/59 全角色召回零漏检；满槽 `preview` 提速约 `4.2×`、空槽提速约 `6×`、`card_wastes` 提速约 `3.2×`）。

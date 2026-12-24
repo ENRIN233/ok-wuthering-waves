@@ -1081,7 +1081,9 @@ class TowerTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
             now = time.monotonic()
             if now - getattr(self, '_last_dismiss_at', 0.0) >= 1.5:
                 self._last_dismiss_at = now
-                self.dismiss_arena_details()
+                if self.dismiss_arena_details():
+                    # 关掉第 1 个弹窗后立刻允许下一帧检查是否还有第 2 个弹窗
+                    self._last_dismiss_at = 0.0
         return self.find_abyss_start_marker(box=self.box_of_screen(*START_MARKER_BOX))
 
     def fight_once(self, job):
@@ -1091,7 +1093,7 @@ class TowerTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
         if not self.wait_until(self.find_start_marker, time_out=60):
             self.capture(f'{job.tower}{job.floor}_no_marker')
             return '没进场或没找到开战标记'
-        if not self.walk_to_box(self.find_start_marker, end_condition=self.find_f_with_text, time_out=30):
+        if not self.walk_to_marker(time_out=30):
             return '走不到开战标记'
         if not self.load_chars():
             return '认不出场上的队伍'

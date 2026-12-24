@@ -1261,8 +1261,11 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
                 return False, f'{member_zh(name)}疲劳用光了', True
             if not hit.selected:
                 logger.info(f'matrix formation: click {name} at ({hit.x:.0f},{hit.y:.0f}) score {hit.score:.2f}')
-                self.click(hit.x, hit.y, after_sleep=0.8)
+                self.click(hit.x, hit.y, after_sleep=0.3)
                 after, _frame = self.find_card_scrolling(name, names)
+                if after is None or not after.selected:
+                    self.sleep(0.35)
+                    after, _frame = self.find_card_scrolling(name, names)
                 if after is None or not after.selected:
                     return False, f'点{member_zh(name)}的卡没进队', False
         return True, '', False
@@ -1280,7 +1283,7 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
                     return False
                 clicks += 1
                 column_x, top = selected[0]
-                self.click(*card_click_point(frame, column_x, top), after_sleep=0.8)
+                self.click(*card_click_point(frame, column_x, top), after_sleep=0.4)
                 if len(selected_cards(self.next_frame())) < len(selected):
                     removed += 1
                 continue
@@ -1675,8 +1678,7 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
         if arena is None:
             self.capture(f'{job.number}_no_marker')
             return '没进场或没找到开战标记' + again
-        if arena == ARENA_MARKER and not self.walk_to_box(self.find_start_marker, end_condition=self.find_f_with_text,
-                                                          time_out=30):
+        if arena == ARENA_MARKER and not self.walk_to_marker(time_out=30):
             return '走不到开战标记' + again
         if not self.load_chars():
             return '认不出场上的队伍' + again

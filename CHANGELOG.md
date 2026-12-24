@@ -4,6 +4,15 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.45 (2026-12-24)
+- Synced `coco-ww v2.0.9 -> v2.0.10` selectively (skipped `LogExport` / 5 `ok/ui/qt/` edits, `HomeTab`, `README`, `char_fuzz`, and `tests/`):
+  - Echo casting fixes for Qingxiao, Suisui, and YangYangSp (`src/char/{Qingxiao,Suisui,YangYangSp}.py`).
+  - Added optional floating key bar overlay (`src/keybar/*`, off by default under Basic Options → Game; adapted to `src.plugins.axis_recorder`, `LiveLog.close()`, zero startup window creation, zero DWM/graphics-effect overhead, and zero idle timers when off) plus `LiveLog` in `src/plugins/axis_recorder/gamelog.py`, `keybar` skip in `src/plugins/axis_recorder/recorder.py`, and hooks in `config.py` / `src/globals.py`.
+- Included Endgame live-log fixes (`src/task/{arena_common,TowerTask,MatrixTask,process_feature}.py`):
+  - Fixed `walk_to_marker()` A/D camera-orbit oscillation (`WALK_SIDE_ONLY = 0.42`, cross-center flip damping, early exit from `v=s` when marker swings wide) and unified `TowerTask.fight_once()`, `MatrixTask.start_round()`, and `press_start()` onto `walk_to_marker()`.
+  - Reset `_last_dismiss_at` when `dismiss_arena_details()` closes a popup, trimmed `MatrixTask` formation waits, and generalized native-4K pre-binarization in `process_feature.py` to `purple_target_distance_icon` and `e_forte`.
+- Pointed `config.py` `links.github` to `https://github.com/ENRIN233/ok-wuthering-waves`.
+
 ## v3.9.44 (2026-12-23)
 - Further sped up Endgame formation picking (`src/endgame/formation.py`, `src/task/TowerTask.py`, `src/task/WastesTask.py`):
   - Two-stage exact `_rank()` screening: computes the shared outer-mask denominator once via unmasked `TM_CCORR` across all candidates, then re-scores top-8 (plus `target`) with exact OpenCV masked `TM_CCOEFF_NORMED` (`0/59` recall misses; `preview` ~4.2x faster, `card_wastes` ~3.2x faster, empty preview slots ~6x faster).

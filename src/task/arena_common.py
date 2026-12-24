@@ -24,9 +24,12 @@ START_PRESSES = 3  # 挑战没开始再按, 一共按几次 F
 # 目标在镜头背后时游戏把标记挂在屏幕中心外一圈椭圆上(正背后在底部 y≈0.78、正右边在 x≈0.81; 12-21 录屏逐帧量的)
 WALK_AHEAD_Y = 0.50
 WALK_BEHIND_Y = 0.62
-WALK_SIDE_ON, WALK_SIDE_OFF = 0.08, 0.03  # 标记偏中线超过 8% 加上 A/D 斜着走, 回到 3% 以内撤掉
-WALK_SIDE_ONLY = 0.25  # 偏出 25%(挂在屏幕左右边上, 目标在侧面): 只按 A/D 横着走(没在退着走时)
+WALK_SIDE_ON, WALK_SIDE_OFF = 0.10, 0.04  # 标记偏中线超过 10% 加上 A/D 斜着走, 回到 4% 以内撤掉
+WALK_SIDE_ONLY = 0.42  # 只在几乎贴到屏幕最边缘时才纯横走; 0.25 会让漩涡在 x=0.20~0.80 来回左右横跳永远不按 W(12-23 实机)
 WALK_PASS_TIME = 1.5  # 退着走时镜头先穿过目标(标记从底下跳到上面), 这时人离目标还有 3~4 米: 再退这么久才改 W
+WALK_FLIP_JUMP = 0.30  # 1.2s 内标记横向跳变超过 30% 并跨过中线 = 绕着目标转镜头振荡
+WALK_FLIP_WINDOW = 1.2
+WALK_FLIP_HOLD = 0.45  # 振荡时短暂松开 A/D 直走, 打破左右横跳循环
 FAILED_SWITCH = 'failed switch chars'  # 框架切人 10 秒没切上时报的
 FAILED_SWITCH_WINDOW = 15  # 挑完切谁以后这么多秒内报的才算这个人切不上
 
@@ -38,8 +41,7 @@ class StartCheck:
         (开战提示没了、标记还在: 走开了, 先走回去)。返回开起来那一下 F 是什么时候按的; 开不起来 None。"""
         for press in range(START_PRESSES):
             if press:
-                if not self.find_f_with_text() and not self.walk_to_box(
-                        self.find_start_marker, end_condition=self.find_f_with_text, time_out=10):
+                if not self.find_f_with_text() and not self.walk_to_marker(time_out=10):
                     self.log_info('按了 F 挑战没开始, 也走不回开战标记')
                     return None
                 self.log_info(f'按了 F 挑战没开始(开战提示还在), 再按一次 F(第 {press + 1} 次)')
@@ -77,6 +79,8 @@ class StartCheck:
         start, last, passed_at = time.time(), None, None
         seen_marker = False
         last_dir = (None, None)
+        prev_marker = None
+        flip_cooldown_until = 0.0
         self.log_info(f'walk_to_marker: 开始寻找开战标记并前进 (time_out={time_out}s)')
         try:
             while time.time() - start < time_out:
@@ -84,6 +88,7 @@ class StartCheck:
                 if self.find_f_with_text():
                     self.log_info(f'walk_to_marker: 已到达开战标记 ({time.time() - start:.1f}s)')
                     return True
+                now = time.time()
                 marker = find_marker_fast()
                 if marker:
                     x, y = marker.center()
@@ -91,21 +96,36 @@ class StartCheck:
                     if not seen_marker:
                         seen_marker = True
                         self.log_info(f'walk_to_marker: 发现标记 ({last[0]:.2f}, {last[1]:.2f})')
+                    if prev_marker is not None:
+                        px, _py, pt = prev_marker
+                        po, co = px - 0.5, last[0] - 0.5
+                        if (now - pt <= WALK_FLIP_WINDOW and po * co < 0
+                                and abs(co - po) >= WALK_FLIP_JUMP):
+                            flip_cooldown_until = now + WALK_FLIP_HOLD
+                    prev_marker = (last[0], last[1], now)
                 if last is None:
                     continue
                 x, y = last
                 vertical, offset = held.get('v'), x - 0.5
                 if vertical == 's':
                     if y < WALK_AHEAD_Y:  # 镜头穿过目标了, 人还没到
-                        passed_at = passed_at or time.time()
-                        if time.time() - passed_at >= WALK_PASS_TIME:
+                        if abs(offset) >= 0.25:
                             vertical, passed_at = 'w', None
+                        else:
+                            passed_at = passed_at or now
+                            if now - passed_at >= WALK_PASS_TIME:
+                                vertical, passed_at = 'w', None
                 elif y > WALK_BEHIND_Y:
                     vertical = 's'
                 else:
                     vertical = None if abs(offset) > WALK_SIDE_ONLY else 'w'
                 lateral = held.get('h')
-                if abs(offset) > WALK_SIDE_ON:
+                if now < flip_cooldown_until:
+                    # 刚发生跨中线大跳变: 短暂松开左右横移, 直走/直退打破绕圈振荡
+                    lateral = None
+                    if vertical is None:
+                        vertical = 's' if y > WALK_BEHIND_Y else 'w'
+                elif abs(offset) > WALK_SIDE_ON:
                     lateral = 'd' if offset > 0 else 'a'
                 elif abs(offset) < WALK_SIDE_OFF:
                     lateral = None
