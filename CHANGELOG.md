@@ -4,6 +4,16 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## 3.9.47-beta.1 (2026-12-24)
+- UI performance & motion optimization beta (no release package built; appears in launcher under prerelease/test versions):
+  - `src/gui/EndgameTab.py`: reuse `PickCombo`, matrix buff, and wastes token `ComboBox` widgets across `_show_plan()` with dynamic row bindings (6-row replan `77.1ms -> 0.7ms`, ThemeManager roots steady), skip unnecessary `resizeRowsToContents()`, isolate `ChainPopover` QSS onto a `body` child widget (fixing outer `Popover` QSS overwrite), move all 3 picker QSS updates to `__init__` + `theme.changed`, and skip redundant hidden-mode status formatting while still polling `task_active()` for all 3 modes.
+  - `src/plugins/axis_recorder/RecorderTab.py`: add `prefix_max_end` binary-range filtering in `TimelineCanvas._visible()`, cache `FrameView` clip path and overlay `QFont`/`QFontMetrics`, restrict `LapStrip.set_cursor()` to `9px` dirty rects + cache font, deduplicate `NowPanel` HTML `setText()` calls (keeping live timers/countdowns intact), and throttle `export_usage()` scans to 20s (plus immediate refresh on `showEvent`, forced refresh, and recording end).
+  - `src/gui/MultiAccountConfigTab.py`: switch status polling to `1000ms` busy / `2000ms` idle, skip unchanged `status_table` rebuilds and `schedule_fit()`, and reset visibility tracking in `close_task_info()`.
+  - `ok/ui/qt/kit/table.py`: repaint only old/new hover row bands (`±2px` divider margin) and cache `_TableHeader` rounded `QPainterPath`.
+  - `ok/ui/qt/kit/smooth_scroll.py`: enable `PreciseTimer` while scrolling and dynamically adapt interval (`60–120Hz`, `[8, 16]ms`) to the active screen refresh rate.
+  - `ok/ui/qt/kit/inputs.py`: align `ComboBox._popup_animation` to `OutQuart` and guard `_configure_popup()` by popup window identity.
+  - `ok/ui/qt/debug/OverlayWidget.py`: skip redundant 20Hz `update()` when idle (no live boxes and no `custom_painters`).
+
 ## v3.9.46 (2026-12-24)
 - Fixed startup `ESC` looping, Battle Pass reward overlay skipping, and post-clear Tacet empty-attacking:
   - `src/task/BaseWWTask.py`: add `TAP_TO_CONTINUE_PATTERN` and `dismiss_tap_to_continue()` (click only when the literal prompt text is detected); in `is_main(esc=True)`, dismiss tap-to-continue overlays before pressing `ESC`, add a `0.5s` first-frame grace check before firing the first `ESC`, and log a throttled `WARNING` (with `hwnd_visible`) after 3+ consecutive `ESC` presses.

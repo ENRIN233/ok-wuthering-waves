@@ -333,12 +333,16 @@ class ChainPopover(Popover):
         super().__init__(parent)
         self._key = None
         self._buttons = {}
-        layout = QHBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self.body = QWidget(self)
+        outer.addWidget(self.body)
+        layout = QHBoxLayout(self.body)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(4)
         for index, label in enumerate(CHAIN_ITEMS):
             chain = None if index == 0 else index - 1
-            btn = QToolButton(self)
+            btn = QToolButton(self.body)
             btn.setObjectName('chainOption')
             btn.setCheckable(True)
             btn.setText(label)
@@ -347,7 +351,12 @@ class ChainPopover(Popover):
             btn.clicked.connect(lambda _checked=False, c=chain: self._choose(c))
             layout.addWidget(btn)
             self._buttons[chain] = btn
+        self._apply_style()
+        theme.changed.connect(self._apply_style)
         self.setFixedSize(self.sizeHint())
+
+    def _apply_style(self):
+        self.body.setStyleSheet(_chain_pop_qss())
 
     def open_for(self, anchor, key, current_chain):
         self._key = key
@@ -355,7 +364,6 @@ class ChainPopover(Popover):
             btn.blockSignals(True)
             btn.setChecked(chain == current_chain)
             btn.blockSignals(False)
-        self.setStyleSheet(_chain_pop_qss())
         self.popup(anchor, above=False, gap=4)
 
     def _choose(self, chain):
@@ -724,6 +732,8 @@ class AxisPicker(Popover):
         self.list.itemActivated.connect(self._choose)
         layout.addWidget(self.list)
         layout.addWidget(Label('↑↓ 挑 · Enter 选中 · Esc 关闭 · 悬停看轴的说明', role='caption'))
+        self._apply_style()
+        theme.changed.connect(self._apply_style)
 
     def open_for(self, anchor, key, slot_label, choices, current, auto_detail, native_detail=None, ratio=1.0):
         """在 anchor 下面(放不下就上面)打开。current = 这格现在存的值; native_detail 为 None 时不列「原代码」。"""
@@ -735,7 +745,6 @@ class AxisPicker(Popover):
         self.specials = [(PICK_AUTO, '自动', auto_detail, 'reset')]
         if native_detail is not None:
             self.specials.append((NATIVE_PICK, '原代码(不用轴)', native_detail, 'code'))
-        self._apply_style()
         self.search.blockSignals(True)
         self.search.clear()
         self.search.blockSignals(False)
@@ -1012,6 +1021,11 @@ class TeamPicker(Popover):
         self.list.itemActivated.connect(self._choose_team)
         layout.addWidget(self.list)
         layout.addWidget(Label('点头像加人、再点拿掉 · 搜名字按 Enter 加 · Esc 关闭', role='caption'))
+        self._apply_style()
+        theme.changed.connect(self._apply_style)
+
+    def _apply_style(self):
+        self.body.setStyleSheet(_pick_qss())
 
     def open_for(self, anchor, key, slot_label, units, current, teams, used_by=None, unit_tip=None,
                  can_reset=False, can_delete=False, ratio=1.0):
@@ -1027,7 +1041,6 @@ class TeamPicker(Popover):
         self.title_label.setText(f'{slot_label} 用谁')
         self.reset_button.setVisible(bool(can_reset))
         self.delete_button.setVisible(bool(can_delete))
-        self.body.setStyleSheet(_pick_qss())
         self.search.blockSignals(True)
         self.search.clear()
         self.search.blockSignals(False)
@@ -1357,6 +1370,8 @@ class EndgameTab(CustomTab):
         self.tower_cache = None  # 深塔每层的怪和深境干扰: 自动深塔开打前读到存的, 同上
         self._tower_active = False
         self._wastes_active = False
+        self._last_task_info = {}
+        self._last_row_height_sig = None
         self.chain_popover = ChainPopover(self)
         self.chain_popover.picked.connect(self._on_chain)
         self.axis_picker = AxisPicker(self)
@@ -2157,6 +2172,12 @@ class EndgameTab(CustomTab):
         self._sync_mode_options()
         self._update_mode_view()
         self._replan()
+        if mode == MODE_TOWER:
+            self._refresh_tower_state()
+        elif mode == MODE_MATRIX:
+            self._refresh_matrix_state()
+        elif mode == MODE_WASTES:
+            self._refresh_wastes_state()
 
     def show_mode(self, mode):
         """首页右卡点齿轮、目标框跳过来时切到那个本的页签(跟手点页签一样存、重排)。"""
@@ -2243,45 +2264,97 @@ class EndgameTab(CustomTab):
     def _show_plan(self, plan):
         table = self.plan_table
         ratio = screen_ratio(self)
-        self.axis_picker.close_popover()  # 两个面板都挂在表里的格子上, 格子马上要删了
+        self.axis_picker.close_popover()  # 两个面板都挂在表里的格子上, 避免展示过期选项
         self.team_picker.close_popover()
         self._buff_titles = {}  # 增幅回路卡名(打本时读到的), 每次重建表重读
-        table.setRowCount(0)  # 连上次的下拉格子一起清掉, 整张表重建
-        table.setRowCount(len(plan.rows))
-        for row, item in enumerate(plan.rows):
-            if isinstance(item, CopiedRow):
-                self._show_copied_row(table, row, item, ratio)
-                continue
-            notes = self._row_notes(plan, item) if isinstance(item, TeamPick) else [item.reason]
-            values = {0: self._slot_text(item), HINT_COLUMN: ';  '.join(notes)}
-            if isinstance(item, TeamPick):
-                values[KIND_COLUMN] = f'{kind_text(item.entry)} · {code_status_label(item.entry)}'
-            for column in range(len(PLAN_COLUMNS)):
-                cell = QTableWidgetItem(values.get(column, ''))
-                effect = (self._tower_effects().get(slot_id(item.key))
-                          if isinstance(item, TeamPick) and column == 0 and plan.mode == MODE_TOWER else None)
-                if effect is not None:
-                    cell.setToolTip(effect.summary())
-                if column == KIND_COLUMN and isinstance(item, TeamPick):
-                    status = code_status(item.entry)
-                    if status == CODE_DOWNLOAD:
-                        cell.setForeground(theme.accent())
-                    elif status in (CODE_LIVE, CODE_VARIANT):
-                        cell.setForeground(theme.color('success'))
-                    else:
-                        cell.setForeground(theme.color('text_secondary'))
-                if column == HINT_COLUMN and notes:
-                    cell.setToolTip('\n'.join(notes))
-                    if isinstance(item, TeamPick) and item.issues:
-                        cell.setForeground(WARN)
-                table.setItem(row, column, cell)
-            table.setCellWidget(row, TEAM_COLUMN, self._team_combo(item, ratio))
-            table.setCellWidget(row, AXIS_COLUMN, self._pick_combo(item))
-            if isinstance(item, TeamPick) and item.key[0] == MODE_MATRIX:
-                table.setCellWidget(row, BUFF_COLUMN, self._buff_combo(item))
-            elif isinstance(item, TeamPick) and item.key[0] == MODE_WASTES:
-                table.setCellWidget(row, BUFF_COLUMN, self._token_combo(item))
-        table.resizeRowsToContents()
+        old_row_count = table.rowCount()
+        new_row_count = len(plan.rows)
+        table.setUpdatesEnabled(False)
+        try:
+            if new_row_count != old_row_count:
+                table.setRowCount(new_row_count)
+            row_height_sig = []
+            for row, item in enumerate(plan.rows):
+                if isinstance(item, CopiedRow):
+                    for col in (TEAM_COLUMN, AXIS_COLUMN, BUFF_COLUMN):
+                        if table.cellWidget(row, col) is not None:
+                            table.removeCellWidget(row, col)
+                    self._show_copied_row(table, row, item, ratio)
+                    row_height_sig.append(('copied', item.slot, item.note))
+                    continue
+                notes = self._row_notes(plan, item) if isinstance(item, TeamPick) else [item.reason]
+                slot_text = self._slot_text(item)
+                hint_text = ';  '.join(notes)
+                values = {0: slot_text, HINT_COLUMN: hint_text}
+                kind_text_val = ''
+                if isinstance(item, TeamPick):
+                    kind_text_val = f'{kind_text(item.entry)} · {code_status_label(item.entry)}'
+                    values[KIND_COLUMN] = kind_text_val
+                for column in range(len(PLAN_COLUMNS)):
+                    cell = table.item(row, column)
+                    if cell is None:
+                        cell = QTableWidgetItem()
+                        table.setItem(row, column, cell)
+                    cell.setIcon(QIcon())
+                    cell.setText(values.get(column, ''))
+                    cell.setToolTip('')
+                    cell.setForeground(theme.color('text'))
+                    effect = (self._tower_effects().get(slot_id(item.key))
+                              if isinstance(item, TeamPick) and column == 0 and plan.mode == MODE_TOWER else None)
+                    if effect is not None:
+                        cell.setToolTip(effect.summary())
+                    if column == KIND_COLUMN and isinstance(item, TeamPick):
+                        status = code_status(item.entry)
+                        if status == CODE_DOWNLOAD:
+                            cell.setForeground(theme.accent())
+                        elif status in (CODE_LIVE, CODE_VARIANT):
+                            cell.setForeground(theme.color('success'))
+                        else:
+                            cell.setForeground(theme.color('text_secondary'))
+                    if column == HINT_COLUMN and notes:
+                        cell.setToolTip('\n'.join(notes))
+                        if isinstance(item, TeamPick) and item.issues:
+                            cell.setForeground(WARN)
+                team_existing = table.cellWidget(row, TEAM_COLUMN)
+                if not (isinstance(team_existing, PickCombo) and getattr(team_existing, '_cell_kind', None) == 'team'):
+                    team_existing = None
+                team_widget = self._team_combo(item, ratio, team_existing)
+                if team_widget is not team_existing:
+                    table.setCellWidget(row, TEAM_COLUMN, team_widget)
+
+                axis_existing = table.cellWidget(row, AXIS_COLUMN)
+                if not (isinstance(axis_existing, PickCombo) and getattr(axis_existing, '_cell_kind', None) == 'axis'):
+                    axis_existing = None
+                axis_widget = self._pick_combo(item, axis_existing)
+                if axis_widget is not axis_existing:
+                    table.setCellWidget(row, AXIS_COLUMN, axis_widget)
+
+                if isinstance(item, TeamPick) and item.key[0] == MODE_MATRIX:
+                    buff_existing = table.cellWidget(row, BUFF_COLUMN)
+                    if not (isinstance(buff_existing, ComboBox) and getattr(buff_existing, '_cell_kind', None) == 'buff'):
+                        buff_existing = None
+                    buff_widget = self._buff_combo(item, buff_existing)
+                    if buff_widget is not buff_existing:
+                        table.setCellWidget(row, BUFF_COLUMN, buff_widget)
+                    row_height_sig.append(('matrix', slot_text, kind_text_val, hint_text))
+                elif isinstance(item, TeamPick) and item.key[0] == MODE_WASTES:
+                    token_existing = table.cellWidget(row, BUFF_COLUMN)
+                    if not (isinstance(token_existing, ComboBox) and getattr(token_existing, '_cell_kind', None) == 'token'):
+                        token_existing = None
+                    token_widget = self._token_combo(item, token_existing)
+                    if token_widget is not token_existing:
+                        table.setCellWidget(row, BUFF_COLUMN, token_widget)
+                    row_height_sig.append(('wastes', slot_text, kind_text_val, hint_text))
+                else:
+                    if table.cellWidget(row, BUFF_COLUMN) is not None:
+                        table.removeCellWidget(row, BUFF_COLUMN)
+                    row_height_sig.append(('plain', slot_text, kind_text_val, hint_text))
+            row_height_sig = tuple(row_height_sig)
+            if new_row_count != old_row_count or row_height_sig != self._last_row_height_sig:
+                self._last_row_height_sig = row_height_sig
+                table.resizeRowsToContents()
+        finally:
+            table.setUpdatesEnabled(True)
         prefix = f'{plan.mode}|'
         manual = list(self._manual_picks()) + list(self._manual_teams()) + list(wastes_token_picks(self.options))
         manual_count = len({slot for slot in manual if slot.startswith(prefix) and self._visible_slot(slot)})
@@ -2346,14 +2419,24 @@ class EndgameTab(CustomTab):
                 notes.append(f'这队有 {unusable} 份轴用不了(看「不能用的轴」)')
         return notes
 
-    def _team_combo(self, item, ratio):
+    def _team_combo(self, item, ratio, combo=None):
         """「队伍」那格: 这格上的三个人(按号位); 点开是选人面板, 挑了马上重排。"""
-        combo = PickCombo(lambda box, row=item: self._open_team_picker(box, row))
-        combo.setIconSize(QSize(TEAM_CELL_HEAD * 3 + TEAM_HEAD_GAP * 2, TEAM_CELL_HEAD))
+        if combo is None:
+            combo = PickCombo(lambda box: self._open_team_picker(box, box._row_item))
+            combo._cell_kind = 'team'
+            combo.setIconSize(QSize(TEAM_CELL_HEAD * 3 + TEAM_HEAD_GAP * 2, TEAM_CELL_HEAD))
+        combo._row_item = item
         if isinstance(item, TeamPick):
             entry = item.entry
-            combo.addItem(team_icon(item.order, entry.rover_form, ratio, TEAM_CELL_HEAD),
-                          team_zh(item.order, entry.rover_form, entry.play_modes))
+            text = team_zh(item.order, entry.rover_form, entry.play_modes)
+            new_icon = team_icon(item.order, entry.rover_form, ratio, TEAM_CELL_HEAD)
+            sig = ('team', item.order, entry.rover_form, round(ratio, 3), text)
+            if getattr(combo, '_display_sig', None) != sig:
+                combo._display_sig = sig
+                combo.blockSignals(True)
+                combo.clear()
+                combo.addItem(new_icon, text)
+                combo.blockSignals(False)
             tips = [self._chain_tip(item.order, entry.rover_form)]
             suggested = self.suggested.get(item.key)
             if suggested is not None and not same_team(suggested.entry, entry.members, entry.rover_form):
@@ -2362,7 +2445,13 @@ class EndgameTab(CustomTab):
             tips.append('点开换人')
             combo.setToolTip('\n'.join(tips))
         else:
-            combo.addItem('挑人')
+            sig = ('empty', '挑人')
+            if getattr(combo, '_display_sig', None) != sig:
+                combo._display_sig = sig
+                combo.blockSignals(True)
+                combo.clear()
+                combo.addItem('挑人')
+                combo.blockSignals(False)
             combo.setToolTip('这格没排上队, 点开自己挑三个人')
         return combo
 
@@ -2560,7 +2649,7 @@ class EndgameTab(CustomTab):
         extra = '<br>'.join(html.escape(line).replace('\n', '<br>') for line in lines if line)
         return details_card_text(entry.details, notes_limit=300) + f"<p style='margin:8px 0 0 0;'>{extra}</p>"
 
-    def _buff_combo(self, item):
+    def _buff_combo(self, item, combo=None):
         """矩阵「增幅」那格: 这队选哪张增幅回路, 按队里的人存(哪队打第几队是打的时候当场挑的)。
         卡名是自动矩阵在增幅回路页读到的, 还没读过就只写第几个; 选的时候知道卡名就存卡名, 换期以后对不上的打的时候用默认。"""
         sub = item.key[1]
@@ -2568,59 +2657,76 @@ class EndgameTab(CustomTab):
             self._buff_titles[sub] = load_titles(sub)
         titles = self._buff_titles[sub]
         key = team_key(sub, item.candidate.members, item.entry.rover_form)
-        combo = ComboBox()
-        combo.addItem('默认', None)
-        for position in range(1, BUFF_COUNT + 1):
-            title = titles[position - 1] if position <= len(titles) else ''
-            combo.addItem(f'{position} {title}' if title else f'第 {position} 个', title or position)
+        if combo is None:
+            combo = ComboBox()
+            combo._cell_kind = 'buff'
+            combo.setToolTip('这队选哪张增幅回路; 默认: 全自动分析按模态和伤害构成挑, 按配队表用「自动矩阵」里设的第几个')
+            combo.currentIndexChanged.connect(lambda _index, b=combo: self._on_buff_changed(b._buff_key, b.currentData()))
+        combo._buff_key = key
         stored = stored_choices(self.options).get(key)
-        if isinstance(stored, int):
-            index = stored
-        elif stored:
-            index = combo.findData(stored)
-            if index < 0:  # 存的卡名这期没有(换期了): 照样列出来, 打的时候用默认
+        titles_sig = (tuple(titles), stored if isinstance(stored, str) else None)
+        combo.blockSignals(True)
+        if getattr(combo, '_buff_titles_sig', None) != titles_sig:
+            combo._buff_titles_sig = titles_sig
+            combo.clear()
+            combo.addItem('默认', None)
+            for position in range(1, BUFF_COUNT + 1):
+                title = titles[position - 1] if position <= len(titles) else ''
+                combo.addItem(f'{position} {title}' if title else f'第 {position} 个', title or position)
+            if stored and not isinstance(stored, int) and combo.findData(stored) < 0:
                 combo.addItem(f'{stored}(这期没有)', stored)
-                index = combo.count() - 1
+        if isinstance(stored, int):
+            index = stored if 0 <= stored < combo.count() else 0
+        elif stored:
+            index = max(0, combo.findData(stored))
         else:
             index = 0
         combo.setCurrentIndex(index)
-        combo.setToolTip('这队选哪张增幅回路; 默认: 全自动分析按模态和伤害构成挑, 按配队表用「自动矩阵」里设的第几个')
-        combo.currentIndexChanged.connect(lambda _index: self._on_buff_changed(key, combo.currentData()))
+        combo.blockSignals(False)
         return combo
 
     def _on_buff_changed(self, key, value):
         self.options['matrix_buffs'] = with_choice(self.options, key, value)
 
-    def _token_combo(self, item):
+    def _token_combo(self, item, combo=None):
         """海墟「信物」那格: 这队带哪个。「自动 · X」= 配队时挑的(按这队的伤害构成, 难的层先挑, 金色、紫色每个 2 次);
         名字照游戏里的全名, 金色是这期的名字(还不知道这期是哪三个就不列); 一种颜色一组, 中间隔开。
         选了的存名字, 次数先留给它; 存的这期没有了: 照样列出来, 打的时候按自动挑。"""
         slot = slot_id(item.key)
-        combo = ComboBox()
+        if combo is None:
+            combo = ComboBox()
+            combo._cell_kind = 'token'
+            combo.currentIndexChanged.connect(lambda _index, b=combo: self._on_token_changed(b._token_slot, b.currentData()))
+        combo._token_slot = slot
         auto = item.token.name if item.token is not None else '不换'
-        combo.addItem(f'自动 · {auto}', TOKEN_AUTO)
-        tier = None
         tokens = token_catalog(self._wastes_cache()[0])
-        for token in tokens:
-            if token.tier == TOKEN_GOLD and not token.title:
-                continue
-            if token.tier != tier:
-                combo.insertSeparator(combo.count())
-                tier = token.tier
-            combo.addItem(token.name, token.name)
-            combo.setItemData(combo.count() - 1, token_tip(token), Qt.ItemDataRole.ToolTipRole)
         stored = wastes_token_picks(self.options).get(slot, TOKEN_AUTO)
-        index = combo.findData(stored) if stored else 0
-        if index < 0:  # 以前按位置存的金色(「黄金信物2」)、OCR 那样的半截名字: 按名字对
-            found = find_token(stored, tokens)
-            index = combo.findData(found.name) if found is not None else -1  # 这期还不知道名字的金色没列, 找不到
-        if index < 0:
-            combo.addItem(f'{pick_label(stored)}(这期没有)', stored)
-            index = combo.count() - 1
-        combo.setCurrentIndex(index)
+        catalog_sig = (auto, tuple((t.tier, t.title, t.name) for t in tokens), stored)
+        combo.blockSignals(True)
+        if getattr(combo, '_token_sig', None) != catalog_sig:
+            combo._token_sig = catalog_sig
+            combo.clear()
+            combo.addItem(f'自动 · {auto}', TOKEN_AUTO)
+            tier = None
+            for token in tokens:
+                if token.tier == TOKEN_GOLD and not token.title:
+                    continue
+                if token.tier != tier:
+                    combo.insertSeparator(combo.count())
+                    tier = token.tier
+                combo.addItem(token.name, token.name)
+                combo.setItemData(combo.count() - 1, token_tip(token), Qt.ItemDataRole.ToolTipRole)
+            index = combo.findData(stored) if stored else 0
+            if index < 0:  # 以前按位置存的金色(「黄金信物2」)、OCR 那样的半截名字: 按名字对
+                found = find_token(stored, tokens)
+                index = combo.findData(found.name) if found is not None else -1  # 这期还不知道名字的金色没列, 找不到
+            if index < 0:
+                combo.addItem(f'{pick_label(stored)}(这期没有)', stored)
+                index = combo.count() - 1
+            combo.setCurrentIndex(index)
+        combo.blockSignals(False)
         tip = [token_tip(item.token)] if item.token is not None else []
         combo.setToolTip('\n'.join(tip + ['金色、紫色一期每个只能用 2 次, 自动挑的时候难的层先用']))
-        combo.currentIndexChanged.connect(lambda _index: self._on_token_changed(slot, combo.currentData()))
         combo.setEnabled(not is_auto(self.options, MODE_WASTES))  # 全自动分析: 信物也交给程序挑
         return combo
 
@@ -2634,15 +2740,24 @@ class EndgameTab(CustomTab):
         # 别的层的次数跟着变, 整张表重排; 等这个下拉的信号走完再重建
         QTimer.singleShot(0, self._replan)
 
-    def _pick_combo(self, item):
+    def _pick_combo(self, item, combo=None):
         """「用哪份轴」那格: 这队现在用哪份轴(没指定的写「自动」, 这队不止一份的写一共几份); 点开是这队的几份轴,
         选了马上重排。"""
-        combo = PickCombo(lambda box, row=item: self._open_axis_picker(box, row))
-        combo.setSizeAdjustPolicy(ComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        combo.setMinimumContentsLength(PICK_COMBO_CHARS)
+        if combo is None:
+            combo = PickCombo(lambda box: self._open_axis_picker(box, box._row_item))
+            combo._cell_kind = 'axis'
+            combo.setSizeAdjustPolicy(ComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(PICK_COMBO_CHARS)
+        combo._row_item = item
         stored = self._manual_picks().get(slot_id(item.key))
         if not isinstance(item, TeamPick):
-            combo.addItem('原代码 · 没排上队' if stored == NATIVE_PICK else '自动')
+            text = '原代码 · 没排上队' if stored == NATIVE_PICK else '自动'
+            if getattr(combo, '_display_text', None) != text:
+                combo._display_text = text
+                combo.blockSignals(True)
+                combo.clear()
+                combo.addItem(text)
+                combo.blockSignals(False)
             combo.setToolTip('这格没排上队, 先在「队伍」那格挑人')
             return combo
         picked = item.candidate
@@ -2655,7 +2770,12 @@ class EndgameTab(CustomTab):
         count = len(self._team_axes(picked.entry))
         if count > 1 and stored != NATIVE_PICK:
             text += f'  · 共 {count} 份'
-        combo.addItem(text)
+        if getattr(combo, '_display_text', None) != text:
+            combo._display_text = text
+            combo.blockSignals(True)
+            combo.clear()
+            combo.addItem(text)
+            combo.blockSignals(False)
         combo.setToolTip(self._choice_tip(picked))
         return combo
 
@@ -2892,6 +3012,23 @@ class EndgameTab(CustomTab):
             show_toast(self.window(), str(e), title='出错了', tone='danger')
         QTimer.singleShot(200, self._refresh_tower_state)
 
+    def _sync_mode_task_ui(self, mode, button, status_label, task, idle_text):
+        from ok.ui.qt.tasks.tasks_page import task_active
+        active = task_active(task)
+        button.setText('停止' if active else idle_text)
+        button.set_icon('stop' if active else 'play')
+        button.set_variant('danger' if active else 'primary')
+        if self._current_mode() == mode:
+            info = dict(getattr(task, 'info', None) or {})
+            if self._last_task_info.get(mode) != info:
+                self._last_task_info[mode] = info
+                lines = [f'{key}: {value}' for key, value in info.items() if value not in (None, '')]
+                text = '\n'.join(lines)
+                if status_label.text() != text:
+                    status_label.setText(text)
+            self._sync_hero_controls()
+        return active
+
     def _refresh_tower_state(self):
         task = self._tower_task()
         if task is None:
@@ -2903,14 +3040,7 @@ class EndgameTab(CustomTab):
             if self._current_mode() == MODE_TOWER:
                 self._replan()
         self._tower_active = active
-        self.tower_button.setText('停止' if active else '开始自动深塔')
-        self.tower_button.set_icon('stop' if active else 'play')
-        self.tower_button.set_variant('danger' if active else 'primary')
-        info = dict(getattr(task, 'info', None) or {})
-        lines = [f'{key}: {value}' for key, value in info.items() if value not in (None, '')]
-        self.tower_status.setText('\n'.join(lines))
-        if self._current_mode() == MODE_TOWER:
-            self._sync_hero_controls()
+        self._sync_mode_task_ui(MODE_TOWER, self.tower_button, self.tower_status, task, '开始自动深塔')
 
     # ---------------- 自动矩阵 ----------------
 
@@ -3115,16 +3245,7 @@ class EndgameTab(CustomTab):
         task = self._matrix_task()
         if task is None:
             return
-        from ok.ui.qt.tasks.tasks_page import task_active
-        active = task_active(task)
-        self.matrix_button.setText('停止' if active else '开始自动矩阵')
-        self.matrix_button.set_icon('stop' if active else 'play')
-        self.matrix_button.set_variant('danger' if active else 'primary')
-        info = dict(getattr(task, 'info', None) or {})
-        lines = [f'{key}: {value}' for key, value in info.items() if value not in (None, '')]
-        self.matrix_status.setText('\n'.join(lines))
-        if self._current_mode() == MODE_MATRIX:
-            self._sync_hero_controls()
+        self._sync_mode_task_ui(MODE_MATRIX, self.matrix_button, self.matrix_status, task, '开始自动矩阵')
 
     # ---------------- 自动海墟 ----------------
 
@@ -3234,11 +3355,4 @@ class EndgameTab(CustomTab):
             if self._current_mode() == MODE_WASTES:
                 self._replan()
         self._wastes_active = active
-        self.wastes_button.setText('停止' if active else '开始自动海墟')
-        self.wastes_button.set_icon('stop' if active else 'play')
-        self.wastes_button.set_variant('danger' if active else 'primary')
-        info = dict(getattr(task, 'info', None) or {})
-        lines = [f'{key}: {value}' for key, value in info.items() if value not in (None, '')]
-        self.wastes_status.setText('\n'.join(lines))
-        if self._current_mode() == MODE_WASTES:
-            self._sync_hero_controls()
+        self._sync_mode_task_ui(MODE_WASTES, self.wastes_button, self.wastes_status, task, '开始自动海墟')

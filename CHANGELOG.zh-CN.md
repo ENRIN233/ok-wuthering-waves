@@ -4,6 +4,16 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 3.9.47-beta.1 (2026-12-24)
+- UI 性能开销与动效流畅度优化测试版（不构建发行包，请在启动器/关于页开启「检查测试版本」获取）：
+  - `src/gui/EndgameTab.py`：`_show_plan()` 复用 `PickCombo`、矩阵增幅与海墟信物下拉控件并改为动态属性绑定（实测 6 行重排 `77.1ms -> 0.7ms`，`ThemeManager` 根数稳定不增长），仅在结构/文案变化时调用 `resizeRowsToContents()`；`ChainPopover` 新增 `body` 子容器隔离样式（修复覆盖外层 `Popover` QSS 的问题），三个弹窗统一改为 `__init__` + `theme.changed` 设置 QSS；后台任务仍持续检测 `task_active()`，仅对当前可见且有变化的卡片拼接文案并 `setText()`。
+  - `src/plugins/axis_recorder/RecorderTab.py`：`TimelineCanvas._visible()` 新增 `max_ends` 前缀数组二分筛选；缓存 `FrameView` 裁剪路径与叠加层 `QFont`/`QFontMetrics`；`LapStrip.set_cursor()` 改为 `9px` 窄矩形局部重绘并缓存字体；`NowPanel` 按 HTML 内容判等跳过重复 `setText()`（保留倒计时实时刷新）；`export_usage()` 降频至 `20s` 并在 `showEvent`、强制刷新及录制结束时立即更新。
+  - `src/gui/MultiAccountConfigTab.py`：状态轮询改为运行中 `1000ms` / 空闲 `2000ms`；未变化时跳过 `status_table` 重写与 `schedule_fit()`，并在 `close_task_info()` 重置可见状态标记。
+  - `ok/ui/qt/kit/table.py`：悬停行改为仅重绘旧/新行窄带（上下各扩 `2px`），`_TableHeader` 按 `(width, height, round_left)` 缓存圆角 `QPainterPath`。
+  - `ok/ui/qt/kit/smooth_scroll.py`：滚动期间启用 `PreciseTimer` 并按屏幕刷新率动态调整间隔（`60–120Hz`，`[8, 16]ms`）。
+  - `ok/ui/qt/kit/inputs.py`：`ComboBox` 弹出曲线统一为 `OutQuart`，`_configure_popup()` 增加 popup 身份守卫去重。
+  - `ok/ui/qt/debug/OverlayWidget.py`：无实时识别框且无 `custom_painters` 时，画面状态未变跳过 20Hz 无条件 `update()`。
+
 ## v3.9.46 (2026-12-24)
 - 修复启动后反复按 `ESC`、先约电台领奖被奖励遮罩卡住跳过、以及无音区打完怪后空 A 与收尾多等 `10s` 的问题：
   - `src/task/BaseWWTask.py`：新增 `TAP_TO_CONTINUE_PATTERN` 与 `dismiss_tap_to_continue()`（仅在明确识别到「点击空白处继续」等文字时点击底部）；`is_main(esc=True)` 优先关闭该遮罩、首帧先等 `0.5s` 复核防误开菜单，连续按 `>= 3` 次 `ESC` 时每 `10s` 打一条 `WARNING`（含 `hwnd_visible`）。

@@ -328,6 +328,8 @@ class MultiAccountConfigTab(CustomTab):
         self.elapsed_text = ''
         self.results_signature = None
         self.run_results = {}
+        self._last_info_sig = None
+        self._status_card_was_visible = False
 
         if embedded:
             self.vBoxLayout.setContentsMargins(4, 4, 4, 8)
@@ -414,7 +416,7 @@ class MultiAccountConfigTab(CustomTab):
         self.vBoxLayout.addStretch(1)
 
         self.timer = QTimer(self)
-        self.timer.setInterval(500)
+        self.timer.setInterval(2000)
         self.timer.timeout.connect(self.refresh_status)
         self.refresh_status()
 
@@ -520,6 +522,9 @@ class MultiAccountConfigTab(CustomTab):
     def refresh_status(self):
         self.refresh_results()
         busy = bool(self.runner and self.runner.enabled)
+        target_interval = 1000 if busy else 2000
+        if self.timer.interval() != target_interval:
+            self.timer.setInterval(target_interval)
         ready = self.loaded and self.runner is not None
         self.start_button.setEnabled(ready and not busy)
         self.stop_button.setEnabled(busy)
@@ -529,6 +534,7 @@ class MultiAccountConfigTab(CustomTab):
         start_time = self.runner.start_time if self.runner else 0
         if not start_time or self.dismissed_run == start_time:
             self.status_card.hide()
+            self._status_card_was_visible = False
             return
         if self.info_run != start_time:
             self.info_run = start_time
@@ -536,23 +542,29 @@ class MultiAccountConfigTab(CustomTab):
         if busy:
             self.elapsed_text = format_elapsed(time.time() - start_time)
         status = self.tr('Running') if busy else self.tr('Completed')
-        self.status_card.titleLabel.setText(
-            f'{status}: {self.tr(self.runner.name)} {self.tr("Time Elapsed")}: {self.elapsed_text}')
+        title_text = f'{status}: {self.tr(self.runner.name)} {self.tr("Time Elapsed")}: {self.elapsed_text}'
+        if self.status_card.titleLabel.text() != title_text:
+            self.status_card.titleLabel.setText(title_text)
+        just_shown = not self._status_card_was_visible
         self.status_card.show()
+        self._status_card_was_visible = True
         info = dict(self.runner.info) if self.runner else {}
-        self.status_table.setRowCount(len(info))
-        for row, (key, value) in enumerate(info.items()):
-            text = value_to_string(value)
-            if self.status_table.item(row, 0) is None:
-                self.status_table.setItem(row, 0, QTableWidgetItem())
-                self.status_table.setItem(row, 1, QTableWidgetItem())
-            self.status_table.item(row, 0).setText(og.app.tr(key))
-            # gettext uses the empty msgid for catalog metadata, not an empty label.
-            self.status_table.item(row, 1).setText(og.app.tr(text) if text else '')
-        self.status_table.schedule_fit()
+        info_sig = tuple((key, value_to_string(value)) for key, value in info.items())
+        if just_shown or info_sig != self._last_info_sig:
+            self._last_info_sig = info_sig
+            self.status_table.setRowCount(len(info_sig))
+            for row, (key, text) in enumerate(info_sig):
+                if self.status_table.item(row, 0) is None:
+                    self.status_table.setItem(row, 0, QTableWidgetItem())
+                    self.status_table.setItem(row, 1, QTableWidgetItem())
+                self.status_table.item(row, 0).setText(og.app.tr(key))
+                # gettext uses the empty msgid for catalog metadata, not an empty label.
+                self.status_table.item(row, 1).setText(og.app.tr(text) if text else '')
+            self.status_table.schedule_fit()
 
     def close_task_info(self):
         self.dismissed_run = self.info_run
+        self._status_card_was_visible = False
         self.status_card.hide()
 
     def update_card_result(self, card):

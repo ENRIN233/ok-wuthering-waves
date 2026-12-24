@@ -27,6 +27,7 @@ class OverlayWidget(QWidget):
         screen = QGuiApplication.primaryScreen()
         self.scaling = screen.devicePixelRatio()
         self.blur_images = []
+        self._last_paint_sig = None
 
     def update_mouse_position(self):
         try:
@@ -70,7 +71,27 @@ class OverlayWidget(QWidget):
             else:
                 self._copied = False
 
-            self.update()
+            if getattr(self, 'custom_painters', None) or (
+                getattr(self, '_boxes_enabled', True) and getattr(self, '_boxes_active', False)
+            ):
+                self._last_paint_sig = None
+                self.update()
+            else:
+                sig = (
+                    self._mouse_position.x(),
+                    self._mouse_position.y(),
+                    self._is_alt_down,
+                    tuple((p.x(), p.y()) for p in self._click_points),
+                    getattr(self, '_boxes_enabled', True),
+                    bool(og.config.get('debug_cover_uid')),
+                    len(self.blur_images),
+                    id(self.blur_images),
+                    self.width(),
+                    self.height(),
+                )
+                if sig != self._last_paint_sig:
+                    self._last_paint_sig = sig
+                    self.update()
         except Exception as e:
             logger.warning(f'GetCursorPos exception {e}')
 

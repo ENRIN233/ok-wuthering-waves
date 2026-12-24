@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 3.9.47-beta.1 (2026-12-24)
+- UI 성능 및 모션 최적화 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `EndgameTab` 테이블 콤보 재사용 및 `ChainPopover` QSS 분리(6행 재계산 `77.1ms -> 0.7ms`), 팝업 QSS 초기화 한정 및 숨김 모드 포맷팅 생략; `RecorderTab` `max_ends` 이진 탐색·그리기 캐시·`LapStrip` 부분 다시 그리기·`NowPanel` HTML 중복 방지·`export_usage()` 20s 주기화; `MultiAccountConfigTab` 동적 폴링(`1000ms/2000ms`) 및 변경 검사; `table.py` 호버 부분 갱신 및 헤더 경로 캐시; `smooth_scroll.py` `PreciseTimer` 및 주사율 자동 대응; `inputs.py` `OutQuart` 통일 및 popup 가드; `OverlayWidget.py` 유휴 시 불필요한 재그리기 생략.
+
 ## v3.9.46 (2026-12-24)
 - 시작 후 `ESC` 반복 입력, 선약 방송 보상 팝업(아무 곳이나 눌러 계속) 건너뜀, 무음 구역 처치 후 헛손질 및 종료 `10s` 대기 문제를 수정(`BaseWWTask.py`, `DailyTask.py`, `CombatCheck.py`, `TacetTask.py`).
 

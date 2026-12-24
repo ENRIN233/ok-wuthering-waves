@@ -163,9 +163,25 @@ class Table(QTableWidget):
             self._set_hovered_row(self.rowAt(viewport.mapFromGlobal(QCursor.pos()).y()))
 
     def _set_hovered_row(self, row):
-        if self._hovered_row != row:
-            self._hovered_row = row
-            self.viewport().update()
+        if self._hovered_row == row:
+            return
+        old_row, self._hovered_row = self._hovered_row, row
+        viewport = self.viewport()
+        width = viewport.width()
+        height = viewport.height()
+        if width <= 0 or height <= 0:
+            return
+        for r in (old_row, row):
+            if r < 0 or r >= self.rowCount():
+                continue
+            y = self.rowViewportPosition(r)
+            rh = self.rowHeight(r)
+            if rh <= 0:
+                continue
+            top = max(0, y - 2)
+            bottom = min(height, y + rh + 2)
+            if bottom > top:
+                viewport.update(0, top, width, bottom - top)
 
 
 class _TableScrollBar(QScrollBar):
@@ -295,12 +311,16 @@ class _TableHeader(QHeaderView):
             "QHeaderView::section { background: transparent; border: 0; }"
         )
         self.viewport().setAutoFillBackground(False)
+        self._bg_path_cache = (None, None)
 
     def paintEvent(self, event):
         rect = self.viewport().rect()
         table = self.parentWidget()
         round_left = table is None or not table.verticalHeader().isVisibleTo(table)
-        path = _rounded_path(QRectF(rect), round_left, True, False, False)
+        key = (rect.width(), rect.height(), round_left)
+        if self._bg_path_cache[0] != key:
+            self._bg_path_cache = (key, _rounded_path(QRectF(rect), round_left, True, False, False))
+        path = self._bg_path_cache[1]
         # Paint the rounded surface in viewport coordinates, independently of section widths.
         with QPainter(self.viewport()) as painter:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)

@@ -98,7 +98,7 @@ def _lap_item(text, t=None, slow=False):
 
 
 class Lane:
-    __slots__ = ('kind', 'label', 'y', 'h', 'items', 'starts')
+    __slots__ = ('kind', 'label', 'y', 'h', 'items', 'starts', 'max_ends')
 
     def __init__(self, kind, label, h, items=None):
         self.kind = kind
@@ -107,6 +107,7 @@ class Lane:
         self.h = h
         self.items = items or []
         self.starts = []
+        self.max_ends = []
 
 
 def _game_shown(event):
@@ -218,6 +219,14 @@ class TimelineCanvas(QWidget):
             y += lane.h + 3
             lane.items.sort(key=_start)
             lane.starts = [_start(item) for item in lane.items]
+            max_end = float('-inf')
+            max_ends = []
+            for start, item in zip(lane.starts, lane.items):
+                end = max(start, _end(item))
+                if end > max_end:
+                    max_end = end
+                max_ends.append(max_end)
+            lane.max_ends = max_ends
         return lanes
 
     def _resize(self):
@@ -327,18 +336,20 @@ class TimelineCanvas(QWidget):
 
     def _visible(self, lane, t_lo, t_hi):
         starts = lane.starts
-        if lane.kind in ('keys', 'mouse', 'alerts', 'game'):
-            # 按住的段、演出可能很长, 和点按混在一起, 数量也不多, 直接全扫
-            for item in lane.items:
-                if _start(item) <= t_hi and _end(item) >= t_lo:
-                    yield item
+        if not starts:
             return
-        i = max(0, bisect.bisect_left(starts, t_lo) - 1)
-        while i < len(starts) and starts[i] <= t_hi:
+        max_ends = lane.max_ends
+        hi = bisect.bisect_right(starts, t_hi) - 1
+        if hi < 0 or max_ends[hi] < t_lo:
+            return
+        # 向前找到最早仍可能与 [t_lo, t_hi] 相交的下标; 遇到前缀 max_end < t_lo 即止
+        lo = hi
+        while lo > 0 and max_ends[lo - 1] >= t_lo:
+            lo -= 1
+        for i in range(lo, hi + 1):
             item = lane.items[i]
-            if _end(item) >= t_lo:
+            if max(starts[i], _end(item)) >= t_lo:
                 yield item
-            i += 1
 
     def _draw_grid(self, painter, colors, rect, t_lo, t_hi):
         step = self._tick_step()
@@ -814,6 +825,8 @@ class FrameView(QWidget):
         self.center = (0.5, 0.5)
         self._drag = None
         self._minimap_drag = False
+        self._clip_cache = (None, None)
+        self._overlay_fonts = None
         self.setMinimumSize(320, 180)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMouseTracking(True)
@@ -983,14 +996,42 @@ class FrameView(QWidget):
 
     # ---------- 画 ----------
 
+    def _stage_clip(self, stage_rect):
+        key = (stage_rect.width(), stage_rect.height())
+        if self._clip_cache[0] != key:
+            clip = QPainterPath()
+            clip.addRoundedRect(stage_rect.adjusted(0.5, 0.5, -0.5, -0.5), 10.0, 10.0)
+            self._clip_cache = (key, clip)
+        return self._clip_cache[1]
+
+    def _get_overlay_fonts(self):
+        if self._overlay_fonts is None:
+            base = QFont(self.font())
+            size = base.pointSizeF() if base.pointSizeF() > 0 else 9.0
+            bold = QFont(base)
+            bold.setBold(True)
+            mono = QFont('Consolas')
+            mono.setPointSizeF(size)
+            mono.setBold(True)
+            small = QFont(base)
+            small.setPointSizeF(max(7.0, size * 0.9))
+            self._overlay_fonts = (
+                base, bold, mono, small,
+                QFontMetrics(base), QFontMetrics(bold), QFontMetrics(mono), QFontMetrics(small),
+            )
+        return self._overlay_fonts
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (event.Type.FontChange, event.Type.DevicePixelRatioChange):
+            self._overlay_fonts = None
+
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
         stage_rect = QRectF(self.rect())
-        clip = QPainterPath()
-        clip.addRoundedRect(stage_rect.adjusted(0.5, 0.5, -0.5, -0.5), 10.0, 10.0)
-        painter.setClipPath(clip)
+        painter.setClipPath(self._stage_clip(stage_rect))
         painter.fillRect(self.rect(), QColor(STAGE_BG))
         target = self.image_rect()
         if target is None:
@@ -1029,16 +1070,7 @@ class FrameView(QWidget):
         o = self.overlay or {}
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing)
-        base = QFont(self.font())
-        size = base.pointSizeF() if base.pointSizeF() > 0 else 9.0
-        bold = QFont(base)
-        bold.setBold(True)
-        mono = QFont('Consolas')
-        mono.setPointSizeF(size)
-        mono.setBold(True)
-        small = QFont(base)
-        small.setPointSizeF(max(7.0, size * 0.9))
-        fm, fb, fmono, fs = QFontMetrics(base), QFontMetrics(bold), QFontMetrics(mono), QFontMetrics(small)
+        base, bold, mono, small, fm, fb, fmono, fs = self._get_overlay_fonts()
         text_color, dim = QColor('#EDEDF2'), QColor('#A6A6B3')
         pad, gap, bar_w = 10, 6, 72
         limit = max(160, int(self.width() * 0.6))
@@ -1514,6 +1546,7 @@ class LapStrip(QWidget):
         self.view = None
         self.cursor_t = None
         self._dragging = False
+        self._small_font_cache = None
         self.setFixedHeight(24)
         self.setMouseTracking(True)
 
@@ -1547,9 +1580,31 @@ class LapStrip(QWidget):
         self.view = (t0, t1)
         self.update()
 
+    def _get_small_font(self):
+        if self._small_font_cache is None:
+            small = QFont(self.font())
+            small.setPointSizeF(max(7.0, small.pointSizeF() * 0.85))
+            self._small_font_cache = (small, QFontMetrics(small))
+        return self._small_font_cache
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (event.Type.FontChange, event.Type.DevicePixelRatioChange):
+            self._small_font_cache = None
+
     def set_cursor(self, t):
-        self.cursor_t = t
-        self.update()
+        if t == self.cursor_t:
+            return
+        old, self.cursor_t = self.cursor_t, t
+        k = self._k()
+        if not k:
+            self.update()
+            return
+        h = self.height()
+        for value in (old, t):
+            if value is not None:
+                x = int(value * k)
+                self.update(QRect(x - 4, 0, 9, h))
 
     def _k(self):
         duration = self.run.duration if self.run is not None else 0
@@ -1565,10 +1620,8 @@ class LapStrip(QWidget):
         k = self._k()
         if not k:
             return
-        small = QFont(self.font())
-        small.setPointSizeF(max(7.0, small.pointSizeF() * 0.85))
+        small, metrics = self._get_small_font()
         painter.setFont(small)
-        metrics = QFontMetrics(small)
         dark = isDarkTheme()
         for t0, t1, text, slow, _, slot in self.segments:
             rect = QRectF(t0 * k + 0.5, 2, max(1.0, (t1 - t0) * k - 1.5), h - 4)
@@ -1773,6 +1826,7 @@ class NowPanel(Card):
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             buttons.addWidget(button)
         outer.addLayout(buttons)
+        self._last_html = {}
         self._clear_crop()
 
     def set_drawer(self, on):
@@ -1799,13 +1853,19 @@ class NowPanel(Card):
             self._clear_crop()
         self.show_time(0.0)
 
+    def _set_label_text(self, label, key, text):
+        if self._last_html.get(key) != text:
+            self._last_html[key] = text
+            label.setText(text)
+
     def show_time(self, t):
         if self.run is None:
-            self.time_label.setText('')
-            for label in (self.reads_label, self.more_label, self.logs_label, self.game_label, self.next_label):
-                label.setText('')
+            self._set_label_text(self.time_label, 'time', '')
+            for name, label in (('reads', self.reads_label), ('more', self.more_label), ('logs', self.logs_label),
+                                ('game', self.game_label), ('next', self.next_label)):
+                self._set_label_text(label, name, '')
             return
-        self.time_label.setText(f'{t:.2f}s')
+        self._set_label_text(self.time_label, 'time', f'{t:.2f}s')
         self._show_reads(t)
         self._show_logs(t)
         self._show_game(t)
@@ -1817,8 +1877,8 @@ class NowPanel(Card):
     def _show_reads(self, t):
         dim, warn, ok = self._colors()
         if not self.run.reads:
-            self.reads_label.setText(f'<span style="color:{dim}">这局没记读屏(设置里「记录读屏」关了, 或者手打的局)</span>')
-            self.more_label.setText('')
+            self._set_label_text(self.reads_label, 'reads', f'<span style="color:{dim}">这局没记读屏(设置里「记录读屏」关了, 或者手打的局)</span>')
+            self._set_label_text(self.more_label, 'more', '')
             return
         active = []
         for row, starts in zip(self.run.reads, self._read_starts):
@@ -1842,15 +1902,16 @@ class NowPanel(Card):
                 value += f' <span style="color:{dim}">· {length:.1f}s</span>'
             rows.append(f'<tr><td>{name}</td><td align="right">{value}</td></tr>')
         if rows:
-            self.reads_label.setText('<table width="100%" cellspacing="0" cellpadding="1">' + ''.join(rows) + '</table>')
+            self._set_label_text(self.reads_label, 'reads', '<table width="100%" cellspacing="0" cellpadding="1">' + ''.join(rows) + '</table>')
         else:
-            self.reads_label.setText(f'<span style="color:{dim}">这一刻没读屏</span>')
+            self._set_label_text(self.reads_label, 'reads', f'<span style="color:{dim}">这一刻没读屏</span>')
         rest = len(self.run.reads) - min(len(active), NOW_READS)
         hidden = len(active) - NOW_READS
         text = f'还有 {hidden} 处也在读 · ' if hidden > 0 else (f'另 {rest} 处这一刻没读 · ' if rest else '')
         link = theme.color('accent').name()
-        self.more_label.setText(f'<a href="lanes" style="color:{link}; text-decoration:none">{text}看全部泳道 ›</a>'
-                                if not self.lanes_on else '')
+        self._set_label_text(self.more_label, 'more',
+                             f'<a href="lanes" style="color:{link}; text-decoration:none">{text}看全部泳道 ›</a>'
+                             if not self.lanes_on else '')
 
     def _show_logs(self, t):
         dim, warn, _ = self._colors()
@@ -1873,8 +1934,9 @@ class NowPanel(Card):
             times = f' <span style="color:{dim}">×{count}</span>' if count > 1 else ''
             rows.append(f'<tr><td style="color:{dim}">{event["t"]:.2f}&nbsp;</td>'
                         f"<td>{tag}{html.escape(_short(event.get('m', ''), 70))}{times}</td></tr>")
-        self.logs_label.setText('<table cellspacing="0" cellpadding="1">' + ''.join(rows) + '</table>' if rows else
-                                f'<span style="color:{dim}">前后 {NOW_LOG_WINDOW:g} 秒没有日志</span>')
+        self._set_label_text(self.logs_label, 'logs',
+                             '<table cellspacing="0" cellpadding="1">' + ''.join(rows) + '</table>' if rows else
+                             f'<span style="color:{dim}">前后 {NOW_LOG_WINDOW:g} 秒没有日志</span>')
 
     def _show_game(self, t):
         """前后 1.5 秒游戏里出了什么招、谁没放出来、演出还剩多久; 此刻之后的画淡。"""
@@ -1901,17 +1963,18 @@ class NowPanel(Card):
             rows.append(f'<tr><td style="color:{dim}">{event["t"]:.2f}&nbsp;</td>'
                         f'<td><span style="color:{dot}">●</span> {text}</td></tr>')
         if rows:
-            self.game_label.setText(head + '<table cellspacing="0" cellpadding="1">' + ''.join(rows) + '</table>')
+            self._set_label_text(self.game_label, 'game', head + '<table cellspacing="0" cellpadding="1">' + ''.join(rows) + '</table>')
         else:
-            self.game_label.setText(head or f'<span style="color:{dim}">前后 {NOW_LOG_WINDOW:g} 秒游戏里没动静</span>')
+            self._set_label_text(self.game_label, 'game', head or f'<span style="color:{dim}">前后 {NOW_LOG_WINDOW:g} 秒游戏里没动静</span>')
 
     def _show_next(self, t):
         dim = self._colors()[0]
         i = bisect.bisect_right(self._moment_ts, t + 0.0005)
         upcoming = self.moments[i:i + NOW_NEXT]
         rows = [f'<tr><td style="color:{dim}">{mt:.2f}&nbsp;</td><td>{text}</td></tr>' for mt, text in upcoming]
-        self.next_label.setText('<table cellspacing="0" cellpadding="1">' + ''.join(rows) + '</table>' if rows else
-                                f'<span style="color:{dim}">后面没有了</span>')
+        self._set_label_text(self.next_label, 'next',
+                             '<table cellspacing="0" cellpadding="1">' + ''.join(rows) + '</table>' if rows else
+                             f'<span style="color:{dim}">后面没有了</span>')
 
     def _clear_crop(self, text=''):
         self.crop_view.set_image(None)
@@ -2043,6 +2106,7 @@ class AxisRecorderTab(QWidget):
         self._matching = False
         self._was_recording = False
         self._refresh_due = REFRESH_TICKS
+        self._export_due = 0
         self._last_tick = 0.0
         self.last_feedback = None
         self._diag = None
@@ -2296,6 +2360,7 @@ class AxisRecorderTab(QWidget):
             self.refresh(force=True)
         else:
             self._refresh_due = 0
+            self._export_due = 0
         self.timer.start()
 
     def hideEvent(self, event):
@@ -2375,8 +2440,10 @@ QFrame#nowSectionCard {{
         recording = self._recording()
         if self._was_recording and not recording:
             self._refresh_due = 0  # 一局刚收尾, 能刷就马上刷, 别让人以为还在录
+            self._export_due = 0
         self._was_recording = recording
         self._refresh_due -= 1
+        self._export_due -= 1
         if self._refresh_due <= 0 and not recording and self.isVisible() and self.window().isActiveWindow():
             self._refresh_due = REFRESH_TICKS
             self.refresh()
@@ -2391,7 +2458,9 @@ QFrame#nowSectionCard {{
             return False
 
     def refresh(self, force=False):
-        self._update_export_button()
+        if force or self._export_due <= 0:
+            self._update_export_button()
+            self._export_due = 40  # 20s 低频刷新(不依赖 Windows NTFS 父目录 mtime)
         run = self.run
         if run is not None and video_pending(run) and os.path.isfile(video_info_path(run.path)):
             run.video = load_video_info(run.path)  # 打完一两分钟后对时结果才写出来

@@ -18,25 +18,40 @@ class SmoothScrollFilter(QObject):
     """Interpolates discrete mouse-wheel notches smoothly on a scroll area's bar."""
 
     def __init__(self, area: QAbstractScrollArea, *, duration_ms: int = 220, min_duration_ms: int = 110,
-                 fps: int = 60):
+                 fps: int = None):
         super().__init__(area)
         self._area = area
         self._active = True
         self._duration_ms = duration_ms
         self._min_duration_ms = min_duration_ms
+        self._fixed_fps = fps
         self._queue = deque()  # [remaining_px, remaining_ms]
         self._stamps = deque()
         self._remainder = 0.0
         self._last_bar_val = None
         self._elapsed = QElapsedTimer()
         self._timer = QTimer(area)
-        self._timer.setInterval(max(8, round(1000 / fps)))
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._sync_timer_interval()
         self._timer.timeout.connect(self._step)
 
         bar = area.verticalScrollBar()
         bar.sliderPressed.connect(self.stop)
         area.destroyed.connect(self._deactivate)
         area.viewport().installEventFilter(self)
+
+    def _sync_timer_interval(self) -> None:
+        if self._fixed_fps is not None:
+            interval = max(8, round(1000 / max(1, self._fixed_fps)))
+        else:
+            screen = self._area.screen() if shiboken6.isValid(self._area) else None
+            rate = screen.refreshRate() if screen is not None else 0.0
+            if not rate or rate <= 0.0:
+                rate = 60.0
+            target_fps = max(60.0, min(120.0, rate))
+            interval = max(8, min(16, round(1000.0 / target_fps)))
+        if self._timer.interval() != interval:
+            self._timer.setInterval(interval)
 
     def _deactivate(self) -> None:
         self._active = False
@@ -96,6 +111,7 @@ class SmoothScrollFilter(QObject):
             self._queue.append([scroll_px, effective_ms])
 
         if not self._timer.isActive():
+            self._sync_timer_interval()
             self._elapsed.start()
             self._remainder = 0.0
             self._last_bar_val = bar.value()

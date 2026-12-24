@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## 3.9.47-beta.1 (2026-12-24)
+- Beta de optimización de rendimiento y animaciones de UI (sin compilar paquete de lanzamiento; visible en el lanzador con versiones de prueba): reutilización de combos en `EndgameTab` y aislamiento QSS en `ChainPopover` (replan de 6 filas `77.1ms -> 0.7ms`); en `RecorderTab`, búsqueda binaria con `max_ends`, caché de recorte/fuentes, redibujado parcial en `LapStrip`, deduplicación HTML en `NowPanel` y `export_usage()` cada `20s`; sondeo adaptativo (`1000ms/2000ms`) y comprobación de cambios en `MultiAccountConfigTab`; redibujado parcial de hover y caché de cabecera en `table.py`; `PreciseTimer` adaptado a la frecuencia de pantalla en `smooth_scroll.py`; curva `OutQuart` y guarda de popup en `inputs.py`; omisión de repintado inactivo en `OverlayWidget.py`.
+
 ## v3.9.46 (2026-12-24)
 - Se corrigieron el bucle de `ESC` al iniciar, el bloqueo por superposición «pulsa para continuar» en el Pase de Batalla y los ataques al aire / espera final de `10s` en Campo Tácito (`BaseWWTask.py`, `DailyTask.py`, `CombatCheck.py`, `TacetTask.py`).
 

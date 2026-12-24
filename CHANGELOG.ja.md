@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 3.9.47-beta.1 (2026-12-24)
+- UI 負荷軽減・モーション最適化ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`EndgameTab` の表コンボ再利用と `ChainPopover` QSS 隔離（6行再計算 `77.1ms -> 0.7ms`）、ポップアップ QSS 初期化限定、非表示タブの整形スキップ；`RecorderTab` の `max_ends` 二分探索・描画キャッシュ・`LapStrip` 部分再描画・`NowPanel` HTML 重複排除・`export_usage()` 20s 間隔化；`MultiAccountConfigTab` の動的ポーリング（`1000ms/2000ms`）と差分更新；`table.py` ホバー部分再描画とヘッダーパスキャッシュ；`smooth_scroll.py` `PreciseTimer` とリフレッシュレート追従；`inputs.py` `OutQuart` 統一と popup ガード；`OverlayWidget.py` アイドル時の不要な再描画スキップ。
+
 ## v3.9.46 (2026-12-24)
 - 起動後の `ESC` 連打、先駆ラジオ報酬の「空白をタップして続行」によるスキップ、無音区クリア後の空振りと終了時 `10s` 待機を修正（`BaseWWTask.py`、`DailyTask.py`、`CombatCheck.py`、`TacetTask.py`）。
 

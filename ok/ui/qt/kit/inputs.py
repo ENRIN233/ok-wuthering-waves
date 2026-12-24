@@ -79,10 +79,11 @@ class ComboBox(QComboBox):
         super().__init__(parent)
         require_focus_for_wheel(self)
         self._reveal_pending = False
+        self._configured_popup = None
         self._popup_rest_position = None
         self._popup_animation = QVariantAnimation(self)
         self._popup_animation.setDuration(POPUP_ANIMATION_DURATION)
-        self._popup_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._popup_animation.setEasingCurve(QEasingCurve.Type.OutQuart)
         self._popup_animation.valueChanged.connect(self._step_popup)
         self._popup_animation.finished.connect(self._finish_popup_animation)
         view = QListView(self)
@@ -99,6 +100,7 @@ class ComboBox(QComboBox):
 
     def setView(self, item_view) -> None:
         self._finish_popup_animation()
+        self._configured_popup = None
         super().setView(item_view)
         self._configure_popup()
 
@@ -107,11 +109,14 @@ class ComboBox(QComboBox):
         if view is None:
             return
         popup = view.window()
+        if popup is self._configured_popup:
+            return
         flags = popup.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint
         if popup.windowFlags() != flags:
             popup.setWindowFlags(flags)
         popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         popup.installEventFilter(self)
+        self._configured_popup = popup
 
     def showPopup(self) -> None:
         self._configure_popup()

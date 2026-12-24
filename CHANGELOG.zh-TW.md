@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 3.9.47-beta.1 (2026-12-24)
+- UI 效能與動效流暢度最佳化測試版（不建置發行包，請在啟動器／關於頁開啟「檢查測試版本」取得）：復用 `EndgameTab` 配隊表下拉控制項並修復 `ChainPopover` 樣式覆蓋（6 行重排 `77.1ms -> 0.7ms`）、三彈窗改於初始化與換主題套用 QSS、僅刷新可見且有變化的狀態文字；`RecorderTab` 加入 `max_ends` 二分篩選、快取裁剪路徑與字型、`LapStrip` `9px` 局部重繪、`NowPanel` HTML 判等去重與 `export_usage()` 降頻至 `20s`；`MultiAccountConfigTab` 動態輪詢（`1000ms/2000ms`）與表格髒檢查；`table.py` 局部懸停重繪與表頭路徑快取；`smooth_scroll.py` 啟用 `PreciseTimer` 與螢幕更新率自適應；`inputs.py` 統一 `OutQuart` 與 popup 守衛；`OverlayWidget.py` 閒置跳過冗餘重繪。
+
 ## v3.9.46 (2026-12-24)
 - 修復啟動後反覆按 `ESC`、先約電臺領獎被「點擊空白處繼續」遮罩卡住跳過，以及無音區清完怪後空 A 與收尾多等 `10s` 的問題：新增 `dismiss_tap_to_continue()` 與首幀 `0.5s` 緩衝及連續 `ESC` 告警（`BaseWWTask.py`、`DailyTask.py`）；PC 端 `has_health_bar()` 補橫條寬高比過濾（`>= 2.5`）並收緊 Boss 血條最小寬度、加上 `10s` 節流座標日誌（`CombatCheck.py`）；`TacetTask.target_enemy_time_out` 調優至 `5s`。
 
