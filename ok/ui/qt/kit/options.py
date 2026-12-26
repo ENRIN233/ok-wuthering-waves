@@ -83,6 +83,7 @@ class OptionGroup(QWidget):
 
         while len(self.cards) > len(options):
             card = self.cards.pop()
+            card.hide()
             card.setParent(None)
             card.deleteLater()
         for index, (title, description, badge) in enumerate(options):
@@ -91,6 +92,7 @@ class OptionGroup(QWidget):
                 card.clicked.connect(lambda i=index: self._pick(i))
                 self.cards.append(card)
                 self._layout.addWidget(card)
+                card.show()
             card = self.cards[index]
             card.set_text(title, description)
             card.badge.setText(badge or "")

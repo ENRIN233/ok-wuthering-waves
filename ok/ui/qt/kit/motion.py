@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import shiboken6
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap, QRegion
+from PySide6.QtWidgets import QAbstractScrollArea, QFrame, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 
 from ok.ui.qt.kit.spring import (
     SPRING_FLUID,
@@ -403,7 +403,26 @@ class CollapsiblePane(QWidget):
         if self._use_snapshot and target_h > 0:
             w = max(1, self.width() or (self.parentWidget().width() if self.parentWidget() else 320))
             self._content.resize(w, target_h)
-            self._snapshot = self._content.grab()
+            if self._content.layout() is not None:
+                self._content.layout().activate()
+            dpr = max(1.0, float(self.devicePixelRatioF()))
+            pix = QPixmap(max(1, round(w * dpr)), max(1, round(target_h * dpr)))
+            pix.setDevicePixelRatio(dpr)
+            pix.fill(Qt.GlobalColor.transparent)
+            # Plain transparent containers (e.g. roster_body, settings_group) leak OS dark
+            # QPalette.Window (#1e1e1e) under QWidget.grab() / DrawWindowBackground.
+            has_own_bg = (
+                isinstance(self._content, (QFrame, QAbstractScrollArea))
+                or self._content.autoFillBackground()
+                or self._content.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+            )
+            flags = (
+                QWidget.RenderFlag.DrawWindowBackground | QWidget.RenderFlag.DrawChildren
+                if has_own_bg
+                else QWidget.RenderFlag.DrawChildren
+            )
+            self._content.render(pix, QPoint(0, 0), QRegion(0, 0, w, target_h), flags)
+            self._snapshot = pix
             self._content.hide()
 
         self._spring.snap(current_h, notify=False)

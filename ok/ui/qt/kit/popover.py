@@ -131,7 +131,7 @@ class Popover(QFrame):
         window = self.parentWidget()
         layout = self.layout()
         if layout is not None:
-            layout.activate()
+            self._activate_subtree(self)
             height = layout.totalHeightForWidth(self.width()) if layout.hasHeightForWidth() \
                 else layout.totalSizeHint().height()
             self.resize(self.width(), min(height, window.height() - 16))
@@ -147,6 +147,22 @@ class Popover(QFrame):
         self._target_y = self.y()
         if self.isVisible() and not self._spring.is_running():
             self._shadow.sync(1.0)
+
+    @staticmethod
+    def _activate_subtree(widget: QWidget) -> None:
+        # Ensure newly created children (e.g. pickChip / pickHead) are polished and
+        # activate deepest visible layouts first so nested FlowLayout / chip bars
+        # never feed stale 0px heights to outer popovers.
+        widget.ensurePolished()
+        lay = widget.layout()
+        if lay is None:
+            return
+        for idx in range(lay.count()):
+            child = lay.itemAt(idx).widget()
+            if child is not None and not child.isHidden():
+                Popover._activate_subtree(child)
+        lay.invalidate()
+        lay.activate()
 
     def toggle(self, anchor: QWidget, above: bool = True) -> None:
         if self.isVisible() and not self._closing:

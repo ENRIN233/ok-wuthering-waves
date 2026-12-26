@@ -4,6 +4,13 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 3.9.48-beta.4 (2026-12-26)
+- 选轴/选人弹窗重叠、用人面板展开黑闪与游戏窗口弹窗高度回退修复测试版（共 5 个代码文件；不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **修复选轴/选人弹窗页脚与列表重叠**（`src/gui/EndgameTab.py`、`ok/ui/qt/kit/popover.py`）：清理旧筛选芯片/头像/预览头像时补齐 `hide() + setParent(None) + deleteLater()`，新建按钮/芯片立即 `.show()`；`Popover._activate_subtree()` 递归执行 `ensurePolished() + invalidate() + activate()`；列表改为弹性 `stretch=1` + `min/max` 限高（实测 `540/720/900` 共 `30` 组零重叠、页脚高度 `<=28px`）。
+  - **修复 `CollapsiblePane` 快照展开黑闪**（`ok/ui/qt/kit/motion.py`）：替代会泄漏 Windows 深色 `QPalette.Window`（`#1e1e1e`）的 `self._content.grab()`，改用 DPR 对齐透明 `QPixmap` + `render()`（透明容器仅 `DrawChildren`，自带背景控件带 `DrawWindowBackground | DrawChildren`），实测 `EndgameTab` 用人面板与 `SettingGroup` 角点均为纯透明 `(0, 0, 0, 0)`，零黑闪。
+  - **恢复 `ConnectionPopover` 完整高度**（`ok/ui/qt/shell/connection.py`）：回退 `3.9.48-beta.3` 引入的 `QScrollArea` 包裹，恢复 `3.9.48-beta.2` 原有完整展开高度（`520×624`）。
+  - **加固 `OptionGroup.set_options()` 动态刷新**（`ok/ui/qt/kit/options.py`）：移除旧卡先 `hide()`，新建卡立即 `.show()`，避免可见弹窗刷新选项时测高过期。
+
 ## 3.9.48-beta.3 (2026-12-26)
 - 字体回退与 4 批 UI 动效/响应/卡顿修复测试版（共 33 个代码文件；不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **字体回退**：恢复 `theme.py`、`qss.py`、`EndgameTab.py`、`RecorderTab.py` 与 `character_code/tab.py` 至原版 `FONT_FAMILY`（`Segoe UI Variable Text` → `Segoe UI` → `Microsoft YaHei UI` → `PingFang SC`）及 `600/700` 字重；保留重绘后的柔和 `Switch` 开关与 `RecorderTab` 小地图淡出防崩溃修复。

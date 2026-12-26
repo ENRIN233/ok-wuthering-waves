@@ -4,6 +4,13 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## 3.9.48-beta.4 (2026-12-26)
+- Popover overlap, snapshot black flash, and `ConnectionPopover` regression fix beta across 5 files (no release package built; appears in launcher under prerelease/test versions):
+  - **`AxisPicker` / `TeamPicker` footer overlap fix** (`src/gui/EndgameTab.py`, `ok/ui/qt/kit/popover.py`): detach and hide cleared filter chips/heads/roster previews before `deleteLater()`, call `.show()` immediately on newly created chips and avatar buttons, recursively `ensurePolished()` + `invalidate()` + `activate()` nested layouts in `Popover._activate_subtree()`, and make the picker list elastic (`stretch=1`, `min/max height`) so footer hints can never overlap list rows across all tested window heights (`540/720/900`).
+  - **`CollapsiblePane` snapshot black flash fix** (`ok/ui/qt/kit/motion.py`): replace `self._content.grab()` (which leaked OS dark `QPalette.Window` `#1e1e1e` onto transparent containers like `EndgameTab.roster_body` and `ChildSessionTab.settings_group`) with a DPR-aware transparent `QPixmap` + `render(..., flags)` using `DrawChildren` only for transparent containers and `DrawWindowBackground | DrawChildren` for styled frames/scroll areas.
+  - **`ConnectionPopover` restored** (`ok/ui/qt/shell/connection.py`): reverted the `QScrollArea` wrapper added in `3.9.48-beta.3` back to the full-height `3.9.48-beta.2` layout (`520×624`).
+  - **`OptionGroup` live update hardening** (`ok/ui/qt/kit/options.py`): hide/detach removed `OptionCard`s and `.show()` newly created cards immediately so visible popovers measure accurate heights on refresh.
+
 ## 3.9.48-beta.3 (2026-12-26)
 - Font revert & 4-batch UI motion, responsiveness, and bug-fix beta across 33 files (no release package built; appears in launcher under prerelease/test versions):
   - **Font revert**: restored the original `FONT_FAMILY` (`Segoe UI Variable Text`, `Segoe UI`, `Microsoft YaHei UI`, `PingFang SC`) and `600/700` weights across `theme.py`, `qss.py`, `EndgameTab.py`, `RecorderTab.py`, and `character_code/tab.py`, while preserving the redesigned soft recessed `Switch` (`18px / PAD 3px`) and `RecorderTab` `_minimap_box()` fade-out crash fix.

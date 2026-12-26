@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## 3.9.48-beta.4 (2026-12-26)
+- Beta de corrección de solapamiento de popovers, destello negro y altura de `ConnectionPopover` (5 archivos; sin compilar paquete de lanzamiento, visible en el lanzador con versiones de prueba): corregido el solapamiento del pie en `AxisPicker`/`TeamPicker` (`hide() + setParent(None)`, `.show()` inmediato en chips nuevos, `Popover._activate_subtree()` y lista elástica, 0 solapamientos en 30 combinaciones); sustituido `grab()` en `CollapsiblePane` por `QPixmap` transparente + `render(DrawChildren)` eliminando el destello `#1e1e1e`; restaurada la altura completa de `ConnectionPopover` sin `QScrollArea` (`520×624`); reforzada la actualización en vivo de `OptionGroup.set_options()` y la vista previa.
+
 ## 3.9.48-beta.3 (2026-12-26)
 - Beta de reversión de fuente y 4 lotes de mejoras de movimiento, diseño y correcciones (33 archivos; sin compilar paquete de lanzamiento, visible en el lanzador con versiones de prueba): restaurados `FONT_FAMILY` y pesos `600/700` (manteniendo el nuevo `Switch` y la corrección del minimapa); `StatusDot`/`ProgressRing`/`smooth_scroll` unificados en `frame_clock` con tasa de refresco activa; `ComboBox` con resorte, salida simétrica y foco atrapado en `Dialog`, `SettingRow` adaptable, `PythonHighlighter` claro/oscuro, `OverlayWidget` en pausa al ocultarse, `_ColorSwatch` y `960×600`/`Esc` en `MarkUpWindow`; `mirror`/`backup` movidos a hilos en segundo plano (sin `processEvents()`); `tabular=True` en 6 puntos e `install_smooth_scroll` en 10; `CollapsiblePane`/`QSplitter`/scroll en `ConnectionPopover`/debounce de `40ms` en `TemplateTab`; corregidos cierres bloqueados en fotograma 0, ancho inicial de `SettingRow` y referencia `self.table`.
 

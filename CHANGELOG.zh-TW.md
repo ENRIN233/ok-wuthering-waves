@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 3.9.48-beta.4 (2026-12-26)
+- 彈窗重疊、用人面板黑閃與遊戲視窗彈窗高度回歸修復測試版（5 個程式碼檔案；不建置發行包，請在啟動器開啟「檢查測試版本」取得）：修復 `AxisPicker`/`TeamPicker` 頁腳與清單重疊（補齊 `hide() + setParent(None)`、新建立即 `.show()`、`Popover._activate_subtree()` 遞迴 `ensurePolished()` 及彈性清單高度，30 組測試零重疊）；`CollapsiblePane` 改用透明 `QPixmap` + `render(DrawChildren)` 徹底消除 `#1e1e1e` 黑閃；還原 `ConnectionPopover` 無 `QScrollArea` 完整高度（`520×624`）；加固 `OptionGroup.set_options()` 與預覽列動態更新。
+
 ## 3.9.48-beta.3 (2026-12-26)
 - 字體回退與 4 批 UI 動效/響應/卡頓修復測試版（33 個程式碼檔案；不建置發行包，請在啟動器開啟「檢查測試版本」取得）：還原原版 `FONT_FAMILY` 與 `600/700` 字重（保留新 `Switch` 與小地圖修復）；`StatusDot`/`ProgressRing`/`smooth_scroll` 併入共享 `frame_clock` 並支援活動螢幕更新率；`ComboBox` 改彈簧、彈窗補對稱退場與 `Tab` 焦點陷阱、`SettingRow` 響應式寬、`PythonHighlighter` 支援淺/深色、`OverlayWidget` 隱藏停錶、`MarkUpWindow` 色塊改 `paintEvent` 且最小 `960×600` 支援 `Esc`；工具箱 `mirror`/`backup` 移至背景執行緒（移除 `processEvents()`）；補齊 6 處 `tabular=True` 與 10 處 `install_smooth_scroll`；`child_session_tab`/`UpdateCard`/`EndgameTab` 接入 `CollapsiblePane`、`RecorderTab` 分割條彈簧、`ConnectionPopover` 可滾動、`tasks_page`/`diagnosis_page` 改 `QSplitter`、`TemplateTab` 加 `40ms` 防抖；修復彈窗/氣泡第 0 幀關閉卡死、`SettingRow` 隱藏鎖寬與 `self.table` 筆誤。
 

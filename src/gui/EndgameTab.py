@@ -544,21 +544,39 @@ def fit_popover(panel, anchor, list_widget, list_height, panel_width, min_height
     window = anchor.window()
     width = min(panel_width, max(360, window.width() - 16))
     panel.setFixedWidth(width)
-    list_widget.setFixedHeight(list_height)
-    layout = panel.layout()
-    layout.activate()
-    total = layout.totalHeightForWidth(width) if layout.hasHeightForWidth() else layout.totalSizeHint().height()
-    others = total - list_height
+    panel.setMinimumHeight(0)
+    panel.setMaximumHeight(16777215)
+    body = getattr(panel, 'body', None)
+    body_layout = body.layout() if body is not None else None
+
+    def _measure_total(lh):
+        list_widget.setFixedHeight(lh)
+        Popover._activate_subtree(panel)
+        outer = panel.layout()
+        return outer.totalHeightForWidth(width) if outer.hasHeightForWidth() else outer.totalSizeHint().height()
+
+    total = _measure_total(list_height)
+    others = max(0, total - list_height)
     top = anchor.mapTo(window, QPoint(0, 0)).y()
     below = window.height() - (top + anchor.height()) - 12
     above_space = top - 12
     if below >= total:
-        return False
-    if above_space >= total:
-        return True
-    room = max(below, above_space)
-    list_widget.setFixedHeight(max(min_height, room - others))
-    return above_space > below
+        above = False
+        final_list_h = list_height
+    elif above_space >= total:
+        above = True
+        final_list_h = list_height
+    else:
+        above = above_space > below
+        room = max(below, above_space)
+        final_list_h = max(min_height, min(list_height, room - others))
+    final_total = _measure_total(final_list_h)
+    # Allow the list to shrink below final_list_h if a dynamic filter row later grows by a few px,
+    # so the footer hint can never overlap the last visible list row.
+    list_widget.setMinimumHeight(min(min_height, final_list_h))
+    list_widget.setMaximumHeight(final_list_h)
+    panel.resize(width, min(final_total, window.height() - 16))
+    return above
 
 
 def list_fit(list_widget, cap):
@@ -740,7 +758,7 @@ class AxisPicker(Popover):
         self.list.setFixedHeight(PICK_LIST_HEIGHT)
         self.list.itemClicked.connect(self._choose)
         self.list.itemActivated.connect(self._choose)
-        layout.addWidget(self.list)
+        layout.addWidget(self.list, 1)
         layout.addWidget(Label('↑↓ 挑 · Enter 选中 · Esc 关闭 · 悬停看轴的说明', role='caption'))
         self._apply_style()
         theme.changed.connect(self._apply_style)
@@ -786,6 +804,8 @@ class AxisPicker(Popover):
         while (item := layout.takeAt(0)) is not None:
             widget = item.widget()
             if widget is not None:
+                widget.hide()
+                widget.setParent(None)
                 widget.deleteLater()
 
     def _build_filters(self):
@@ -803,6 +823,7 @@ class AxisPicker(Popover):
             button.setToolTip(f'{member_zh(name, form)} · {count} 份: 点一下只看带{member_zh(name, form)}的')
             button.toggled.connect(self._refill)
             self.heads_layout.addWidget(button)
+            button.show()
             self.head_buttons[unit] = button
         teams = {choice.team for choice in self.choices}
         self.heads_box.setVisible(len(teams) > 1 and len(self.head_buttons) > 1)  # 只有一支队时点头像没用
@@ -822,6 +843,7 @@ class AxisPicker(Popover):
             chips.append(self.local_chip)
         for chip in chips:
             self.chips_layout.addWidget(chip)
+            chip.show()
         self.chips_layout.addStretch(1)
         self.chips_box.setVisible(bool(chips))
 
@@ -1029,7 +1051,7 @@ class TeamPicker(Popover):
         self.list.setFixedHeight(TEAM_LIST_HEIGHT)
         self.list.itemClicked.connect(self._choose_team)
         self.list.itemActivated.connect(self._choose_team)
-        layout.addWidget(self.list)
+        layout.addWidget(self.list, 1)
         layout.addWidget(Label('点头像加人、再点拿掉 · 搜名字按 Enter 加 · Esc 关闭', role='caption'))
         self._apply_style()
         theme.changed.connect(self._apply_style)
@@ -1090,8 +1112,11 @@ class TeamPicker(Popover):
 
     def _build_tiles(self):
         while (item := self.heads_layout.takeAt(0)) is not None:
-            if item.widget() is not None:
-                item.widget().deleteLater()
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
         self.tiles = {}
         small = QFont(self.font())
         small.setPixelSize(12)
@@ -1112,6 +1137,7 @@ class TeamPicker(Popover):
             button.setToolTip(tip + (f'\n{where}在用' if where else ''))
             button.clicked.connect(lambda _checked=False, unit=unit: self.toggle(unit))
             self.heads_layout.addWidget(button)
+            button.show()
             self.tiles[unit] = button
 
     def _sync(self):
@@ -1630,8 +1656,11 @@ class EndgameTab(CustomTab):
 
     def _refresh_roster_preview(self):
         while (item := self.roster_preview_layout.takeAt(0)) is not None:
-            if item.widget() is not None:
-                item.widget().deleteLater()
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
         roster = self._roster()
         ratio = screen_ratio(self)
         units = [(ROVER, f) for f in roster.owned_rover_forms()]

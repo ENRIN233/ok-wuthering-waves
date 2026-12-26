@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 3.9.48-beta.4 (2026-12-26)
+- ポップオーバー重なり・展開時黒フラッシュ・接続ポップオーバー高さ修正ベータ版（5ファイル；リリースビルドなし、ランチャーのテスト版チェックで表示）：`AxisPicker`/`TeamPicker` のフッター重なりを修正（`hide() + setParent(None)`・新規チップ即時 `.show()`・`Popover._activate_subtree()`・弾性リスト、30通り重なりゼロ）；`CollapsiblePane` の `grab()` を透過 `QPixmap` + `render(DrawChildren)` へ置き換え `#1e1e1e` 黒フラッシュを解消；`ConnectionPopover` の `QScrollArea` を撤回し `3.9.48-beta.2` のフル高さ（`520×624`）へ復元；`OptionGroup.set_options()` とプレビュー列の動的更新を補強。
+
 ## 3.9.48-beta.3 (2026-12-26)
 - フォント復帰・4バッチUIモーション/応答性/不具合修正ベータ版（33ファイル；リリースビルドなし、ランチャーのテスト版チェックで表示）：`FONT_FAMILY` と `600/700` を元に戻し（新 `Switch` とミニマップ修正は維持）；`StatusDot`/`ProgressRing`/`smooth_scroll` を共有 `frame_clock` へ統合しアクティブ画面レートに追従；`ComboBox` スプリング化・`Dialog` 終了スプリング＆フォーカストラップ・`SettingRow` レスポンシブ幅・`PythonHighlighter` 明暗対応・`OverlayWidget` 非表示時停止・`MarkUpWindow` `_ColorSwatch` 化＆`960×600`/`Esc`；ツールボックス `mirror`/`backup` の非同期化（`processEvents()` 解消）；`tabular=True` 6箇所と `install_smooth_scroll` 10箇所追加；`CollapsiblePane`/`QSplitter`/`ConnectionPopover` スクロール/`TemplateTab` 40ms デバウンス；0フレーム閉じ固まり・`SettingRow` 初期幅・`self.table` 参照ミスを修正。
 

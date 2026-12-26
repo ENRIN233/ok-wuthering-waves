@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 3.9.48-beta.4 (2026-12-26)
+- 팝오버 겹침·패널 검정 깜빡임·연결 팝오버 높이 복원 베타(5개 파일; 배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `AxisPicker`/`TeamPicker` 하단 안내와 목록 겹침 수정(`hide() + setParent(None)`, 신규 칩 즉시 `.show()`, `Popover._activate_subtree()`, 유동 높이 목록 — 30가지 테스트 겹침 없음); `CollapsiblePane`의 `grab()`을 투명 `QPixmap` + `render(DrawChildren)`으로 교체해 `#1e1e1e` 검정 깜빡임 제거; `ConnectionPopover`의 `QScrollArea`를 제거해 `3.9.48-beta.2` 전체 높이(`520×624`)로 복원; `OptionGroup.set_options()` 및 미리보기 동적 갱신 보강.
+
 ## 3.9.48-beta.3 (2026-12-26)
 - 글꼴 복원 및 4배치 UI 모션·반응성·오류 수정 베타(33개 파일; 배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): 기존 `FONT_FAMILY`와 `600/700` 굵기로 복원(새 `Switch`·미니맵 수정 유지); `StatusDot`/`ProgressRing`/`smooth_scroll`을 공유 `frame_clock`으로 통합하고 활성 모니터 주사율 반영; `ComboBox` 스프링화·`Dialog` 닫기 스프링/포커스 트랩·`SettingRow` 반응형 폭·`PythonHighlighter` 라이트/다크 대응·`OverlayWidget` 숨김 시 정지·`MarkUpWindow` `_ColorSwatch` 및 `960×600`/`Esc`; 툴박스 `mirror`/`backup` 백그라운드 스레드화(`processEvents()` 제거); `tabular=True` 6곳·`install_smooth_scroll` 10곳 추가; `CollapsiblePane`/`QSplitter`/`ConnectionPopover` 스크롤/`TemplateTab` 40ms 디바운스; 0프레임 닫기 멈춤·`SettingRow` 초기 폭·`self.table` 오타 수정.
 
