@@ -779,7 +779,7 @@ QListWidget#teamSidebarList::item:selected {{
     background: {rgba(accent, 0.16 if dark else 0.13)};
     border: 1px solid {rgba(accent, 0.42 if dark else 0.30)};
     color: {tokens['text']};
-    font-weight: 600;
+    font-weight: {theme.strong_weight()};
 }}
 '''
         studio_qss = f'''
@@ -804,7 +804,7 @@ QWidget#codeEditorHeader {{
     border-top-right-radius: 10px;
 }}
 QLabel#codeStatePill {{
-    font-size: 11.5px; font-weight: 600; border-radius: 6px; padding: 2px 8px;
+    font-size: 11.5px; font-weight: {theme.strong_weight()}; border-radius: 6px; padding: 2px 8px;
     background: {tokens['control']}; color: {tokens['text_secondary']}; border: 1px solid {tokens['border']};
 }}
 QLabel#codeStatePill[state="import"] {{

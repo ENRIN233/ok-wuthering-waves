@@ -4,6 +4,12 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## 3.9.48-beta.2 (2026-12-26)
+- Polish & regression fix beta (no release package built; appears in launcher under prerelease/test versions):
+  - **Typography clarity (`Noto Sans SC` `Medium 500`)**: `ok/ui/qt/kit/theme.py` now puts `"Noto Sans SC"` first in the font chain when installed (`font_family()`) and switches `11.5–15px` bold UI weights to `500 Medium` (`strong_weight()`, avoiding Qt DirectWrite dropping `500` to `400` when `Segoe UI Variable Text` leads and avoiding its variable-font quirk on `Noto Sans SC` at `600`); machines without `Noto Sans SC` automatically fall back to `Microsoft YaHei UI` + `600`. Updated `qss.py`, `EndgameTab.py`, `RecorderTab.py`, and `character_code/tab.py` to use `theme.strong_weight()`.
+  - **`Switch` control redesign**: `ok/ui/qt/kit/switch.py` replaces the harsh `#8D92A0`/`#484D60` wireframe border and flat white OFF fill with a soft translucent recessed vertical-gradient slot, subtle `0.75px` inner rim, fuller `18px` thumb (`PAD=3.0`, same `44×24` footprint), dual-layer soft ambient thumb shadow, and subtle vertical accent gradient when ON.
+  - **`RecorderTab` minimap fade crash fix**: `src/plugins/axis_recorder/RecorderTab.py` splits `_minimap_box()` for fade-out rendering (keeping `minimap_rect()` returning `None` at `zoom <= 1.0` for hit-testing), guards `_paint_minimap()` against `None`, and moves `_minimap_spring.set_target(...)` out of `paintEvent()` into `set_zoom()` / `set_frame()` (snapping alpha to `0.0` when the frame is cleared).
+
 ## 3.9.48-beta.1 (2026-12-26)
 - Apple-design fluid UI, material depth, and single top bar shell refactor beta across 26 files (no release package built; appears in launcher under prerelease/test versions):
   - **Phase 1 — Physics, Materials & Optical Typography**: added `ok/ui/qt/kit/spring.py` (closed-form dual-parameter springs `SPRING_MICRO`/`SNAPPY`/`FLUID`/`GENTLE`/`MOMENTUM`, single shared idle-stopping `FrameClock`, `project_momentum()`, `rubberband()`, combat-background zero-overhead governor `should_skip_motion()`) and `ok/ui/qt/kit/surface.py` (specular top rim + curvature gradient `paint_glass_surface()`, LRU-cached 9-patch `paint_ambient_shadow()`, scroll-edge hairline `install_scroll_edge()`); upgraded `theme.py`, `qss.py`, `labels.py`, and `common/config.py` with Obsidian dark / Ceramic light 5-layer depth, optical tracking, OpenType `tnum` tabular figures, and persisted `motion` mode (`fluid` / `reduced`).

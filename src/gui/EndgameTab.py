@@ -500,7 +500,7 @@ QToolButton#pickHead:hover {{ background: {hover}; }}
 QToolButton#pickHead:checked {{ background: {soft}; border-color: {accent}; }}
 QToolButton#pickChip {{ background: {control}; border: 1px solid {border}; border-radius: 12px; padding: 3px 12px; }}
 QToolButton#pickChip:hover {{ background: {hover}; }}
-QToolButton#pickChip:checked {{ background: {soft}; border-color: {accent}; font-weight: 600; }}
+QToolButton#pickChip:checked {{ background: {soft}; border-color: {accent}; font-weight: {strong_weight}; }}
 QListWidget#axisPickList {{ background: transparent; border: 0; outline: 0; }}
 QListWidget#axisPickList::item {{ border-radius: 8px; }}
 QListWidget#axisPickList::item:hover {{ background: {hover}; }}
@@ -1227,7 +1227,8 @@ def _pick_qss():
     tokens = theme.tokens()
     return PICK_QSS.format(hover=tokens['control_hover'], control=tokens['control'],
                            surface=tokens['surface'], border=tokens['border_strong'],
-                           accent=accent.name(), soft=rgba(accent, 0.16), strong=rgba(accent, 0.30))
+                           accent=accent.name(), soft=rgba(accent, 0.16), strong=rgba(accent, 0.30),
+                           strong_weight=theme.strong_weight())
 
 
 def _chain_pop_qss():
@@ -1240,7 +1241,7 @@ QToolButton#chainOption {{
 }}
 QToolButton#chainOption:hover {{ background: {tokens['control_hover']}; border-color: {tokens['border_strong']}; }}
 QToolButton#chainOption:checked {{
-    background: {rgba(accent, 0.22)}; border-color: {accent.name()}; color: {tokens['text']}; font-weight: 600;
+    background: {rgba(accent, 0.22)}; border-color: {accent.name()}; color: {tokens['text']}; font-weight: {theme.strong_weight()};
 }}
 '''
 
@@ -1379,7 +1380,7 @@ QToolButton#levelChip:checked {{
     background: {rgba(accent, 0.18)};
     border-color: {rgba(accent, 0.65)};
     color: {tokens['text']};
-    font-weight: 600;
+    font-weight: {theme.strong_weight()};
 }}
 QTableWidget#planTable {{
     background: {tokens['surface_alt']};

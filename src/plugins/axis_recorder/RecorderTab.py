@@ -862,6 +862,7 @@ class FrameView(QWidget):
 
     def set_frame(self, image, source_w=None, boxes=(), message=''):
         self.image, self.source_w, self.boxes, self.message = image, source_w, list(boxes), message
+        self._sync_minimap_target(snap=image is None or image.isNull())
         self._update_cursor()
         self.update()
 
@@ -909,6 +910,7 @@ class FrameView(QWidget):
         if fit is None:
             self.zoom = zoom
             self.center = center or self.center
+            self._sync_minimap_target(snap=True)
             self.zoomChanged.emit(self.zoom)
             return
         old = self.image_rect()
@@ -921,6 +923,7 @@ class FrameView(QWidget):
             center = self._clamped(self.center, old.width(), old.height()) if old is not None else self.center
         self.zoom = zoom
         self.center = (0.5, 0.5) if zoom <= 1.0 else self._clamped(center, w, h)
+        self._sync_minimap_target()
         self._update_cursor()
         self.update()
         self.zoomChanged.emit(self.zoom)
@@ -933,13 +936,33 @@ class FrameView(QWidget):
     def reset_zoom(self):
         self.set_zoom(1.0, center=(0.5, 0.5))
 
-    def minimap_rect(self):
+    def _minimap_box(self):
+        """小地图绘制矩形(淡出期间 zoom 已回到 1.0 时仍返回有效矩形)。"""
         fit = self.fit_rect()
-        if fit is None or self.zoom <= 1.0:
+        if fit is None:
             return None
         w = min(200.0, max(96.0, self.width() * 0.22))
         h = w * self.image.height() / self.image.width()
         return QRectF(self.width() - w - 8, 8, w, h)
+
+    def minimap_rect(self):
+        if self.zoom <= 1.0:
+            return None
+        return self._minimap_box()
+
+    def _sync_minimap_target(self, *, snap: bool = False):
+        has_img = self.image is not None and not self.image.isNull()
+        if not has_img:
+            self._minimap_shown = False
+            self._minimap_spring.snap(0.0)
+            return
+        want_mini = self.zoom > 1.001
+        if snap:
+            self._minimap_shown = want_mini
+            self._minimap_spring.snap(1.0 if want_mini else 0.0)
+        elif want_mini != self._minimap_shown:
+            self._minimap_shown = want_mini
+            self._minimap_spring.set_target(1.0 if want_mini else 0.0)
 
     def _visible_part(self):
         """视野框在画面里的比例 (x, y, 宽, 高)。"""
@@ -1035,7 +1058,7 @@ class FrameView(QWidget):
             base = QFont(self.font())
             size = base.pointSizeF() if base.pointSizeF() > 0 else 9.0
             bold = QFont(base)
-            bold.setBold(True)
+            bold.setWeight(QFont.Weight(theme.strong_weight()))
             mono = QFont('Consolas')
             mono.setPointSizeF(size)
             mono.setBold(True)
@@ -1064,10 +1087,6 @@ class FrameView(QWidget):
         painter.setClipPath(self._stage_clip(stage_rect))
         painter.fillRect(self.rect(), QColor(STAGE_BG))
         target = self.image_rect()
-        want_mini = target is not None and self.zoom > 1.001
-        if want_mini != self._minimap_shown:
-            self._minimap_shown = want_mini
-            self._minimap_spring.set_target(1.0 if want_mini else 0.0)
         if target is None:
             cam = kit_icon('camera', 'text_tertiary').pixmap(QSize(32, 32), self.devicePixelRatioF())
             cx = (self.width() - 32) / 2
@@ -1100,7 +1119,9 @@ class FrameView(QWidget):
         painter.drawRoundedRect(border_rect.adjusted(0.5, 0.5, -0.5, -0.5), 9.5, 9.5)
 
     def _paint_minimap(self, painter):
-        mini = self.minimap_rect()
+        mini = self._minimap_box()
+        if mini is None:
+            return
         painter.fillRect(mini.adjusted(-2, -2, 2, 2), QColor(0, 0, 0, 170))
         painter.drawImage(mini, self.image)
         x, y, w, h = self._visible_part()
@@ -2453,7 +2474,7 @@ QToolButton#stageChip:checked {{
     background: {rgba(accent, 0.16)};
     border-color: {rgba(accent, 0.6)};
     color: {tokens['text']};
-    font-weight: 600;
+    font-weight: {theme.strong_weight()};
 }}
 QFrame#nowSectionCard {{
     background: {tokens['surface_alt']};

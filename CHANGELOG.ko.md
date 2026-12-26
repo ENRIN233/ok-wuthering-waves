@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 3.9.48-beta.2 (2026-12-26)
+- 글꼴 선명도·`Switch` 스타일·미니맵 오류 수정 베타(6개 파일; 배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `Noto Sans SC` 설치 환경에서 최우선 배치 및 `500 Medium` 적용으로 굵은 획 뭉개짐 개선(미설치 시 `Microsoft YaHei UI` + `600` 자동 폴백); `switch.py`를 거친 외곽선 대신 반투명 음각 그라데이션 트랙·`0.75px` 미세 림·`18px` 노브 및 2단 소프트 그림자로 개선; `RecorderTab.py` 축소 페이드 중 `NoneType.adjusted` 예외 수정 및 스프링 트리거를 `paintEvent()` 밖으로 이동.
+
 ## 3.9.48-beta.1 (2026-12-26)
 - Apple-design 물리 모션·유리 질감·단일 상단 바 리팩터링 베타(26개 파일; 배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `spring.py`(해석적 스프링·유휴 정지 `FrameClock`·전투 백그라운드 자동 회피)와 `surface.py`(상단 하이라이트·9-Patch 그림자 캐시·스크롤 엣지선) 추가; `theme.py`/`qss.py`/`labels.py`/`config.py`(5계층 깊이, 광학 자간, 고정폭 숫자, `fluid`/`reduced` 모드) 업그레이드; `motion.py`/`smooth_scroll.py`/`buttons.py`/`switch.py`/`dialogs.py`/`popover.py`/`feedback.py`/`tabs.py` 촉각 스프링화(`QGraphicsOpacityEffect` 제거, Switch 드래그·Toast 스와이프 닫기); 전체 높이 사이드바 + 단일 `52px` 상단 바 + Dynamic Run Island 및 `160ms` 테마 크로스페이드 적용; `tasks_page.py`, `settings_page.py`, `log_page.py`, `EndgameTab.py`, `RecorderTab.py`, `MultiAccountConfigTab.py`, `character_code/tab.py` 다듬기 및 `FrameClock` 재진입·`StatusDot` 최소화 중지·브랜드 2행화·`RunBar` 잘림 수정(20 스프링 `0.0506 ms/프레임`, 그림자 캐시 `49/50` 히트).
 

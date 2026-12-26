@@ -4,6 +4,12 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 3.9.48-beta.2 (2026-12-26)
+- 字体清晰度、`Switch` 开关视觉与小地图崩溃修复测试版（共 6 个代码文件；不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **加粗字体清晰度优化**：`ok/ui/qt/kit/theme.py` 新增运行时字体探测 `font_family()` / `strong_weight()`；本机检测到 `Noto Sans SC` 时将其置顶并改用 `500 Medium` 替代过粗粘连的 `msyhbd.ttc (700)`（同时规避 `Segoe UI Variable Text` 置顶导致 `500` 退回 `400` 及 Qt DirectWrite 在 `Noto Sans SC 600` 的字重映射异常）；未安装 `Noto Sans SC` 的机器自动回退 `Microsoft YaHei UI` + `600`。同步更新 `qss.py`、`EndgameTab.py`、`RecorderTab.py` 与 `character_code/tab.py`。
+  - **`Switch` 开关控件重绘**：`ok/ui/qt/kit/switch.py` 移除浅色纯白底+重灰实线边框的空心线框割裂感，改为柔和半透内凹渐变槽 + 极轻 `0.75px` 内沿微光边；圆钮调为更饱满的 `18px / PAD 3px`（外框仍为 `44×24` 零位移）并叠加双层柔影，开启态采用强调色微渐变。
+  - **修复 `RecorderTab` 小地图淡出崩溃**：`src/plugins/axis_recorder/RecorderTab.py` 拆分 `_minimap_box()` 供淡出绘图（`minimap_rect()` 仍严格在 `zoom <= 1.0` 时返回 `None` 供点击判定）、补判空防御，并将 `_minimap_spring.set_target(...)` 移出 `paintEvent()` 放到 `set_zoom()` / `set_frame()` 中（清空画面即刻归零）。
+
 ## 3.9.48-beta.1 (2026-12-26)
 - Apple-design 流体动效、玻璃材质与单顶栏壳层重构测试版（共 26 个文件；不构建发行包，请在启动器/关于页开启「检查测试版本」获取）：
   - **阶段 1 · 物理引擎、材质与光学排版**：新增 `ok/ui/qt/kit/spring.py`（双参数解析解阻尼弹簧 `SPRING_MICRO`/`SNAPPY`/`FLUID`/`GENTLE`/`MOMENTUM`、全局单一空闲停表 `FrameClock`、`project_momentum()`、`rubberband()`、战斗后台零开销调度器 `should_skip_motion()`）与 `ok/ui/qt/kit/surface.py`（顶部 `1px` 受光高光边与微曲率渐变 `paint_glass_surface()`、LRU 缓存 9-Patch 环境柔影 `paint_ambient_shadow()`、滚动渐显顶边线 `install_scroll_edge()`）；升级 `theme.py`、`qss.py`、`labels.py`、`common/config.py`，拉开「曜石玻璃 / 凝脂白瓷」5 层纵深，支持光学字距、OpenType `tnum` 等宽数字与持久化 `motion` 模式（`fluid` / `reduced`）。

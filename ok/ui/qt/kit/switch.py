@@ -1,7 +1,7 @@
 import time
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QSizePolicy
 
 from ok.ui.qt.kit.spring import (
@@ -20,9 +20,9 @@ class Switch(QAbstractButton):
 
     WIDTH = 44
     HEIGHT = 24
-    THUMB_REST = 16.0
+    THUMB_REST = 18.0
     THUMB_STRETCH = 4.5
-    PAD = 4.0
+    PAD = 3.0
 
     def __init__(self, checked: bool = False, parent=None):
         super().__init__(parent)
@@ -141,19 +141,43 @@ class Switch(QAbstractButton):
             self._position = 1.0 if self.isChecked() else 0.0
 
         p = max(0.0, min(1.0, self._position))
+        dark = theme.is_dark()
+        hover = self._hover if enabled else 0.0
 
-        off_fill = theme.color("control_hover" if self._hover > 0.3 and enabled else "control")
-        off_border = theme.color("switch_off" if enabled else "border")
-        on_fill = theme.accent()
+        # Soft recessed neutral slot (Apple-style translucent groove, no stark wireframe)
+        if dark:
+            off_a_top = round(84 + 24 * hover)
+            off_a_bot = round(66 + 24 * hover)
+            off_top = QColor(120, 124, 140, off_a_top)
+            off_bot = QColor(120, 124, 140, off_a_bot)
+            off_border = QColor(255, 255, 255, round(18 + 6 * hover))
+            on_rim = QColor(255, 255, 255, 36)
+        else:
+            off_a_top = round(52 + 18 * hover)
+            off_a_bot = round(36 + 18 * hover)
+            off_top = QColor(100, 108, 128, off_a_top)
+            off_bot = QColor(115, 122, 140, off_a_bot)
+            off_border = QColor(15, 23, 42, round(14 + 8 * hover))
+            on_rim = QColor(0, 0, 0, 18)
+
+        accent = theme.accent()
+        on_top = accent.lighter(110)
+        on_bot = QColor(accent)
         if not enabled:
-            on_fill.setAlphaF(0.42)
-            off_fill.setAlphaF(0.55)
+            off_top.setAlpha(round(off_top.alpha() * 0.58))
+            off_bot.setAlpha(round(off_bot.alpha() * 0.58))
+            off_border.setAlpha(round(off_border.alpha() * 0.65))
+            on_top.setAlphaF(0.42)
+            on_bot.setAlphaF(0.42)
+            on_rim.setAlpha(round(on_rim.alpha() * 0.5))
 
-        track_fill = lerp_color(off_fill, on_fill, p)
-        track_border = lerp_color(off_border, on_fill, p)
+        track_grad = QLinearGradient(track.left(), track.top(), track.left(), track.bottom())
+        track_grad.setColorAt(0.0, lerp_color(off_top, on_top, p))
+        track_grad.setColorAt(1.0, lerp_color(off_bot, on_bot, p))
+        track_border = lerp_color(off_border, on_rim, p)
 
-        painter.setPen(QPen(track_border, 1.0))
-        painter.setBrush(track_fill)
+        painter.setPen(QPen(track_border, 0.75))
+        painter.setBrush(track_grad)
         painter.drawRoundedRect(track, radius, radius)
 
         # Capsule thumb stretches toward the opposite side while held (Apple press anticipation)
@@ -166,19 +190,25 @@ class Switch(QAbstractButton):
         knob_rect = QRectF(x, y, knob_w, knob_h)
 
         if enabled:
-            # Soft contact shadow beneath the thumb
+            # Dual-layer soft ambient shadow beneath the thumb
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(0, 0, 0, 46))
-            painter.drawRoundedRect(knob_rect.translated(QPointF(0.0, 1.0)), knob_h / 2.0, knob_h / 2.0)
+            painter.setBrush(QColor(0, 0, 0, 52 if dark else 22))
+            painter.drawRoundedRect(
+                knob_rect.translated(QPointF(0.0, 1.4)).adjusted(-0.4, -0.2, 0.4, 0.4),
+                knob_h / 2.0,
+                knob_h / 2.0,
+            )
+            painter.setBrush(QColor(0, 0, 0, 40 if dark else 24))
+            painter.drawRoundedRect(knob_rect.translated(QPointF(0.0, 0.6)), knob_h / 2.0, knob_h / 2.0)
 
-        off_knob = theme.color("text" if theme.is_dark() else "surface")
+        off_knob = QColor("#F5F6FA") if dark else QColor("#FFFFFF")
         on_knob = theme.color("on_accent")
         knob_color = lerp_color(off_knob, on_knob, p)
         if not enabled:
-            knob_color = theme.color("text_disabled")
-            knob_color.setAlphaF(0.65)
+            knob_color = theme.color("text_disabled" if dark else "surface")
+            knob_color.setAlphaF(0.55 if dark else 0.78)
 
-        painter.setPen(QPen(QColor(0, 0, 0, 22), 0.6) if enabled and not theme.is_dark() else Qt.PenStyle.NoPen)
+        painter.setPen(QPen(QColor(15, 23, 42, 18), 0.5) if enabled and not dark else Qt.PenStyle.NoPen)
         painter.setBrush(knob_color)
         painter.drawRoundedRect(knob_rect, knob_h / 2.0, knob_h / 2.0)
 

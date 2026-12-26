@@ -14,7 +14,7 @@ from enum import Enum
 
 import shiboken6
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QPalette
+from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QPalette
 
 
 class Theme(Enum):
@@ -26,6 +26,9 @@ class Theme(Enum):
 DEFAULT_ACCENT = "#7C5CFF"
 
 FONT_FAMILY = '"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif'
+# Put Noto Sans SC first when installed so Qt DirectWrite selects true Medium (500)
+# instead of dropping 500 to 400 or jumping 600 to heavy YaHei Bold (700).
+FONT_FAMILY_NOTO = '"Noto Sans SC", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif'
 MONO_FONT_FAMILY = '"Cascadia Mono", "JetBrains Mono", Consolas, monospace'
 
 DARK_TOKENS = {
@@ -168,6 +171,7 @@ class ThemeManager(QObject):
         self._watching_system = False
         self._backdrop = Backdrop.NONE
         self._motion_mode = "fluid"
+        self._has_noto_sc_cache = None
         self._is_dark_cache = None
         self._accent_cache = None
         self._tokens_cache = None
@@ -227,6 +231,24 @@ class ThemeManager(QObject):
         color = self.color("sidebar")
         color.setAlphaF(BACKDROP_TINT[(Backdrop(backdrop), self.is_dark())])
         return color
+
+    def _has_noto_sc(self) -> bool:
+        if self._has_noto_sc_cache is None:
+            if QGuiApplication.instance() is None:
+                return False
+            fams = QFontDatabase.families()
+            if not fams:
+                # Offscreen font db may return empty before platform fonts load; do not pin False forever.
+                return False
+            self._has_noto_sc_cache = "Noto Sans SC" in fams
+        return self._has_noto_sc_cache
+
+    def font_family(self) -> str:
+        return FONT_FAMILY_NOTO if self._has_noto_sc() else FONT_FAMILY
+
+    def strong_weight(self) -> int:
+        """Crisp medium weight for dense CJK strokes when Noto Sans SC is available."""
+        return 500 if self._has_noto_sc() else 600
 
     def motion_mode(self) -> str:
         return self._motion_mode

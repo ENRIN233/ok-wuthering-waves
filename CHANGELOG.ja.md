@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 3.9.48-beta.2 (2026-12-26)
+- フォント視認性・`Switch` 見た目・ミニマップクラッシュ修正ベータ版（6 ファイル；リリースビルドなし、ランチャーのテスト版チェックで表示）：`Noto Sans SC` 導入環境では先頭配置＋`500 Medium` を採用して密集した太字の潰れを解消（未導入時は `Microsoft YaHei UI` + `600` へ自動フォールバック）；`switch.py` を硬い枠線から半透明の内凹グラデーション溝・`0.75px` 微光リム・`18px` ノブ＋2層ソフトシャドウへ刷新；`RecorderTab.py` の `zoom <= 1.0` 縮小フェード中の `NoneType.adjusted` 例外を修正し、スプリング更新を `paintEvent()` 外へ移動。
+
 ## 3.9.48-beta.1 (2026-12-26)
 - Apple-design 物理モーション・ガラス質感・単一トップバー再構築ベータ版（26 ファイル；リリースビルドなし、ランチャーのテスト版チェックで表示）：`spring.py`（解析解スプリング・待機時停止 `FrameClock`・戦闘バックグラウンド自動回避）と `surface.py`（上部ハイライト・9-Patch 影キャッシュ・スクロールエッジ細線）を追加；`theme.py`/`qss.py`/`labels.py`/`config.py`（5 層奥行き、光学トラッキング、等幅数字、`fluid`/`reduced` 切替）を刷新；`motion.py`/`smooth_scroll.py`/`buttons.py`/`switch.py`/`dialogs.py`/`popover.py`/`feedback.py`/`tabs.py` をタクタイル化（`QGraphicsOpacityEffect` 撤去、Switch ドラッグ・Toast スワイプ消去対応）；フルハイトサイドバー＋単一 `52px` トップバー＋Dynamic Run Island・`160ms` テーマフェードを実装；`tasks_page.py`、`settings_page.py`、`log_page.py`、`EndgameTab.py`、`RecorderTab.py`、`MultiAccountConfigTab.py`、`character_code/tab.py` を磨き上げ、`FrameClock` 再入・`StatusDot` 最小化停止・ブランド 2 行化・`RunBar` クリップを修正（20 スプリング `0.0506 ms/フレーム`、影キャッシュ `49/50` ヒット）。
 
