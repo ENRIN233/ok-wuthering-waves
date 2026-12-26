@@ -11,10 +11,10 @@ from collections import deque
 import time
 
 import shiboken6
-from PySide6.QtCore import QElapsedTimer, QEvent, QObject, QPoint, QTimer, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt
 from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QScrollArea
 
-from ok.ui.qt.kit.spring import SPRING_FLUID, SPRING_SNAPPY, Spring, rubberband, should_skip_motion
+from ok.ui.qt.kit.spring import SPRING_FLUID, SPRING_SNAPPY, Spring, frame_clock, rubberband, should_skip_motion
 from ok.ui.qt.kit.surface import install_scroll_edge
 
 MAX_RUBBER_OVERSHOOT = 96.0
@@ -49,11 +49,9 @@ class SmoothScrollFilter(QObject):
         self._last_bar_val = None
         self._overshoot_raw = 0.0
         self._rubber_px = 0
-        self._elapsed = QElapsedTimer()
-        self._timer = QTimer(area)
-        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
-        self._sync_timer_interval()
-        self._timer.timeout.connect(self._step)
+        self._owner = area
+        self._running = False
+        self._accumulator_ms = 0.0
 
         self._rubber_spring = Spring(0.0, SPRING_SNAPPY, on_update=self._apply_rubber, owner=area)
         self._glide_spring = Spring(0.0, SPRING_FLUID, on_update=self._on_glide_step, owner=area)
@@ -65,37 +63,26 @@ class SmoothScrollFilter(QObject):
         area.viewport().installEventFilter(self)
         install_scroll_edge(area)
 
-    def _sync_timer_interval(self) -> None:
-        if self._fixed_fps is not None:
-            interval = max(8, round(1000 / max(1, self._fixed_fps)))
-        else:
-            screen = self._area.screen() if shiboken6.isValid(self._area) else None
-            rate = screen.refreshRate() if screen is not None else 0.0
-            if not rate or rate <= 0.0:
-                rate = 60.0
-            target_fps = max(60.0, min(120.0, rate))
-            interval = max(8, min(16, round(1000.0 / target_fps)))
-        if self._timer.interval() != interval:
-            self._timer.setInterval(interval)
-
     def _deactivate(self) -> None:
         self._active = False
         self._queue.clear()
         self._rubber_spring.stop()
         self._glide_spring.stop()
-        if shiboken6.isValid(self._timer):
-            self._timer.stop()
+        self._running = False
+        frame_clock.remove(self)
 
     def stop(self) -> None:
         self._queue.clear()
         self._remainder = 0.0
         self._last_bar_val = None
+        self._accumulator_ms = 0.0
         self._glide_spring.stop()
         if self._rubber_px != 0:
             self._overshoot_raw = 0.0
             self._rubber_spring.snap(0.0)
-        if shiboken6.isValid(self._timer):
-            self._timer.stop()
+        if self._running:
+            self._running = False
+            frame_clock.remove(self)
 
     def scroll_to(self, target_value: int, *, animate: bool = True) -> None:
         """Smoothly glide the vertical scrollbar to ``target_value`` on a fluid spring."""
@@ -105,8 +92,9 @@ class SmoothScrollFilter(QObject):
         clamped = max(bar.minimum(), min(bar.maximum(), int(target_value)))
         self._queue.clear()
         self._remainder = 0.0
-        if shiboken6.isValid(self._timer):
-            self._timer.stop()
+        if self._running:
+            self._running = False
+            frame_clock.remove(self)
         if not animate or should_skip_motion(self._area) or abs(clamped - bar.value()) <= 1:
             self._glide_spring.stop()
             bar.setValue(clamped)
@@ -226,27 +214,34 @@ class SmoothScrollFilter(QObject):
         else:
             self._queue.append([scroll_px, effective_ms])
 
-        if not self._timer.isActive():
-            self._sync_timer_interval()
-            self._elapsed.start()
+        if not self._running:
+            self._accumulator_ms = 0.0
             self._remainder = 0.0
             self._last_bar_val = bar.value()
-            self._timer.start()
+            self._running = True
+            frame_clock.add(self)
 
         event.accept()
         return True
 
-    def _step(self) -> None:
+    def _advance(self, dt_sec: float) -> bool:
         if not self._active or not shiboken6.isValid(self._area) or not self._queue:
             self.stop()
-            return
+            return False
 
         bar = self._area.verticalScrollBar()
         if self._last_bar_val is not None and bar.value() != self._last_bar_val:
             self.stop()
-            return
+            return False
 
-        dt = max(1.0, float(self._elapsed.restart()))
+        dt = max(1.0, float(dt_sec) * 1000.0)
+        if self._fixed_fps is not None:
+            min_dt = max(8.0, 1000.0 / max(1, self._fixed_fps))
+            self._accumulator_ms += dt
+            if self._accumulator_ms < min_dt:
+                return True
+            dt = self._accumulator_ms
+            self._accumulator_ms = 0.0
         step_px = 0.0
         for item in self._queue:
             rem_px, rem_ms = item
@@ -275,14 +270,17 @@ class SmoothScrollFilter(QObject):
                 leftover = raw_target - target
                 self._queue.clear()
                 self._remainder = 0.0
-                if shiboken6.isValid(self._timer):
-                    self._timer.stop()
+                self._running = False
                 if abs(leftover) > 2:
                     self._push_overscroll(float(leftover))
-                return
+                return False
 
         if not self._queue:
-            self.stop()
+            self._running = False
+            self._remainder = 0.0
+            self._last_bar_val = None
+            return False
+        return True
 
 
 def install_smooth_scroll(area: QAbstractScrollArea, *, duration_ms: int = 220) -> SmoothScrollFilter:

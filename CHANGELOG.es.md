@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## 3.9.48-beta.3 (2026-12-26)
+- Beta de reversión de fuente y 4 lotes de mejoras de movimiento, diseño y correcciones (33 archivos; sin compilar paquete de lanzamiento, visible en el lanzador con versiones de prueba): restaurados `FONT_FAMILY` y pesos `600/700` (manteniendo el nuevo `Switch` y la corrección del minimapa); `StatusDot`/`ProgressRing`/`smooth_scroll` unificados en `frame_clock` con tasa de refresco activa; `ComboBox` con resorte, salida simétrica y foco atrapado en `Dialog`, `SettingRow` adaptable, `PythonHighlighter` claro/oscuro, `OverlayWidget` en pausa al ocultarse, `_ColorSwatch` y `960×600`/`Esc` en `MarkUpWindow`; `mirror`/`backup` movidos a hilos en segundo plano (sin `processEvents()`); `tabular=True` en 6 puntos e `install_smooth_scroll` en 10; `CollapsiblePane`/`QSplitter`/scroll en `ConnectionPopover`/debounce de `40ms` en `TemplateTab`; corregidos cierres bloqueados en fotograma 0, ancho inicial de `SettingRow` y referencia `self.table`.
+
 ## 3.9.48-beta.2 (2026-12-26)
 - Beta de claridad tipográfica, rediseño de `Switch` y corrección del minimapa (6 archivos; sin compilar paquete de lanzamiento, visible en el lanzador con versiones de prueba): cuando `Noto Sans SC` está instalada se prioriza con peso `500 Medium` para evitar trazos gruesos empastados (con respaldo automático a `Microsoft YaHei UI` + `600`); `switch.py` pasa a ranura translúcida degradada, borde sutil de `0.75px`, tirador de `18px` y sombra suave de doble capa; corregido el `AttributeError: NoneType.adjusted` al desvanecer el minimapa en `RecorderTab.py` y movido el disparo del resorte fuera de `paintEvent()`.
 

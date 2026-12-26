@@ -146,7 +146,15 @@ class _FrameClock(QObject):
         return self._timer
 
     def _sync_interval(self, timer: QTimer) -> None:
-        screen = QGuiApplication.primaryScreen() if QGuiApplication.instance() else None
+        screen = None
+        for item in self._items:
+            owner = getattr(item, "_owner", None)
+            if owner is not None and shiboken6.isValid(owner) and hasattr(owner, "screen"):
+                screen = owner.screen()
+                if screen is not None:
+                    break
+        if screen is None and QGuiApplication.instance():
+            screen = QGuiApplication.primaryScreen()
         rate = screen.refreshRate() if screen is not None else 0.0
         if not rate or rate <= 0.0:
             rate = 60.0

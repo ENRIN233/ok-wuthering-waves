@@ -12,7 +12,7 @@ from pathlib import Path
 from PySide6.QtCore import QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
+    QAbstractItemView, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -72,6 +72,8 @@ class BackupTab(ChineseText, CustomTab):
     """列出全部队伍，支持一键备份到指定目录，并对每个文件做 SHA256 校验。"""
 
     backup_done = Signal(object)
+    repair_progress = Signal(str)
+    repair_done = Signal(int, object)
 
     def __init__(self):
         super().__init__()
@@ -80,6 +82,8 @@ class BackupTab(ChineseText, CustomTab):
         self._repairing = False
         self._backing_up = False
         self.backup_done.connect(self._on_backup_done)
+        self.repair_progress.connect(self._on_repair_progress)
+        self.repair_done.connect(self._on_repair_done)
         self._build_ui()
         self.refresh()
 
@@ -140,7 +144,10 @@ class BackupTab(ChineseText, CustomTab):
         top_layout.addLayout(status_row)
         self.add_widget(top_card)
 
-        # ---------- 2. 队伍清单卡（Kit Table） ----------
+        # ---------- 2. 不可读目录告警（置顶于表格上方，存在权限问题时立刻可见） ----------
+        self._build_denied_card()
+
+        # ---------- 3. 队伍清单卡（Kit Table） ----------
         table_card = Card(self.view)
         table_layout = QVBoxLayout(table_card)
         table_layout.setContentsMargins(18, 16, 18, 18)
@@ -177,9 +184,6 @@ class BackupTab(ChineseText, CustomTab):
         self.table.setMinimumHeight(280)
         table_layout.addWidget(self.table, 1)
         self.add_widget(table_card, 1)
-
-        # ---------- 3. 不可读目录（仅在存在权限问题时展开） ----------
-        self._build_denied_card()
 
     def _build_denied_card(self):
         self.denied_card = Card(self.view)
@@ -289,18 +293,25 @@ class BackupTab(ChineseText, CustomTab):
             return
         self._repairing = True
         self.repair_button.setEnabled(False)
-        done, failed = 0, []
-        try:
+
+        def worker():
+            done, failed = 0, []
             for path in targets:
-                self.repair_status.setText(self.t("Repairing {name} ...").format(name=path.name))
-                QApplication.processEvents()
+                self.repair_progress.emit(self.t("Repairing {name} ...").format(name=path.name))
                 ok, detail = repair(path)
                 if ok:
                     done += 1
                 else:
                     failed.append(f"{path.name}: {detail}")
-        finally:
-            self._repairing = False
+            self.repair_done.emit(done, failed)
+
+        threading.Thread(target=worker, name="toolbox_repair_perms", daemon=True).start()
+
+    def _on_repair_progress(self, text: str):
+        self.repair_status.setText(text)
+
+    def _on_repair_done(self, done: int, failed: list):
+        self._repairing = False
         self.repair_status.setText(self.t("Repaired {done}, failed {failed}.").format(
             done=done, failed=len(failed)))
         self.refresh()
@@ -479,7 +490,7 @@ class BackupTab(ChineseText, CustomTab):
         self._backing_up = True
         self.backup_button.setEnabled(False)
         self.refresh_button.setEnabled(False)
-        self.status_label.setText("正在校验与备份…")
+        self.status_label.setText(self.t("Verifying and backing up..."))
 
         def worker():
             try:

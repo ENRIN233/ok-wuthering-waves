@@ -4,6 +4,14 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 3.9.48-beta.3 (2026-12-26)
+- 字体回退与 4 批 UI 动效/响应/卡顿修复测试版（共 33 个代码文件；不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **字体回退**：恢复 `theme.py`、`qss.py`、`EndgameTab.py`、`RecorderTab.py` 与 `character_code/tab.py` 至原版 `FONT_FAMILY`（`Segoe UI Variable Text` → `Segoe UI` → `Microsoft YaHei UI` → `PingFang SC`）及 `600/700` 字重；保留重绘后的柔和 `Switch` 开关与 `RecorderTab` 小地图淡出防崩溃修复。
+  - **第一批 · 共享时钟与卡顿修复**：`spring.py` 适配活动窗口所在屏刷新率；`feedback.py`（`StatusDot`/`ProgressRing`）与 `smooth_scroll.py` 并入共享 `frame_clock` 并在后台/最小化/简约模式下自动停转；`inputs.py` `ComboBox` 改用 `Spring(SPRING_SNAPPY)`；`dialogs.py` 补对称退场弹簧与 `Tab` 焦点陷阱；`table.py` 补滚动条展开弹簧与 `style_item_view()`；`buttons.py`/`navigation.py` 缓存按压边距；`cards.py` `SettingRow` 改响应式宽；`qss.py` 修复 L158 换行与 `#logView` `{mono}`；`PythonHighlighter.py` 支持深浅色自动刷新；`OverlayWidget.py` 隐藏停表；`MarkUpWindow.py` 新增 `paintEvent` 色块 `_ColorSwatch`；工具箱 `mirror.py`/`backup.py`/`common.py` 下载与权限修复全下沉后台线程（清零 `processEvents()` 假死）、告警卡上移至队伍表上方并补齐中文词条。
+  - **第二批 · 等宽数字、平滑滚动与柔影**：为 6 处实时计数/倒计时补 `tabular=True`（含 `StartLoadingDialog` 9-Patch 阴影）；为 10 处遗漏滚动区补齐 `install_smooth_scroll`（同步自动启用渐显顶边线）。
+  - **第三、四批 · 折叠动效、可拖侧栏与防抖**：`child_session_tab.py`、`UpdateCard.py`、`EndgameTab.py` 接入 `CollapsiblePane`（及 `style_item_view`）；`RecorderTab.py` 分割条弹簧过渡 + `style_item_view`；`ConnectionPopover` 选项区包入可滚 `QScrollArea` 防矮屏裁切；`tasks_page.py`/`diagnosis_page.py` 改可拖动 `QSplitter`；`TemplateTab.FlowWidget` 加 `40ms` resize 防抖；`MarkUpWindow` 最小尺寸降至 `960×600` 并补 `Esc` 退出绘制/删除模式。
+  - **实测抓出的 4 个 Bug 修复**：修复 `Dialog._finish()` 与 `Popover.dismiss()` 在第 0 帧立刻关闭时的卡死问题、`SettingRow` 隐藏构造期预锁宽度问题，以及 `RecorderTab` `self.events -> self.table` 笔误。
+
 ## 3.9.48-beta.2 (2026-12-26)
 - 字体清晰度、`Switch` 开关视觉与小地图崩溃修复测试版（共 6 个代码文件；不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **加粗字体清晰度优化**：`ok/ui/qt/kit/theme.py` 新增运行时字体探测 `font_family()` / `strong_weight()`；本机检测到 `Noto Sans SC` 时将其置顶并改用 `500 Medium` 替代过粗粘连的 `msyhbd.ttc (700)`（同时规避 `Segoe UI Variable Text` 置顶导致 `500` 退回 `400` 及 Qt DirectWrite 在 `Noto Sans SC 600` 的字重映射异常）；未安装 `Noto Sans SC` 的机器自动回退 `Microsoft YaHei UI` + `600`。同步更新 `qss.py`、`EndgameTab.py`、`RecorderTab.py` 与 `character_code/tab.py`。

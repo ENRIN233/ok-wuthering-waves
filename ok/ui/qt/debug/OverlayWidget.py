@@ -17,7 +17,7 @@ class OverlayWidget(QWidget):
         self.setMouseTracking(True)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.update_mouse_position)
-        self.timer.start(50)
+        self.timer.setInterval(50)
         self._copied = False
         self._accumulated_coords = []
         self._click_points = []
@@ -99,6 +99,15 @@ class OverlayWidget(QWidget):
         if og.device_manager.width == 0:
             return 1
         return self.width() / og.device_manager.width
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self.timer.isActive():
+            self.timer.start(50)
+
+    def hideEvent(self, event):
+        self.timer.stop()
+        super().hideEvent(event)
 
     def paintEvent(self, event):
         if not self.isVisible():

@@ -21,6 +21,8 @@ class _MessageScrollArea(QScrollArea):
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         self.setWidget(label)
         label.setAutoFillBackground(False)
+        from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
+        install_smooth_scroll(self)
 
     def sizeHint(self) -> QSize:
         return self.widget().sizeHint()
@@ -51,6 +53,8 @@ class Dialog(QWidget):
         self._min_width = min_width
         self.choice = None
         self._progress = 1.0
+        self._closing = False
+        self._pending_result = None
         self._target_panel_y = 0
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
@@ -128,6 +132,9 @@ class Dialog(QWidget):
         self.update()
 
     def _settle_enter(self) -> None:
+        if self._closing:
+            self._finalize_close()
+            return
         self._progress = 1.0
         self.panel.move(self.panel.x(), self._target_panel_y)
         self.update()
@@ -135,6 +142,8 @@ class Dialog(QWidget):
     def open(self) -> None:
         self._result = False
         self.choice = None
+        self._closing = False
+        self._pending_result = None
         self._enter_spring.stop()
         if self._min_width is None:
             fixed = self.panel.minimumWidth()
@@ -164,11 +173,27 @@ class Dialog(QWidget):
         self._finish(False, "cancel")
 
     def _finish(self, result: bool, choice: str = None) -> None:
-        self._enter_spring.stop()
+        if self._closing:
+            return
         if not self.isVisible() and self._loop is None:
             return
         self._result = result
         self.choice = choice
+        self._closing = True
+        self._pending_result = result
+        from ok.ui.qt.kit.spring import should_skip_motion
+        if not self.isVisible() or should_skip_motion(self):
+            self._enter_spring.stop()
+            self._finalize_close()
+            return
+        self._enter_spring.set_target(0.0)
+        if not self._enter_spring.is_running() and self._closing:
+            self._finalize_close()
+
+    def _finalize_close(self) -> None:
+        result = bool(self._pending_result)
+        self._closing = False
+        self._pending_result = None
         self.hide()
         (self.accepted if result else self.rejected).emit()
         if self._loop is not None:
@@ -199,7 +224,28 @@ class Dialog(QWidget):
             self._fit()
         return False
 
+    def _focusable_children(self) -> list[QWidget]:
+        out = []
+        for child in self.panel.findChildren(QWidget):
+            if child.isVisibleTo(self.panel) and child.isEnabled() and (
+                child.focusPolicy() & Qt.FocusPolicy.TabFocus
+            ):
+                out.append(child)
+        return out
+
     def keyPressEvent(self, event) -> None:
+        if event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+            items = self._focusable_children()
+            if items:
+                fw = self.window().focusWidget()
+                back = event.key() == Qt.Key.Key_Backtab or bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+                if fw not in items:
+                    items[-1 if back else 0].setFocus()
+                else:
+                    idx = (items.index(fw) + (-1 if back else 1)) % len(items)
+                    items[idx].setFocus()
+                event.accept()
+                return
         if event.key() == Qt.Key.Key_Escape:
             if self.cancel_button.isVisible():
                 self.reject()

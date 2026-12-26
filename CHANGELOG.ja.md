@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 3.9.48-beta.3 (2026-12-26)
+- フォント復帰・4バッチUIモーション/応答性/不具合修正ベータ版（33ファイル；リリースビルドなし、ランチャーのテスト版チェックで表示）：`FONT_FAMILY` と `600/700` を元に戻し（新 `Switch` とミニマップ修正は維持）；`StatusDot`/`ProgressRing`/`smooth_scroll` を共有 `frame_clock` へ統合しアクティブ画面レートに追従；`ComboBox` スプリング化・`Dialog` 終了スプリング＆フォーカストラップ・`SettingRow` レスポンシブ幅・`PythonHighlighter` 明暗対応・`OverlayWidget` 非表示時停止・`MarkUpWindow` `_ColorSwatch` 化＆`960×600`/`Esc`；ツールボックス `mirror`/`backup` の非同期化（`processEvents()` 解消）；`tabular=True` 6箇所と `install_smooth_scroll` 10箇所追加；`CollapsiblePane`/`QSplitter`/`ConnectionPopover` スクロール/`TemplateTab` 40ms デバウンス；0フレーム閉じ固まり・`SettingRow` 初期幅・`self.table` 参照ミスを修正。
+
 ## 3.9.48-beta.2 (2026-12-26)
 - フォント視認性・`Switch` 見た目・ミニマップクラッシュ修正ベータ版（6 ファイル；リリースビルドなし、ランチャーのテスト版チェックで表示）：`Noto Sans SC` 導入環境では先頭配置＋`500 Medium` を採用して密集した太字の潰れを解消（未導入時は `Microsoft YaHei UI` + `600` へ自動フォールバック）；`switch.py` を硬い枠線から半透明の内凹グラデーション溝・`0.75px` 微光リム・`18px` ノブ＋2層ソフトシャドウへ刷新；`RecorderTab.py` の `zoom <= 1.0` 縮小フェード中の `NoneType.adjusted` 例外を修正し、スプリング更新を `paintEvent()` 外へ移動。
 

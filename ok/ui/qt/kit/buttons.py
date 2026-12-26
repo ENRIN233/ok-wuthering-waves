@@ -31,6 +31,7 @@ class Button(QPushButton):
         self._icon_source = None
         self._press_p = 0.0
         self._hover_p = 0.0
+        self._last_margin_sig = None
         self.setProperty("variant", variant)
         self.setProperty("size", size)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -82,7 +83,10 @@ class Button(QPushButton):
         pad = 0 if icon_only else SIZES[self._size][1]
         # Subtle 1px physical press-down sink on pointer-down (Apple §1 instant response)
         sink = 1 if self._press_p >= 0.45 and self.isEnabled() else 0
-        self.layout().setContentsMargins(pad, sink, pad, 0)
+        sig = (pad, sink)
+        if sig != self._last_margin_sig:
+            self._last_margin_sig = sig
+            self.layout().setContentsMargins(pad, sink, pad, 0)
 
     def enterEvent(self, event) -> None:
         super().enterEvent(event)

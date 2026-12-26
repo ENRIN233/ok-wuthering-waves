@@ -164,6 +164,8 @@ class Popover(QFrame):
         self._closing = True
         self._spring.set_spec(SPRING_MICRO)
         self._spring.set_target(0.0)
+        if not self._spring.is_running() and self._closing:
+            self._finalize_close()
 
     def close_popover(self) -> None:
         """Immediate synchronous close (safe for teardown and programmatic callers)."""

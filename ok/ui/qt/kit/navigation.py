@@ -73,6 +73,7 @@ class NavItem(QPushButton):
         super().__init__(parent)
         self.key = key
         self._press_p = 0.0
+        self._last_sink = 0
         self._set_source(icon)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -115,7 +116,9 @@ class NavItem(QPushButton):
     def _on_press_step(self, value: float) -> None:
         self._press_p = float(value)
         sink = 1 if self._press_p >= 0.45 else 0
-        self.layout().setContentsMargins(ICON_LEFT, sink, 12, 0)
+        if sink != self._last_sink:
+            self._last_sink = sink
+            self.layout().setContentsMargins(ICON_LEFT, sink, 12, 0)
         self.update()
 
     def leaveEvent(self, event) -> None:

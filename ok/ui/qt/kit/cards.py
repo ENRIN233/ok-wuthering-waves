@@ -52,10 +52,18 @@ class SettingRow(QWidget):
         self._row_layout.addLayout(self._control_box)
         self.set_indent(indent)
         self._control_width = control_width
+        self._control_expands = False
+        self._last_ctrl_w = None
         self._last_hfw_sig = None
         self.control = None
         if control is not None:
             self.set_control(control)
+
+    def _effective_control_width(self) -> int:
+        if not self.isVisible() or self.width() <= 0:
+            return self._control_width
+        cap = max(120, int(self.width() * 0.48))
+        return min(self._control_width, cap)
 
     def set_control(self, control: QWidget) -> None:
         if self.control is not None:
@@ -64,8 +72,13 @@ class SettingRow(QWidget):
         self.control = control
         expands = control.sizePolicy().horizontalPolicy() not in (
             control.sizePolicy().Policy.Fixed, control.sizePolicy().Policy.Maximum)
+        self._control_expands = expands
         if expands:
-            control.setFixedWidth(self._control_width)
+            control.setMinimumWidth(0)
+            want_w = self._effective_control_width()
+            self._last_ctrl_w = want_w
+            control.setMaximumWidth(want_w)
+            control.setMinimumWidth(min(want_w, 120))
         self._control_box.addWidget(control, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
     def set_first(self, first: bool) -> None:
@@ -81,6 +94,12 @@ class SettingRow(QWidget):
         # Scroll areas need the wrapped height in the row's minimum. A layout
         # request also updates it when content changes at the same width.
         etype = event.type()
+        if etype == QEvent.Type.Resize and self.control is not None and self._control_expands:
+            want_w = self._effective_control_width()
+            if want_w != self._last_ctrl_w:
+                self._last_ctrl_w = want_w
+                self.control.setMaximumWidth(want_w)
+                self.control.setMinimumWidth(min(want_w, 120))
         if etype in (QEvent.Type.Resize, QEvent.Type.LayoutRequest) and self.hasHeightForWidth():
             sig = (self.width(), self.title_label.text(), self.description_label.text(),
                    not self.description_label.isHidden())

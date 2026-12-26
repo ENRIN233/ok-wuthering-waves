@@ -35,6 +35,34 @@ HANDLE_BR = 8  # bottom-right corner
 
 _COLOR_CACHE = {}
 
+
+class _ColorSwatch(QWidget):
+    """Lightweight color preview swatch avoiding per-mousemove QSS re-parsing."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._color = None
+        theme.changed.connect(self.update)
+
+    def set_color(self, color) -> None:
+        new_color = QColor(color) if color is not None else None
+        if new_color != self._color:
+            self._color = new_color
+            self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        border = theme.color("border_strong")
+        if self._color is not None and self._color.isValid():
+            painter.setPen(QPen(border, 1.0))
+            painter.setBrush(self._color)
+        else:
+            painter.setPen(QPen(border, 1.0, Qt.PenStyle.DashLine))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(rect, 4.0, 4.0)
+
 def _detect_handle(pos, rect, margin=EDGE_MARGIN):
     """Detect which resize handle the position is near. rect is in widget coords."""
     x, y = pos.x(), pos.y()
@@ -939,7 +967,7 @@ class MarkUpWindow(KitWindow):
         if app_icon is not None:
             self.setWindowIcon(app_icon)
         self.resize(1560, 860)
-        self.setMinimumSize(1200, 720)
+        self.setMinimumSize(960, 600)
 
         self.image_list = image_list
         self.current_index = 0
@@ -959,7 +987,7 @@ class MarkUpWindow(KitWindow):
         self.modify_btn = Button(self.tr("Modify (Double Click)"), "pen", "subtle")
         self.modify_btn.clicked.connect(self.modify_selected)
 
-        self.color_swatch = QLabel()
+        self.color_swatch = _ColorSwatch()
         self.color_swatch.setObjectName("colorSwatch")
         self.color_swatch.setFixedSize(18, 18)
         self.color_label = Label("", "mono")
@@ -973,7 +1001,7 @@ class MarkUpWindow(KitWindow):
         self.right_btn.clicked.connect(self.next_image)
         self.image_name_label = Label("", "strong")
         self.image_name_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.position_label = Label("", "caption")
+        self.position_label = Label("", "caption", tabular=True)
 
         toolbar = QHBoxLayout()
         toolbar.setSpacing(8)
@@ -1005,13 +1033,15 @@ class MarkUpWindow(KitWindow):
         side_layout.setSpacing(8)
         side_title = QHBoxLayout()
         side_title.addWidget(Label(self.tr("Features"), "subtitle"))
-        self.feature_count_label = Label("", "caption")
+        self.feature_count_label = Label("", "caption", tabular=True)
         side_title.addWidget(self.feature_count_label)
         side_title.addStretch(1)
         side_layout.addLayout(side_title)
         self.feature_list = QListWidget()
         self.feature_list.setObjectName("featureList")
         self.feature_list.currentRowChanged.connect(self._on_feature_row_changed)
+        from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
+        install_smooth_scroll(self.feature_list)
         self.feature_list.itemDoubleClicked.connect(lambda _item: self.modify_selected())
         side_layout.addWidget(self.feature_list, 1)
         self.empty_features_label = Label(self.tr("No features yet. Press R and click two corners to draw one."),
@@ -1135,13 +1165,10 @@ class MarkUpWindow(KitWindow):
         """Update the pixel readout and swatch in the toolbar."""
         self.color_label.setText(text)
         if color and text:
-            self.color_swatch.setStyleSheet(
-                f"background: rgb({color.red()}, {color.green()}, {color.blue()}); border-radius: 4px; "
-                f"border: 1px solid {theme.color('border_strong').name()};")
+            self.color_swatch.set_color(color)
             self.color_swatch.setToolTip(self.tr('Right click to copy color'))
         else:
-            self.color_swatch.setStyleSheet(
-                f"background: transparent; border-radius: 4px; border: 1px dashed {theme.color('border_strong').name()};")
+            self.color_swatch.set_color(None)
 
     def on_annotations_changed(self):
         """Auto-save annotations whenever they change."""
@@ -1280,6 +1307,13 @@ class MarkUpWindow(KitWindow):
         self.right_btn.setEnabled(self.current_index < len(self.image_list) - 1)
 
     def keyPressEvent(self, event: QKeyEvent):
+        if event.key() == Qt.Key_Escape and self.canvas.mode != AnnotationCanvas.MODE_NONE:
+            self.canvas.mode = AnnotationCanvas.MODE_NONE
+            self.draw_btn.setChecked(False)
+            self.delete_box_btn.setChecked(False)
+            self.canvas.update()
+            event.accept()
+            return
         if event.key() == Qt.Key_R:
             self.draw_btn.setChecked(not self.draw_btn.isChecked())
             self.toggle_draw_mode(self.draw_btn.isChecked())

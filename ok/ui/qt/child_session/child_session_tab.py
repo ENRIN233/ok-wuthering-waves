@@ -21,6 +21,7 @@ from ok.ui.qt.kit.cards import SettingGroup, SettingRow
 from ok.ui.qt.kit.dialogs import Dialog, confirm
 from ok.ui.qt.kit.feedback import Pill, show_toast
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.motion import CollapsiblePane
 from ok.ui.qt.kit.switch import Switch
 from ok.ui.qt.kit.theme import theme
 from ok.util.logger import Logger
@@ -192,8 +193,12 @@ class ChildSessionTab(QWidget):
             _tr('Close in the child session'),
             _tr('Startup apps to close in the child session only, comma separated.'),
             self.close_apps_edit, control_width=280))
-        self.settings_group.setVisible(bool(self.settings.get('settings_open', False)))
-        root.addWidget(self.settings_group)
+        self.settings_pane = CollapsiblePane(
+            self.settings_group,
+            expanded=bool(self.settings.get('settings_open', False)),
+            use_snapshot=True,
+        )
+        root.addWidget(self.settings_pane)
 
         theme.install(self)
         self.status_ready.connect(self._apply_status)
@@ -230,8 +235,8 @@ class ChildSessionTab(QWidget):
         self._set_setting('close_apps', names)
 
     def _toggle_settings(self):
-        visible = not self.settings_group.isVisible()
-        self.settings_group.setVisible(visible)
+        visible = not self.settings_pane.is_expanded()
+        self.settings_pane.set_expanded(visible, animate=self.isVisible())
         self.settings['settings_open'] = visible
 
     def _set_view_only(self, on):

@@ -2,7 +2,7 @@ import math
 import time
 
 import shiboken6
-from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
@@ -10,7 +10,9 @@ from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.icons import icon as kit_icon
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.popover import _FloatingShadow
-from ok.ui.qt.kit.spring import SPRING_FLUID, SPRING_SNAPPY, Spring, project_momentum, rubberband
+from ok.ui.qt.kit.spring import (
+    SPRING_FLUID, SPRING_SNAPPY, Spring, frame_clock, project_momentum, rubberband, should_skip_motion,
+)
 from ok.ui.qt.kit.theme import set_style_property, theme
 
 TONES = ("neutral", "accent", "success", "warning", "danger")
@@ -59,8 +61,39 @@ class Pill(QLabel):
         super().paintEvent(event)
 
 
+class _ClockTicker:
+    """Lightweight continuous ticker registered on the shared ``frame_clock``."""
+
+    def __init__(self, owner: QWidget, callback):
+        self._owner = owner
+        self._callback = callback
+        self._running = False
+
+    def is_running(self) -> bool:
+        return self._running
+
+    def start(self) -> None:
+        if not self._running:
+            self._running = True
+            frame_clock.add(self)
+
+    def stop(self) -> None:
+        if self._running:
+            self._running = False
+            frame_clock.remove(self)
+
+    def _advance(self, dt: float) -> bool:
+        if not self._running or not shiboken6.isValid(self._owner):
+            self._running = False
+            return False
+        keep = bool(self._callback(dt))
+        if not keep:
+            self._running = False
+        return keep
+
+
 class StatusDot(QWidget):
-    """A colored dot with a soft halo and optional live breathing pulse."""
+    """A colored dot with a soft halo and optional live breathing pulse on shared ``frame_clock``."""
 
     def __init__(self, tone: str = "neutral", parent=None, *, pulsing: bool = False):
         super().__init__(parent)
@@ -68,10 +101,8 @@ class StatusDot(QWidget):
         self._pulsing = bool(pulsing)
         self._phase = 0.0
         self.setFixedSize(16, 16)
-        self._pulse_timer = QTimer(self)
-        self._pulse_timer.setInterval(48)
-        self._pulse_timer.timeout.connect(self._step_pulse)
-        theme.changed.connect(self.update)
+        self._ticker = _ClockTicker(self, self._step_pulse)
+        theme.changed.connect(self._on_theme_changed)
         self._sync_pulse()
 
     @property
@@ -91,23 +122,29 @@ class StatusDot(QWidget):
             self._sync_pulse()
             self.update()
 
+    def _on_theme_changed(self) -> None:
+        self._sync_pulse()
+        self.update()
+
     def _sync_pulse(self) -> None:
         if self._pulsing and self.isVisible() and not theme.reduced_motion():
-            if not self._pulse_timer.isActive():
-                self._pulse_timer.start()
+            self._ticker.start()
         else:
-            self._pulse_timer.stop()
+            self._ticker.stop()
             self._phase = 0.0
 
-    def _step_pulse(self) -> None:
-        if not self.isVisible() or theme.reduced_motion():
-            self._sync_pulse()
-            return
+    def _step_pulse(self, dt: float) -> bool:
+        if not self.isVisible() or not self._pulsing or theme.reduced_motion():
+            self._phase = 0.0
+            return False
         win = self.window()
         if win is not None and shiboken6.isValid(win) and (win.isMinimized() or not win.isActiveWindow()):
-            return
-        self._phase = (self._phase + 0.16) % (2.0 * math.pi)
+            return True
+        if should_skip_motion(self):
+            return True
+        self._phase = (self._phase + dt * 3.3) % (2.0 * math.pi)
         self.update()
+        return True
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -115,7 +152,7 @@ class StatusDot(QWidget):
 
     def hideEvent(self, event) -> None:
         super().hideEvent(event)
-        self._pulse_timer.stop()
+        self._ticker.stop()
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
@@ -133,20 +170,15 @@ class StatusDot(QWidget):
 
 
 class ProgressRing(QWidget):
-    """A spinner; set ``value`` (0-100) for a determinate ring, ``None`` to spin."""
+    """A spinner driven by the shared ``frame_clock``; set ``value`` (0-100) for a determinate ring."""
 
     def __init__(self, size: int = 20, value=None, parent=None):
         super().__init__(parent)
         self._value = value
-        self._angle = 0
+        self._angle = 0.0
         self.setFixedSize(size, size)
-        self._spin = QVariantAnimation(self)
-        self._spin.setStartValue(0)
-        self._spin.setEndValue(360)
-        self._spin.setDuration(1000)
-        self._spin.setLoopCount(-1)
-        self._spin.valueChanged.connect(self._on_angle)
-        theme.changed.connect(self.update)
+        self._ticker = _ClockTicker(self, self._step_angle)
+        theme.changed.connect(self._on_theme_changed)
         self._sync()
 
     def value(self):
@@ -158,17 +190,29 @@ class ProgressRing(QWidget):
         self.update()
 
     def is_spinning(self) -> bool:
-        return self._spin.state() == QVariantAnimation.State.Running
+        return self._ticker.is_running()
+
+    def _on_theme_changed(self) -> None:
+        self._sync()
+        self.update()
 
     def _sync(self) -> None:
-        if self._value is None and self.isVisible():
-            self._spin.start()
+        if self._value is None and self.isVisible() and not theme.reduced_motion():
+            self._ticker.start()
         else:
-            self._spin.stop()
+            self._ticker.stop()
 
-    def _on_angle(self, angle) -> None:
-        self._angle = angle
+    def _step_angle(self, dt: float) -> bool:
+        if self._value is not None or not self.isVisible() or theme.reduced_motion():
+            return False
+        win = self.window()
+        if win is not None and shiboken6.isValid(win) and (win.isMinimized() or not win.isActiveWindow()):
+            return True
+        if should_skip_motion(self):
+            return True
+        self._angle = (self._angle + dt * 360.0) % 360.0
         self.update()
+        return True
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -176,7 +220,7 @@ class ProgressRing(QWidget):
 
     def hideEvent(self, event) -> None:
         super().hideEvent(event)
-        self._spin.stop()
+        self._ticker.stop()
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)

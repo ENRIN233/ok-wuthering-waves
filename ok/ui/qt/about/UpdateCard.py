@@ -12,8 +12,9 @@ from ok.ui.qt.kit.cards import Card
 from ok.ui.qt.kit.feedback import Pill, ProgressRing, StatusDot
 from ok.ui.qt.kit.inputs import ComboBox
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.motion import CollapsiblePane
 from ok.ui.qt.kit.switch import Switch
-from ok.ui.qt.kit.theme import theme
+from ok.ui.qt.kit.theme import set_style_property, theme
 from ok.util.logger import Logger
 
 
@@ -176,17 +177,19 @@ class UpdateCard(QWidget):
         notes_scroll.setMaximumHeight(220)
         self.notes_edit = ChangeLogView("", notes_scroll)
         notes_scroll.setWidget(self.notes_edit)
+        from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
+        install_smooth_scroll(notes_scroll)
         notes_inner = QVBoxLayout(self.notes_card)
         notes_inner.setContentsMargins(14, 12, 14, 12)
         notes_inner.addWidget(notes_scroll)
-        self.notes_card.hide()
+        self.notes_pane = CollapsiblePane(self.notes_card, expanded=False, use_snapshot=True)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
         layout.addLayout(top_bar)
         layout.addWidget(options_bar)
-        layout.addWidget(self.notes_card)
+        layout.addWidget(self.notes_pane)
 
         self._versions_loaded.connect(self._apply_versions)
         self._update_finished.connect(self._apply_update_result)
@@ -375,7 +378,7 @@ class UpdateCard(QWidget):
 
     def _set_notes(self, text):
         self.notes_edit.setPlainText(text)
-        self.notes_card.setVisible(bool(text))
+        self.notes_pane.set_expanded(bool(text), animate=self.isVisible())
 
     def _set_check_loading(self, loading):
         self.check_progress.setVisible(loading)
@@ -414,7 +417,7 @@ class UpdateCard(QWidget):
     def _set_status(self, message, error=False):
         self.status_label.setText(message)
         self.status_label.setToolTip(message if error else "")
-        self.status_label.setStyleSheet(f"color: {theme.color('danger').name()};" if error else "")
+        set_style_property(self.status_label, "tone", "danger" if error else "")
         if error:
             self.state_dot.set_tone("danger")
         elif any(item.get("kind") in _UPDATE_KINDS and (self._direction(item) or 0) > 0 for item in self.versions):

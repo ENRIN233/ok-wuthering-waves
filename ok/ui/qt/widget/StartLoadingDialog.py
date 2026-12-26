@@ -1,9 +1,10 @@
-from PySide6.QtCore import QEvent, QTimer, Qt
+from PySide6.QtCore import QEvent, QRectF, QTimer, Qt
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QWidget
 
 from ok.ui.qt.kit.feedback import ProgressRing
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.surface import paint_ambient_shadow
 from ok.ui.qt.kit.theme import theme
 
 
@@ -17,7 +18,7 @@ class StartLoadingDialog(QWidget):
         self.panel = QFrame(self)
         self.panel.setObjectName("loadingPanel")
         self.spinner = ProgressRing(32, parent=self.panel)
-        self.loading_label = Label("", "subtitle", self.panel)
+        self.loading_label = Label("", "subtitle", self.panel, tabular=True)
         layout = QHBoxLayout(self.panel)
         layout.setContentsMargins(24, 18, 28, 18)
         layout.setSpacing(14)
@@ -86,4 +87,14 @@ class StartLoadingDialog(QWidget):
         event.accept()
 
     def paintEvent(self, _event):
-        QPainter(self).fillRect(self.rect(), theme.color("scrim"))
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), theme.color("scrim"))
+        if self.panel.isVisible():
+            paint_ambient_shadow(
+                painter,
+                QRectF(self.panel.geometry()),
+                14.0,
+                spread=22,
+                alpha=96 if theme.is_dark() else 46,
+                y_offset=6.0,
+            )

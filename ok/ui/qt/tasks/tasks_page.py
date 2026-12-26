@@ -15,7 +15,7 @@ import time
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontMetrics
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton,
-                               QScrollArea, QSizePolicy, QTableWidgetItem, QVBoxLayout,
+                               QScrollArea, QSizePolicy, QSplitter, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
 from ok import Logger, og
@@ -571,7 +571,7 @@ class TaskDetail(QWidget):
         self.title_label.setWordWrap(True)
         self.description_label = Label("", "secondary", word_wrap=True)
         self.status_dot = StatusDot("neutral")
-        self.status_label = Label("", "caption")
+        self.status_label = Label("", "caption", tabular=True)
         self.status_row = QWidget()
         status_layout = QHBoxLayout(self.status_row)
         status_layout.setContentsMargins(0, 2, 0, 0)
@@ -876,21 +876,27 @@ class TasksPage(QWidget):
         # Takes the free height when no section does, keeping collapsed headers on top.
         self.list_column.addStretch(0)
         self.list_holder = list_holder = QWidget()
-        list_holder.setFixedWidth(LIST_WIDTH)
+        list_holder.setMinimumWidth(260)
+        list_holder.setMaximumWidth(560)
         list_holder.setLayout(self.list_column)
         self.list_column.setContentsMargins(0, 0, 0, 0)
 
         self.detail = TaskDetail()
-        body = QHBoxLayout()
-        body.setSpacing(16)
-        body.addWidget(list_holder)
-        body.addWidget(self.detail, 1)
+        self.body_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.body_splitter.setChildrenCollapsible(False)
+        self.body_splitter.setHandleWidth(10)
+        self.body_splitter.setStyleSheet("QSplitter::handle { background: transparent; }")
+        self.body_splitter.addWidget(list_holder)
+        self.body_splitter.addWidget(self.detail)
+        self.body_splitter.setStretchFactor(0, 0)
+        self.body_splitter.setStretchFactor(1, 1)
+        self.body_splitter.setSizes([LIST_WIDTH, 760])
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 16)
         layout.setSpacing(16)
         layout.addLayout(top)
-        layout.addLayout(body, 1)
+        layout.addWidget(self.body_splitter, 1)
         theme.install(self)
 
         self.timer = QTimer(self)

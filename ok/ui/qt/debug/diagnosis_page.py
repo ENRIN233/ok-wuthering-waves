@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from PySide6.QtCore import QCoreApplication, QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QHBoxLayout, QListWidget, QListWidgetItem, QMenu, QSizePolicy,
-                               QStyledItemDelegate, QStyle, QVBoxLayout, QWidget)
+                               QSplitter, QStyledItemDelegate, QStyle, QVBoxLayout, QWidget)
 
 from ok import og
 from ok.ui.qt.kit.buttons import Button
@@ -337,7 +337,7 @@ class DiagnosisPage(QWidget):
         # Viewer: file name and box toggle above the image.
         self.title_label = Label("", "strong", self)
         self.title_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        self.meta_label = Label("", "caption", self)
+        self.meta_label = Label("", "caption", self, tabular=True)
         self.kind_tabs = TabStrip("pill")
         self.kind_tabs.add_tab("boxed", _tr("Boxes"))
         self.kind_tabs.add_tab("original", _tr("Original"))
@@ -371,7 +371,7 @@ class DiagnosisPage(QWidget):
         viewer_layout.addWidget(self.view, 1)
 
         # Recent screenshots, newest first.
-        self.count_label = Label("", "caption", self)
+        self.count_label = Label("", "caption", self, tabular=True)
         folder_button = Button(icon="folder", variant="subtle", size="small")
         folder_button.setToolTip(_tr("Open screenshot folder"))
         folder_button.clicked.connect(diagnostics.open_screenshot_folder)
@@ -388,24 +388,33 @@ class DiagnosisPage(QWidget):
         self.shot_list.setItemDelegate(ShotDelegate(self.shot_list))
         self.shot_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.shot_list.currentRowChanged.connect(self._on_row_changed)
+        from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
+        install_smooth_scroll(self.shot_list)
         side = QWidget()
-        side.setFixedWidth(320)
+        side.setMinimumWidth(240)
+        side.setMaximumWidth(520)
         side_layout = QVBoxLayout(side)
         side_layout.setContentsMargins(0, 0, 0, 0)
         side_layout.setSpacing(10)
         side_layout.addLayout(list_header)
         side_layout.addWidget(self.shot_list, 1)
 
-        body = QHBoxLayout()
-        body.setSpacing(16)
-        body.addWidget(viewer, 1)
+        body = QSplitter(Qt.Orientation.Horizontal)
+        body.setChildrenCollapsible(False)
+        body.setHandleWidth(10)
+        body.setStyleSheet("QSplitter::handle { background: transparent; }")
+        body.addWidget(viewer)
         body.addWidget(side)
+        body.setStretchFactor(0, 1)
+        body.setStretchFactor(1, 0)
+        body.setSizes([760, 320])
+        self.body_splitter = body
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 18, 28, 20)
         layout.setSpacing(16)
         layout.addLayout(header)
-        layout.addLayout(body, 1)
+        layout.addWidget(body, 1)
         theme.install(self)
 
         self.image_loaded.connect(self._on_image_loaded)

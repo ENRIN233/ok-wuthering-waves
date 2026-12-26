@@ -3,7 +3,7 @@
 from PySide6.QtGui import QColor
 
 from ok.ui.qt.kit.icons import icon_file
-from ok.ui.qt.kit.theme import MONO_FONT_FAMILY, Backdrop, rgba
+from ok.ui.qt.kit.theme import FONT_FAMILY, MONO_FONT_FAMILY, Backdrop, rgba
 
 _TEMPLATE = """
 QWidget {{
@@ -20,14 +20,14 @@ QWidget#kitSidebar {{
 }}
 
 QLabel {{ background: transparent; }}
-QLabel[role="display"] {{ font-size: 24px; font-weight: {heading_weight}; letter-spacing: -0.45px; }}
-QLabel[role="title"] {{ font-size: 20px; font-weight: {heading_weight}; letter-spacing: -0.25px; }}
-QLabel[role="subtitle"] {{ font-size: 15px; font-weight: {strong_weight}; letter-spacing: -0.1px; }}
-QLabel[role="metric"] {{ font-size: 15px; font-weight: {strong_weight}; letter-spacing: -0.1px; }}
-QLabel[role="strong"] {{ font-weight: {strong_weight}; }}
+QLabel[role="display"] {{ font-size: 24px; font-weight: 700; letter-spacing: -0.45px; }}
+QLabel[role="title"] {{ font-size: 20px; font-weight: 700; letter-spacing: -0.25px; }}
+QLabel[role="subtitle"] {{ font-size: 15px; font-weight: 600; letter-spacing: -0.1px; }}
+QLabel[role="metric"] {{ font-size: 15px; font-weight: 600; letter-spacing: -0.1px; }}
+QLabel[role="strong"] {{ font-weight: 600; }}
 QLabel[role="secondary"] {{ color: {text_secondary}; font-size: 12.5px; }}
 QLabel[role="caption"] {{ color: {text_tertiary}; font-size: 12px; letter-spacing: 0.1px; }}
-QLabel[role="section"] {{ color: {text_tertiary}; font-size: 11.5px; font-weight: {strong_weight}; letter-spacing: 0.55px; }}
+QLabel[role="section"] {{ color: {text_tertiary}; font-size: 11.5px; font-weight: 600; letter-spacing: 0.55px; }}
 QLabel[tone="danger"] {{ color: {danger}; }}
 QLabel[tone="warning"] {{ color: {warning}; }}
 QLabel[tone="success"] {{ color: {success}; }}
@@ -75,18 +75,18 @@ Button[variant="primary"]:hover {{
 }}
 Button[variant="primary"]:pressed {{ background: {accent_pressed}; border-color: {accent_pressed}; }}
 Button[variant="primary"]:disabled {{ background: {control_hover}; border-color: {control_hover}; }}
-Button[variant="primary"] QLabel#buttonText {{ color: #FFFFFF; font-weight: {strong_weight}; }}
+Button[variant="primary"] QLabel#buttonText {{ color: #FFFFFF; font-weight: 600; }}
 Button[variant="primary"] QLabel#buttonText:disabled {{ color: {text_disabled}; }}
 Button[variant="primary"] QLabel[role="kbd"] {{ color: #FFFFFF; background: rgba(255, 255, 255, 44); border-color: rgba(255, 255, 255, 65); }}
 Button[variant="tonal"] {{ background: {accent_soft}; border-color: {accent_line}; }}
 Button[variant="tonal"]:hover {{ background: {accent_soft_hover}; }}
-Button[variant="tonal"] QLabel#buttonText {{ font-weight: {strong_weight}; }}
+Button[variant="tonal"] QLabel#buttonText {{ font-weight: 600; }}
 Button[variant="subtle"] {{ background: transparent; border-color: transparent; }}
 Button[variant="subtle"]:hover {{ background: {control_hover}; }}
 Button[variant="subtle"]:pressed {{ background: {control_pressed}; }}
 Button[variant="danger"] {{ background: {danger_soft}; border-color: {danger_line}; }}
 Button[variant="danger"]:hover {{ background: {danger_soft_hover}; }}
-Button[variant="danger"] QLabel#buttonText {{ color: {danger}; font-weight: {strong_weight}; }}
+Button[variant="danger"] QLabel#buttonText {{ color: {danger}; font-weight: 600; }}
 
 TabStrip {{
     background: {inset};
@@ -113,7 +113,7 @@ TabItem[look="underline"] {{ border: 0; border-radius: 0; border-bottom: 2px sol
 TabItem[look="underline"]:hover {{ background: transparent; }}
 TabItem[look="underline"]:checked {{ background: transparent; }}
 TabItem QLabel#tabText {{ color: {text_secondary}; }}
-TabItem QLabel#tabText[selected="true"] {{ color: {text}; font-weight: {strong_weight}; }}
+TabItem QLabel#tabText[selected="true"] {{ color: {text}; font-weight: 600; }}
 TabItem QLabel#tabCount {{
     font-size: 11px; color: {text_secondary}; background: {control_hover}; border-radius: 5px; padding: 0 6px;
 }}
@@ -155,7 +155,8 @@ NumberBox {{
     border: 1px solid {border_strong};
     border-radius: 8px;
 }}
-NumberBox QAbstractSpinBox {{ border: 0; background: transparent; min-height: 32px; padding: 0 4px; }}NumberBox Button {{ border: 0; border-radius: 0; background: transparent; }}
+NumberBox QAbstractSpinBox {{ border: 0; background: transparent; min-height: 32px; padding: 0 4px; }}
+NumberBox Button {{ border: 0; border-radius: 0; background: transparent; }}
 NumberBox Button:hover {{ background: {control_hover}; }}
 NumberBox Button#numberMinus {{ border-right: 1px solid {border_strong}; border-top-left-radius: 7px; border-bottom-left-radius: 7px; }}
 NumberBox Button#numberPlus {{ border-left: 1px solid {border_strong}; border-top-right-radius: 7px; border-bottom-right-radius: 7px; }}
@@ -212,7 +213,7 @@ QToolButton#optionChip:checked {{
     background: {accent_soft_strong};
     border-color: {accent_line};
     color: {text};
-    font-weight: {strong_weight};
+    font-weight: 600;
 }}
 QToolButton#optionChip:disabled {{
     background: transparent;
@@ -272,7 +273,7 @@ QHeaderView::section {{
     border: 0;
     border-bottom: 1px solid {border};
     padding: 6px 12px;
-    font-weight: {strong_weight};
+    font-weight: 600;
 }}
 
 QMenu {{
@@ -321,7 +322,7 @@ NavItem:hover {{ background: {nav_hover}; }}
 /* NavigationView paints the selection highlight so it can travel between items. */
 NavItem:checked {{ background: transparent; border-color: transparent; }}
 NavItem QLabel#navText {{ color: {text_nav}; font-size: 13.5px; }}
-NavItem QLabel#navText[selected="true"] {{ color: {text}; font-weight: {strong_weight}; }}
+NavItem QLabel#navText[selected="true"] {{ color: {text}; font-weight: 600; }}
 NavItem QLabel#navDot {{ background: {accent}; border-radius: 3px; }}
 Popover {{
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {elevated_top}, stop:1 {elevated});
@@ -367,7 +368,7 @@ QFrame#loadingPanel {{
     border-radius: 14px;
 }}
 Button:checked {{ background: {accent_soft_strong}; border-color: {accent_line}; }}
-Button:checked QLabel#buttonText {{ font-weight: {strong_weight}; }}
+Button:checked QLabel#buttonText {{ font-weight: 600; }}
 QListWidget#featureList {{ background: transparent; border: 0; }}
 QListWidget#featureList::item {{ padding: 6px 8px; margin-bottom: 2px; border-radius: 8px; color: {text}; }}
 QListWidget#featureList::item:hover {{ background: {control_hover}; }}
@@ -426,7 +427,7 @@ QPlainTextEdit#logView {{
     border: 1px solid {border};
     border-radius: 10px;
     padding: 8px 4px 8px 10px;
-    font-family: "Cascadia Mono", Consolas, monospace;
+    font-family: {mono};
     font-size: 13px;
 }}
 AnchorItem {{
@@ -438,7 +439,7 @@ AnchorItem {{
     color: {text_secondary};
 }}
 AnchorItem:hover {{ background: {nav_hover}; color: {text}; }}
-AnchorItem[current="true"] {{ background: transparent; color: {text}; font-weight: {strong_weight}; }}
+AnchorItem[current="true"] {{ background: transparent; color: {text}; font-weight: 600; }}
 TaskRow {{
     background: transparent;
     border: 1px solid transparent;
@@ -451,7 +452,7 @@ QLabel#taskTile {{
     border-radius: 9px;
     color: {text_secondary};
     font-size: 12px;
-    font-weight: {strong_weight};
+    font-weight: 600;
 }}
 TaskIconTile#taskTile {{
     background: transparent;
@@ -482,7 +483,7 @@ DialogPanel {{
 }}
 DialogPanel QLabel#dialogTitle {{
     font-size: 18px;
-    font-weight: {heading_weight};
+    font-weight: 700;
 }}
 DialogPanel QLabel#dialogMessage {{
     font-size: 14px;
@@ -521,10 +522,8 @@ def build_stylesheet(manager) -> str:
         sidebar_bg=rgba(sidebar_bg, sidebar_bg.alphaF()),
         # With a backdrop the content layer's own edge separates it from the frame.
         frame_separator=tokens["separator"] if manager.backdrop() == Backdrop.NONE else "transparent",
-        font=manager.font_family(),
+        font=FONT_FAMILY,
         mono=MONO_FONT_FAMILY,
-        strong_weight=manager.strong_weight(),
-        heading_weight=700,
         surface_top=_shift(surface_c, 0.018 if dark else 0.0),
         elevated_top=_shift(elevated_c, 0.022 if dark else 0.0),
         control_top=_shift(control_c, 0.022 if dark else 0.0),

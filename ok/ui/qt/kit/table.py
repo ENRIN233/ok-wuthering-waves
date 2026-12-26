@@ -3,6 +3,7 @@
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSignalBlocker, Qt
 from PySide6.QtGui import QBrush, QColor, QCursor, QPainter, QPainterPath, QPolygonF
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QHeaderView,
     QScrollBar,
     QStyle,
@@ -12,6 +13,8 @@ from PySide6.QtWidgets import (
     QTableWidget,
 )
 
+from ok.ui.qt.kit.spring import SPRING_MICRO, Spring
+from ok.ui.qt.kit.surface import lerp_color
 from ok.ui.qt.kit.theme import theme
 
 FRAME_WIDTH = 1
@@ -200,15 +203,24 @@ class _TableScrollBar(QScrollBar):
             QScrollBar::add-line:vertical { subcontrol-position: bottom; }
         """)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, False)
-        self.sliderReleased.connect(self.update)
+        self._expand_p = 0.0
+        self._expand_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_expand_step, owner=self)
+        self.sliderReleased.connect(self._sync_expand)
+
+    def _on_expand_step(self, value: float):
+        self._expand_p = max(0.0, min(1.0, float(value)))
+        self.update()
+
+    def _sync_expand(self):
+        self._expand_spring.set_target(1.0 if (self.underMouse() or self.isSliderDown()) else 0.0)
 
     def enterEvent(self, event):
         super().enterEvent(event)
-        self.update()
+        self._sync_expand()
 
     def leaveEvent(self, event):
         super().leaveEvent(event)
-        self.update()
+        self._sync_expand()
 
     def paintEvent(self, _event):
         option = QStyleOptionSlider()
@@ -217,13 +229,15 @@ class _TableScrollBar(QScrollBar):
         sub = QStyle.SubControl
         style = self.style()
         slider = QRectF(style.subControlRect(control, option, sub.SC_ScrollBarSlider, self))
-        expanded = self.underMouse() or self.isSliderDown()
+        e = self._expand_p
 
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        if expanded:
-            painter.setBrush(theme.color("control" if theme.is_dark() else "control_hover"))
+        if e > 0.02:
+            track_col = theme.color("control" if theme.is_dark() else "control_hover")
+            track_col.setAlphaF(track_col.alphaF() * e)
+            painter.setBrush(track_col)
             painter.drawRoundedRect(QRectF(self.rect()).adjusted(0, 1, 0, -1), 7, 7)
             for button, direction, limit in (
                 (sub.SC_ScrollBarSubLine, -1, self.minimum()),
@@ -231,9 +245,9 @@ class _TableScrollBar(QScrollBar):
             ):
                 center = QRectF(style.subControlRect(control, option, button, self)).center()
                 x, y = center.x(), center.y()
-                painter.setBrush(
-                    theme.color("text_disabled" if self.value() == limit else "text_secondary")
-                )
+                arrow_col = theme.color("text_disabled" if self.value() == limit else "text_secondary")
+                arrow_col.setAlphaF(arrow_col.alphaF() * e)
+                painter.setBrush(arrow_col)
                 painter.drawPolygon(
                     QPolygonF(
                         [
@@ -243,11 +257,14 @@ class _TableScrollBar(QScrollBar):
                         ]
                     )
                 )
-        width = 6 if expanded else 2
-        center_x = slider.center().x() if expanded else slider.right() - 4
-        slider = QRectF(center_x - width / 2, slider.top(), width, slider.height())
-        painter.setBrush(theme.color("text_secondary" if expanded else "text_tertiary"))
-        painter.drawRoundedRect(slider, slider.width() / 2, slider.width() / 2)
+        width = 2.0 + 4.0 * e
+        center_rest = slider.right() - 4.0
+        center_exp = slider.center().x()
+        center_x = center_rest + (center_exp - center_rest) * e
+        slider = QRectF(center_x - width / 2.0, slider.top(), width, slider.height())
+        thumb_col = lerp_color(theme.color("text_tertiary"), theme.color("text_secondary"), e)
+        painter.setBrush(thumb_col)
+        painter.drawRoundedRect(slider, slider.width() / 2.0, slider.width() / 2.0)
 
 
 class _TableItemDelegate(QStyledItemDelegate):
@@ -330,3 +347,17 @@ class _TableHeader(QHeaderView):
             painter.setPen(theme.color("border"))
             painter.drawLine(rect.bottomLeft(), rect.bottomRight())
         super().paintEvent(event)
+
+
+def style_item_view(view: QAbstractItemView) -> None:
+    """Apply rounded kit header and smooth scroll-per-pixel defaults to a QTableView/QTableWidget."""
+    if hasattr(view, "setShowGrid"):
+        view.setShowGrid(False)
+    view.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    if hasattr(view, "setHorizontalHeader") and not isinstance(view.horizontalHeader(), _TableHeader):
+        old = view.horizontalHeader()
+        header = _TableHeader(view)
+        header.setDefaultAlignment(old.defaultAlignment())
+        header.setHighlightSections(old.highlightSections())
+        header.setStretchLastSection(old.stretchLastSection())
+        view.setHorizontalHeader(header)

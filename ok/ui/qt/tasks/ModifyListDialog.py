@@ -79,6 +79,8 @@ class ModifyListDialog(Dialog):
             self._options_container = self._create_available_options_widget()
             scroll.setWidget(self._options_container)
             enable_touch_scrolling(scroll)
+            from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
+            install_smooth_scroll(scroll)
             available_layout.addWidget(scroll, 1)
 
             selected_layout = QVBoxLayout()

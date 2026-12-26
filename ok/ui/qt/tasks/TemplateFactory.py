@@ -44,6 +44,8 @@ class TemplateInputDialog(Dialog):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(form)
+        from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
+        install_smooth_scroll(scroll)
         available = max(160, self.parentWidget().height() - 300)
         scroll.setFixedHeight(min(form.sizeHint().height() + 4, available))
         self.body.addWidget(scroll)

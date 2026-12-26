@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 3.9.48-beta.3 (2026-12-26)
+- 字體回退與 4 批 UI 動效/響應/卡頓修復測試版（33 個程式碼檔案；不建置發行包，請在啟動器開啟「檢查測試版本」取得）：還原原版 `FONT_FAMILY` 與 `600/700` 字重（保留新 `Switch` 與小地圖修復）；`StatusDot`/`ProgressRing`/`smooth_scroll` 併入共享 `frame_clock` 並支援活動螢幕更新率；`ComboBox` 改彈簧、彈窗補對稱退場與 `Tab` 焦點陷阱、`SettingRow` 響應式寬、`PythonHighlighter` 支援淺/深色、`OverlayWidget` 隱藏停錶、`MarkUpWindow` 色塊改 `paintEvent` 且最小 `960×600` 支援 `Esc`；工具箱 `mirror`/`backup` 移至背景執行緒（移除 `processEvents()`）；補齊 6 處 `tabular=True` 與 10 處 `install_smooth_scroll`；`child_session_tab`/`UpdateCard`/`EndgameTab` 接入 `CollapsiblePane`、`RecorderTab` 分割條彈簧、`ConnectionPopover` 可滾動、`tasks_page`/`diagnosis_page` 改 `QSplitter`、`TemplateTab` 加 `40ms` 防抖；修復彈窗/氣泡第 0 幀關閉卡死、`SettingRow` 隱藏鎖寬與 `self.table` 筆誤。
+
 ## 3.9.48-beta.2 (2026-12-26)
 - 字體清晰度、`Switch` 開關視覺與小地圖崩潰修復測試版（6 個檔案；不建置發行包，請在啟動器開啟「檢查測試版本」取得）：本機偵測到 `Noto Sans SC` 時置頂並以 `500 Medium` 取代過粗的雅黑 `700` 粗體（無此字體自動回退 `Microsoft YaHei UI` + `600`），同步更新 `qss.py`、`EndgameTab.py`、`RecorderTab.py` 與 `character_code/tab.py`；重繪 `switch.py` 為柔和半透內凹漸層槽 + `0.75px` 微光邊 + `18px` 圓鈕與雙層柔影；修復 `RecorderTab.py` 縮回 `zoom <= 1.0` 淡出小地圖時的 `NoneType.adjusted` 崩潰並將觸發移出 `paintEvent()`。
 

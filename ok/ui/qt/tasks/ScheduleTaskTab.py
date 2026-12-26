@@ -136,7 +136,7 @@ class ScheduleRow(QFrame):
         self.tile.setPixmap(icon("calendar").pixmap(QSize(18, 18), self.devicePixelRatioF()))
         self.name_label = Label("", "strong", self)
         self.status_pill = Pill("", "neutral", self)
-        self.detail_label = Label("", "secondary", self)
+        self.detail_label = Label("", "secondary", self, tabular=True)
 
         title = QHBoxLayout()
         title.setSpacing(8)

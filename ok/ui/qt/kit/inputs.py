@@ -5,13 +5,14 @@ styled by the kit stylesheet and are used directly. This module adds the
 inputs that need structure beyond a stylesheet.
 """
 
-from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QRectF, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QPainter, QPalette
 from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QListView, QSpinBox,
                                QStyle, QStyledItemDelegate, QStyleOptionComboBox,
                                QStyleOptionViewItem, QStylePainter, QWidget)
 
 from ok.ui.qt.kit.buttons import Button
+from ok.ui.qt.kit.spring import SPRING_SNAPPY, Spring, should_skip_motion
 from ok.ui.qt.kit.theme import theme
 
 POPUP_ANIMATION_DURATION = 160
@@ -81,11 +82,14 @@ class ComboBox(QComboBox):
         self._reveal_pending = False
         self._configured_popup = None
         self._popup_rest_position = None
-        self._popup_animation = QVariantAnimation(self)
-        self._popup_animation.setDuration(POPUP_ANIMATION_DURATION)
-        self._popup_animation.setEasingCurve(QEasingCurve.Type.OutQuart)
-        self._popup_animation.valueChanged.connect(self._step_popup)
-        self._popup_animation.finished.connect(self._finish_popup_animation)
+        self._popup_start_offset = 0.0
+        self._popup_spring = Spring(
+            1.0,
+            SPRING_SNAPPY,
+            on_update=self._step_popup,
+            on_rest=self._finish_popup_animation,
+            owner=self,
+        )
         view = QListView(self)
         view.setObjectName("comboPopupList")
         view.setViewportMargins(0, 4, 0, 4)
@@ -127,7 +131,12 @@ class ComboBox(QComboBox):
 
         effect = Qt.UIEffect.UI_AnimateCombo
         effect_enabled = QApplication.isEffectEnabled(effect)
-        animate = effect_enabled and self.count() > 0 and self.isVisible() and self._popup_animation.duration() > 0
+        animate = (
+            effect_enabled
+            and self.count() > 0
+            and self.isVisible()
+            and not should_skip_motion(self)
+        )
         if animate:
             # Keep the window invisible during ShowWindow so stale backing-store
             # pixels at y=0 cannot flash before the slide animation starts.
@@ -209,20 +218,22 @@ class ComboBox(QComboBox):
         rest = view.pos()
         start = rest + QPoint(0, offset)
         self._popup_rest_position = rest
+        self._popup_start_offset = float(offset)
         popup.layout().setEnabled(False)
         view.move(start)
         self._reveal_pending = True
         popup.setWindowOpacity(0.004)
-        self._popup_animation.setStartValue(start)
-        self._popup_animation.setEndValue(rest)
-        self._popup_animation.start()
+        self._popup_spring.snap(0.0, notify=False)
+        self._popup_spring.set_target(1.0)
 
-    def _step_popup(self, value) -> None:
+    def _step_popup(self, progress: float) -> None:
+        rest = self._popup_rest_position
         view = self.view()
-        if view is None or not view.window().isVisible():
+        if rest is None or view is None or not view.window().isVisible():
             self._finish_popup_animation()
             return
-        view.move(value)
+        dy = round(self._popup_start_offset * (1.0 - float(progress)))
+        view.move(rest.x(), rest.y() + dy)
 
     def _reveal_popup(self) -> None:
         # Runs once after the first paint; _finish_popup_animation is the fallback.
@@ -235,7 +246,7 @@ class ComboBox(QComboBox):
             return
         self._popup_rest_position = None
         self._reveal_pending = False
-        self._popup_animation.stop()
+        self._popup_spring.stop()
         view = self.view()
         popup = view.window()
         view.move(rest)

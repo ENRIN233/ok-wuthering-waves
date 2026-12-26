@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 3.9.48-beta.3 (2026-12-26)
+- 글꼴 복원 및 4배치 UI 모션·반응성·오류 수정 베타(33개 파일; 배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): 기존 `FONT_FAMILY`와 `600/700` 굵기로 복원(새 `Switch`·미니맵 수정 유지); `StatusDot`/`ProgressRing`/`smooth_scroll`을 공유 `frame_clock`으로 통합하고 활성 모니터 주사율 반영; `ComboBox` 스프링화·`Dialog` 닫기 스프링/포커스 트랩·`SettingRow` 반응형 폭·`PythonHighlighter` 라이트/다크 대응·`OverlayWidget` 숨김 시 정지·`MarkUpWindow` `_ColorSwatch` 및 `960×600`/`Esc`; 툴박스 `mirror`/`backup` 백그라운드 스레드화(`processEvents()` 제거); `tabular=True` 6곳·`install_smooth_scroll` 10곳 추가; `CollapsiblePane`/`QSplitter`/`ConnectionPopover` 스크롤/`TemplateTab` 40ms 디바운스; 0프레임 닫기 멈춤·`SettingRow` 초기 폭·`self.table` 오타 수정.
+
 ## 3.9.48-beta.2 (2026-12-26)
 - 글꼴 선명도·`Switch` 스타일·미니맵 오류 수정 베타(6개 파일; 배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `Noto Sans SC` 설치 환경에서 최우선 배치 및 `500 Medium` 적용으로 굵은 획 뭉개짐 개선(미설치 시 `Microsoft YaHei UI` + `600` 자동 폴백); `switch.py`를 거친 외곽선 대신 반투명 음각 그라데이션 트랙·`0.75px` 미세 림·`18px` 노브 및 2단 소프트 그림자로 개선; `RecorderTab.py` 축소 페이드 중 `NoneType.adjusted` 예외 수정 및 스프링 트리거를 `paintEvent()` 밖으로 이동.
 

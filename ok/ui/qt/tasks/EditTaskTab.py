@@ -974,6 +974,8 @@ class {class_name}({base_class}):
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setWidget(checks)
         scroll.setFixedHeight(min(200, 28 * len(task_files) + 4))
+        from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
+        install_smooth_scroll(scroll)
         dialog.body.addWidget(scroll)
 
         file_name_input = QLineEdit(manifest.get('file_name', ''), panel)

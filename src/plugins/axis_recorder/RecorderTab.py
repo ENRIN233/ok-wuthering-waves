@@ -1058,7 +1058,7 @@ class FrameView(QWidget):
             base = QFont(self.font())
             size = base.pointSizeF() if base.pointSizeF() > 0 else 9.0
             bold = QFont(base)
-            bold.setWeight(QFont.Weight(theme.strong_weight()))
+            bold.setBold(True)
             mono = QFont('Consolas')
             mono.setPointSizeF(size)
             mono.setBold(True)
@@ -1827,6 +1827,8 @@ class NowPanel(Card):
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll.setStyleSheet('QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }')
+        from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
+        install_smooth_scroll(scroll)
         body = QWidget()
         layout = QVBoxLayout(body)
         layout.setContentsMargins(12, 4, 12, 10)
@@ -2381,9 +2383,12 @@ class AxisRecorderTab(QWidget):
         self.compare_table.verticalHeader().setDefaultSectionSize(28)
         self.compare_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.compare_table.setSelectionMode(QAbstractItemView.SingleSelection)
-        compare_header = self.compare_table.horizontalHeader()
+        self.compare_header = compare_header = self.compare_table.horizontalHeader()
         compare_header.setSectionResizeMode(QHeaderView.Interactive)
         compare_header.setStretchLastSection(True)
+        from ok.ui.qt.kit.table import style_item_view
+        for tbl in (self.table, self.lap_table, self.compare_table):
+            style_item_view(tbl)
         compare_layout.addWidget(self.compare_table, 1)
         self.pages.addWidget(compare_page)
 
@@ -2474,7 +2479,7 @@ QToolButton#stageChip:checked {{
     background: {rgba(accent, 0.16)};
     border-color: {rgba(accent, 0.6)};
     color: {tokens['text']};
-    font-weight: {theme.strong_weight()};
+    font-weight: 600;
 }}
 QFrame#nowSectionCard {{
     background: {tokens['surface_alt']};
@@ -3083,6 +3088,30 @@ QFrame#nowSectionCard {{
         card = margins.top() + margins.bottom() + self.lap_strip.height() + spacing + height
         self.progress.setMaximumHeight(card)
 
+    def _animate_vsplit(self, target_sizes):
+        start_sizes = list(self.vsplit.sizes())
+        target_sizes = [max(0, int(v)) for v in target_sizes]
+        if start_sizes == target_sizes or not self.isVisible():
+            self.vsplit.setSizes(target_sizes)
+            return
+        sp = getattr(self, '_vsplit_spring', None)
+        if sp is None:
+            from ok.ui.qt.kit.spring import SPRING_FLUID
+            sp = Spring(0.0, SPRING_FLUID, on_update=self._on_vsplit_step, owner=self)
+            self._vsplit_spring = sp
+        self._vsplit_from = start_sizes
+        self._vsplit_to = target_sizes
+        sp.snap(0.0, notify=False)
+        sp.set_target(1.0)
+
+    def _on_vsplit_step(self, p: float):
+        a = getattr(self, '_vsplit_from', None)
+        b = getattr(self, '_vsplit_to', None)
+        if not a or not b or len(a) != len(b):
+            return
+        t = max(0.0, min(1.0, float(p)))
+        self.vsplit.setSizes([round(x + (y - x) * t) for x, y in zip(a, b)])
+
     def _toggle_lanes(self, on):
         self.canvas.set_full(on)
         self._fit_progress()
@@ -3094,18 +3123,22 @@ QFrame#nowSectionCard {{
             want = self.progress.maximumHeight()  # 收回三条, 空出来的高度还给画面
         sizes[0] = max(220, total - want - sizes[2])
         sizes[1] = total - sizes[0] - sizes[2]
-        self.vsplit.setSizes(sizes)
+        self._animate_vsplit(sizes)
         self.now_panel.show_time(self.t)  # 「看全部泳道」那行字跟着变
 
     def _toggle_drawer(self, on):
-        self.drawer.setVisible(on)
         if on:
+            self.drawer.setVisible(True)
             sizes = self.vsplit.sizes()
             total = sum(sizes)
             sizes[2] = max(220, int(total * 0.35))
             sizes[0] = max(200, total - sizes[1] - sizes[2])
-            self.vsplit.setSizes(sizes)
+            self._animate_vsplit(sizes)
             self._sync_table(self.t)
+        else:
+            if hasattr(self, '_vsplit_spring'):
+                self._vsplit_spring.stop()
+            self.drawer.setVisible(False)
 
     def _open_folder(self):
         # 看的是导入的反馈包就打开那个包解出来的文件夹(反馈说明、日志都在里面)

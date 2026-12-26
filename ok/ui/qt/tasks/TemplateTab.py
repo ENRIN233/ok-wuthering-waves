@@ -428,6 +428,11 @@ class FlowWidget(QWidget):
         super().__init__(parent)
         self._items = []
         self._spacing = GRID_SPACING
+        from PySide6.QtCore import QTimer
+        self._relayout_timer = QTimer(self)
+        self._relayout_timer.setSingleShot(True)
+        self._relayout_timer.setInterval(40)
+        self._relayout_timer.timeout.connect(self._relayout)
 
     def clear_items(self):
         for w in self._items:
@@ -514,7 +519,10 @@ class FlowWidget(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._relayout()
+        if self.isVisible():
+            self._relayout_timer.start()
+        else:
+            self._relayout()
 
 
 class TemplateTab(QWidget):
@@ -556,7 +564,7 @@ class TemplateTab(QWidget):
         main_layout.setSpacing(PAGE_SPACING)
 
         # Header: title and count, then search and actions.
-        self.count_label = Label("", "caption", self)
+        self.count_label = Label("", "caption", self, tabular=True)
         title = QHBoxLayout()
         title.setSpacing(10)
         title.addWidget(Label(QCoreApplication.translate("MainWindow", "Templates"), "display", self))
@@ -602,6 +610,8 @@ class TemplateTab(QWidget):
         self.flow_widget.setObjectName("scrollContents")
         self.scroll_area.setWidget(self.flow_widget)
         enable_touch_scrolling(self.scroll_area)
+        from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
+        install_smooth_scroll(self.scroll_area)
         main_layout.addWidget(self.scroll_area, 1)
 
         # Empty state: what templates are and how to make the first one.

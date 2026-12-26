@@ -8,16 +8,17 @@
 
 import json
 import tempfile
+import threading
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtCore import QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
 
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.cards import Card, SettingGroup, SettingRow
-from ok.ui.qt.kit.feedback import Pill, show_toast
+from ok.ui.qt.kit.feedback import Pill, ProgressRing, show_toast
 from ok.ui.qt.kit.icons import icon
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.switch import Switch
@@ -100,7 +101,7 @@ def _make_kpi_tile(title: str, parent=None):
     layout.setContentsMargins(16, 12, 16, 12)
     layout.setSpacing(4)
     caption = Label(title, "caption", tile)
-    value = Label("-", "title", tile)
+    value = Label("-", "title", tile, tabular=True)
     value.setStyleSheet(f"font-family: {MONO_FONT_FAMILY};")
     layout.addWidget(caption)
     layout.addWidget(value)
@@ -110,9 +111,15 @@ def _make_kpi_tile(title: str, parent=None):
 class MirrorTab(ChineseText, CustomTab):
     """管理工坊离线缓存：更新、查看状态、切换优先离线。"""
 
+    _cache_progress = Signal(int, int, str)
+    _cache_done = Signal(object)
+
     def __init__(self):
         super().__init__()
+        self._updating = False
         install_patches()
+        self._cache_progress.connect(self._on_cache_progress)
+        self._cache_done.connect(self._on_cache_done)
         self._build_ui()
         self.refresh()
 
@@ -185,8 +192,11 @@ class MirrorTab(ChineseText, CustomTab):
         status_row = QHBoxLayout()
         status_row.setSpacing(8)
         self.mode_pill = Pill(self.t("Ready"), "neutral", hero)
+        self.progress_ring = ProgressRing(size=16, parent=hero)
+        self.progress_ring.hide()
         self.status_label = Label("", "secondary", hero, word_wrap=True)
         status_row.addWidget(self.mode_pill)
+        status_row.addWidget(self.progress_ring)
         status_row.addWidget(self.status_label, 1)
         hero_layout.addLayout(status_row)
 
@@ -260,10 +270,10 @@ class MirrorTab(ChineseText, CustomTab):
 
     def _sync_mode_pill(self, offline: bool):
         if offline:
-            self.mode_pill.setText("优先离线")
+            self.mode_pill.setText(self.t("Prefer offline"))
             self.mode_pill.set_tone("accent")
         else:
-            self.mode_pill.setText("在线优先")
+            self.mode_pill.setText(self.t("Prefer online"))
             self.mode_pill.set_tone("neutral")
 
     # --------------------------------------------------------- actions
@@ -278,59 +288,78 @@ class MirrorTab(ChineseText, CustomTab):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def update_cache(self):
+        if self._updating:
+            return
+        self._updating = True
         self.update_button.setEnabled(False)
         self.progress_bar.setRange(0, 0)
         self.progress_bar.show()
-        try:
-            self.status_label.setText(self.t("Fetching workshop index ..."))
-            QApplication.processEvents()
-            index_url, payload = fetch_index()
-            cache = cache_dir(create=True)
-            (cache / INDEX_FILE).write_text(
-                json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        self.progress_ring.show()
+        self.status_label.setText(self.t("Fetching workshop index ..."))
 
-            codes = flatten_index(payload)
-            codes_dir = cache_codes_dir(create=True)
-            self.progress_bar.setRange(0, max(1, len(codes)))
-            self.progress_bar.setValue(0)
-            downloaded = skipped = failed = 0
-            for position, code in enumerate(codes, 1):
-                name = safe_filename(code.get("filename") or "")
-                target = codes_dir / name
-                if target.is_file():
-                    skipped += 1
-                else:
-                    try:
-                        target.write_bytes(fetch_archive(code, limit=MAX_ARCHIVE))
-                        downloaded += 1
-                    except Exception:
-                        failed += 1
-                if position % 5 == 0 or position == len(codes):
-                    self.progress_bar.setValue(position)
-                    self.status_label.setText(self.t("Caching {done}/{total} ...").format(
-                        done=position, total=len(codes)))
-                    QApplication.processEvents()
+        def worker():
+            try:
+                index_url, payload = fetch_index()
+                cache = cache_dir(create=True)
+                (cache / INDEX_FILE).write_text(
+                    json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
-            meta = read_meta()
-            meta.update({
-                "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
-                "index_url": index_url,
-                "codes": len(codes),
-            })
-            write_meta(meta)
-            self.refresh()
-            self.status_label.setText(self.t(
-                "Done: {new} new, {kept} kept, {failed} failed.").format(
-                new=downloaded, kept=skipped, failed=failed)
-                + "  " + self.t("Channel: {channel}").format(channel=last_channel()))
-            show_toast(self.window(), self.t("Cache updated."), title=self.t("Workshop"),
-                       tone="danger" if failed else "success")
-        except Exception as error:
-            self.status_label.setText(str(error))
-            show_toast(self.window(), str(error), title=self.t("Workshop"), tone="danger")
-        finally:
-            self.progress_bar.hide()
-            self.update_button.setEnabled(True)
+                codes = flatten_index(payload)
+                codes_dir = cache_codes_dir(create=True)
+                total = max(1, len(codes))
+                self._cache_progress.emit(0, total, self.t("Caching {done}/{total} ...").format(done=0, total=len(codes)))
+                downloaded = skipped = failed = 0
+                for position, code in enumerate(codes, 1):
+                    name = safe_filename(code.get("filename") or "")
+                    target = codes_dir / name
+                    if target.is_file():
+                        skipped += 1
+                    else:
+                        try:
+                            target.write_bytes(fetch_archive(code, limit=MAX_ARCHIVE))
+                            downloaded += 1
+                        except Exception:
+                            failed += 1
+                    if position % 5 == 0 or position == len(codes):
+                        self._cache_progress.emit(
+                            position, total,
+                            self.t("Caching {done}/{total} ...").format(done=position, total=len(codes)))
+
+                meta = read_meta()
+                meta.update({
+                    "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                    "index_url": index_url,
+                    "codes": len(codes),
+                })
+                write_meta(meta)
+                self._cache_done.emit(("done", downloaded, skipped, failed, last_channel()))
+            except Exception as error:
+                self._cache_done.emit(("error", str(error)))
+
+        threading.Thread(target=worker, name="toolbox_mirror_update", daemon=True).start()
+
+    def _on_cache_progress(self, done: int, total: int, text: str):
+        self.progress_bar.setRange(0, max(1, total))
+        self.progress_bar.setValue(done)
+        self.status_label.setText(text)
+
+    def _on_cache_done(self, payload):
+        self._updating = False
+        self.progress_ring.hide()
+        self.progress_bar.hide()
+        self.update_button.setEnabled(True)
+        if payload[0] == "error":
+            self.status_label.setText(payload[1])
+            show_toast(self.window(), payload[1], title=self.t("Workshop"), tone="danger")
+            return
+        _, downloaded, skipped, failed, channel = payload
+        self.refresh()
+        self.status_label.setText(self.t(
+            "Done: {new} new, {kept} kept, {failed} failed.").format(
+            new=downloaded, kept=skipped, failed=failed)
+            + "  " + self.t("Channel: {channel}").format(channel=channel))
+        show_toast(self.window(), self.t("Cache updated."), title=self.t("Workshop"),
+                   tone="danger" if failed else "success")
 
 
 install_patches()

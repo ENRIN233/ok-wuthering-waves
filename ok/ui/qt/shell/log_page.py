@@ -213,6 +213,8 @@ class LogPage(QWidget):
         # The monospace font comes from the kit stylesheet (QPlainTextEdit#logView).
         self.highlighter = LogHighlighter(self.view.document())
         self.view.verticalScrollBar().valueChanged.connect(self._sync_tail_button)
+        from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
+        install_smooth_scroll(self.view)
 
         self.lines_pill = Pill("0", "neutral", self)
         self.warn_pill = Pill("", "warning", self)

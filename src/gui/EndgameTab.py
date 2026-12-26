@@ -500,7 +500,7 @@ QToolButton#pickHead:hover {{ background: {hover}; }}
 QToolButton#pickHead:checked {{ background: {soft}; border-color: {accent}; }}
 QToolButton#pickChip {{ background: {control}; border: 1px solid {border}; border-radius: 12px; padding: 3px 12px; }}
 QToolButton#pickChip:hover {{ background: {hover}; }}
-QToolButton#pickChip:checked {{ background: {soft}; border-color: {accent}; font-weight: {strong_weight}; }}
+QToolButton#pickChip:checked {{ background: {soft}; border-color: {accent}; font-weight: 600; }}
 QListWidget#axisPickList {{ background: transparent; border: 0; outline: 0; }}
 QListWidget#axisPickList::item {{ border-radius: 8px; }}
 QListWidget#axisPickList::item:hover {{ background: {hover}; }}
@@ -1227,8 +1227,7 @@ def _pick_qss():
     tokens = theme.tokens()
     return PICK_QSS.format(hover=tokens['control_hover'], control=tokens['control'],
                            surface=tokens['surface'], border=tokens['border_strong'],
-                           accent=accent.name(), soft=rgba(accent, 0.16), strong=rgba(accent, 0.30),
-                           strong_weight=theme.strong_weight())
+                           accent=accent.name(), soft=rgba(accent, 0.16), strong=rgba(accent, 0.30))
 
 
 def _chain_pop_qss():
@@ -1241,7 +1240,7 @@ QToolButton#chainOption {{
 }}
 QToolButton#chainOption:hover {{ background: {tokens['control_hover']}; border-color: {tokens['border_strong']}; }}
 QToolButton#chainOption:checked {{
-    background: {rgba(accent, 0.22)}; border-color: {accent.name()}; color: {tokens['text']}; font-weight: {theme.strong_weight()};
+    background: {rgba(accent, 0.22)}; border-color: {accent.name()}; color: {tokens['text']}; font-weight: 600;
 }}
 '''
 
@@ -1380,7 +1379,7 @@ QToolButton#levelChip:checked {{
     background: {rgba(accent, 0.18)};
     border-color: {rgba(accent, 0.65)};
     color: {tokens['text']};
-    font-weight: {theme.strong_weight()};
+    font-weight: 600;
 }}
 QTableWidget#planTable {{
     background: {tokens['surface_alt']};
@@ -1831,8 +1830,11 @@ class EndgameTab(CustomTab):
             excluded_header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         excluded_header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.excluded_table.setMinimumHeight(220)
-        self.excluded_table.setVisible(False)
-        layout.addWidget(self.excluded_table)
+        from ok.ui.qt.kit.table import style_item_view
+        style_item_view(self.plan_table)
+        style_item_view(self.excluded_table)
+        self.excluded_pane = CollapsiblePane(self.excluded_table, expanded=False, use_snapshot=True)
+        layout.addWidget(self.excluded_pane)
         return box
 
     def _build_tower_box(self):
@@ -2897,8 +2899,8 @@ class EndgameTab(CustomTab):
             table.setItem(row, column, cell)
 
     def _toggle_excluded(self):
-        visible = not self.excluded_table.isVisible()
-        self.excluded_table.setVisible(visible)
+        visible = not self.excluded_pane.is_expanded()
+        self.excluded_pane.set_expanded(visible, animate=self.isVisible())
         count = len(self.plan.excluded) if self.plan else 0
         self.excluded_button.setText(f'收起不能用的轴({count})' if visible else f'看不能用的轴({count})')
         self.excluded_button.set_icon('chevron-up' if visible else 'chevron-down')
