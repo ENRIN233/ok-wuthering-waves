@@ -21,6 +21,7 @@ from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.feedback import Pill
 from ok.ui.qt.kit.icons import icon as kit_icon
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.smooth_scroll import scroll_to_smooth
 from ok.ui.qt.kit.tabs import TabStrip
 from ok.ui.qt.kit.theme import theme
 from ok.ui.qt.shell import diagnostics
@@ -189,7 +190,7 @@ class LogPage(QWidget):
         self.export_button.clicked.connect(diagnostics.export_logs)
         self.tail_button = Button(QCoreApplication.translate("LogPage", "Jump to latest"),
                                   "chevron-down", "tonal", "small")
-        self.tail_button.clicked.connect(self.scroll_to_tail)
+        self.tail_button.clicked.connect(lambda: self.scroll_to_tail(animate=True))
         self.tail_button.hide()
 
         toolbar = QHBoxLayout()
@@ -401,8 +402,12 @@ class LogPage(QWidget):
         bar = self.view.verticalScrollBar()
         return bar.value() >= bar.maximum() - 2
 
-    def scroll_to_tail(self) -> None:
-        self.view.verticalScrollBar().setValue(self.view.verticalScrollBar().maximum())
+    def scroll_to_tail(self, *, animate: bool = False) -> None:
+        target = self.view.verticalScrollBar().maximum()
+        if animate:
+            scroll_to_smooth(self.view, target)
+        else:
+            self.view.verticalScrollBar().setValue(target)
         self.view.horizontalScrollBar().setValue(0)
 
     def _sync_tail_button(self, *_args) -> None:

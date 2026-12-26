@@ -29,49 +29,55 @@ FONT_FAMILY = '"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Ping
 MONO_FONT_FAMILY = '"Cascadia Mono", "JetBrains Mono", Consolas, monospace'
 
 DARK_TOKENS = {
-    "window": "#121218",
-    "sidebar": "#101015",
-    "surface": "#17171E",
-    "surface_alt": "#1B1B23",
-    "control": "#22222B",
-    "control_hover": "#2A2A35",
-    "control_pressed": "#1D1D25",
-    "border": "#262630",
-    "border_strong": "#33333F",
-    "separator": "#22222B",
-    "text": "#EDEDF2",
-    "text_secondary": "#A6A6B3",
-    "text_tertiary": "#8F8F9C",
-    "text_disabled": "#6E6E7A",
-    "switch_off": "#4A4A57",
-    "scrim": "rgba(0, 0, 0, 140)",
+    "window": "#0D0E14",
+    "sidebar": "#0A0B10",
+    "surface": "#151720",
+    "surface_alt": "#1A1D28",
+    "elevated": "#1E2230",
+    "inset": "#101219",
+    "control": "#202330",
+    "control_hover": "#2A2E3F",
+    "control_pressed": "#191C27",
+    "border": "#242836",
+    "border_strong": "#33384C",
+    "separator": "#1E212E",
+    "specular": "rgba(255, 255, 255, 22)",
+    "text": "#F2F3F7",
+    "text_secondary": "#A4A9B9",
+    "text_tertiary": "#7F8598",
+    "text_disabled": "#585D70",
+    "switch_off": "#484D60",
+    "scrim": "rgba(4, 5, 10, 152)",
     "shadow": "#000000",
     "success": "#4ADE80",
-    "warning": "#F5B83D",
-    "danger": "#F87171",
+    "warning": "#F6BE4F",
+    "danger": "#FB7185",
 }
 
 LIGHT_TOKENS = {
-    "window": "#F7F7F8",
-    "sidebar": "#EFEFF1",
+    "window": "#F3F4F8",
+    "sidebar": "#EAECEF",
     "surface": "#FFFFFF",
-    "surface_alt": "#FAFAFB",
+    "surface_alt": "#F8F9FC",
+    "elevated": "#FFFFFF",
+    "inset": "#F4F5FA",
     "control": "#FFFFFF",
-    "control_hover": "#F1F1F3",
-    "control_pressed": "#E9E9EC",
-    "border": "#E3E3E7",
-    "border_strong": "#D4D4D8",
-    "separator": "#EFEFF1",
-    "text": "#18181B",
-    "text_secondary": "#52525B",
-    "text_tertiary": "#6B6B74",
-    "text_disabled": "#A1A1AA",
-    "switch_off": "#8E8E96",
-    "scrim": "rgba(0, 0, 0, 90)",
+    "control_hover": "#EEF0F6",
+    "control_pressed": "#E4E7F0",
+    "border": "#E1E4ED",
+    "border_strong": "#CFD4E1",
+    "separator": "#E7E9F0",
+    "specular": "rgba(255, 255, 255, 225)",
+    "text": "#14151A",
+    "text_secondary": "#525665",
+    "text_tertiary": "#717688",
+    "text_disabled": "#A1A6B5",
+    "switch_off": "#8D92A0",
+    "scrim": "rgba(15, 18, 28, 96)",
     "shadow": "#000000",
-    "success": "#1A7F37",
+    "success": "#16803C",
     "warning": "#9A6700",
-    "danger": "#B42318",
+    "danger": "#C81E3A",
 }
 
 
@@ -161,6 +167,7 @@ class ThemeManager(QObject):
         self._roots = []
         self._watching_system = False
         self._backdrop = Backdrop.NONE
+        self._motion_mode = "fluid"
         self._is_dark_cache = None
         self._accent_cache = None
         self._tokens_cache = None
@@ -221,8 +228,21 @@ class ThemeManager(QObject):
         color.setAlphaF(BACKDROP_TINT[(Backdrop(backdrop), self.is_dark())])
         return color
 
-    def set_all(self, mode=None, backdrop=None, accent=None) -> None:
-        """Apply theme mode, backdrop and accent together with a single refresh."""
+    def motion_mode(self) -> str:
+        return self._motion_mode
+
+    def reduced_motion(self) -> bool:
+        return self._motion_mode == "reduced"
+
+    def set_motion_mode(self, mode: str) -> None:
+        normalized = "reduced" if str(mode).lower() == "reduced" else "fluid"
+        if normalized == self._motion_mode:
+            return
+        self._motion_mode = normalized
+        self.changed.emit()
+
+    def set_all(self, mode=None, backdrop=None, accent=None, motion=None) -> None:
+        """Apply theme mode, backdrop, accent and motion mode together with a single refresh."""
         changed = False
         if mode is not None:
             mode = Theme(mode)
@@ -243,6 +263,11 @@ class ThemeManager(QObject):
             color = QColor(accent)
             if color.isValid() and color != self._accent:
                 self._accent = color
+                changed = True
+        if motion is not None:
+            normalized = "reduced" if str(motion).lower() == "reduced" else "fluid"
+            if normalized != self._motion_mode:
+                self._motion_mode = normalized
                 changed = True
         if changed:
             self._refresh()

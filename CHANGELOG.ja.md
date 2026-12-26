@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 3.9.48-beta.1 (2026-12-26)
+- Apple-design 物理モーション・ガラス質感・単一トップバー再構築ベータ版（26 ファイル；リリースビルドなし、ランチャーのテスト版チェックで表示）：`spring.py`（解析解スプリング・待機時停止 `FrameClock`・戦闘バックグラウンド自動回避）と `surface.py`（上部ハイライト・9-Patch 影キャッシュ・スクロールエッジ細線）を追加；`theme.py`/`qss.py`/`labels.py`/`config.py`（5 層奥行き、光学トラッキング、等幅数字、`fluid`/`reduced` 切替）を刷新；`motion.py`/`smooth_scroll.py`/`buttons.py`/`switch.py`/`dialogs.py`/`popover.py`/`feedback.py`/`tabs.py` をタクタイル化（`QGraphicsOpacityEffect` 撤去、Switch ドラッグ・Toast スワイプ消去対応）；フルハイトサイドバー＋単一 `52px` トップバー＋Dynamic Run Island・`160ms` テーマフェードを実装；`tasks_page.py`、`settings_page.py`、`log_page.py`、`EndgameTab.py`、`RecorderTab.py`、`MultiAccountConfigTab.py`、`character_code/tab.py` を磨き上げ、`FrameClock` 再入・`StatusDot` 最小化停止・ブランド 2 行化・`RunBar` クリップを修正（20 スプリング `0.0506 ms/フレーム`、影キャッシュ `49/50` ヒット）。
+
 ## 3.9.47-beta.1 (2026-12-24)
 - UI 負荷軽減・モーション最適化ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`EndgameTab` の表コンボ再利用と `ChainPopover` QSS 隔離（6行再計算 `77.1ms -> 0.7ms`）、ポップアップ QSS 初期化限定、非表示タブの整形スキップ；`RecorderTab` の `max_ends` 二分探索・描画キャッシュ・`LapStrip` 部分再描画・`NowPanel` HTML 重複排除・`export_usage()` 20s 間隔化；`MultiAccountConfigTab` の動的ポーリング（`1000ms/2000ms`）と差分更新；`table.py` ホバー部分再描画とヘッダーパスキャッシュ；`smooth_scroll.py` `PreciseTimer` とリフレッシュレート追従；`inputs.py` `OutQuart` 統一と popup ガード；`OverlayWidget.py` アイドル時の不要な再描画スキップ。
 

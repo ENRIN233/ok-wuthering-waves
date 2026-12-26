@@ -1,15 +1,68 @@
-from PySide6.QtCore import QEasingCurve, QEvent, QPoint, Qt, QVariantAnimation, Signal
-from PySide6.QtWidgets import QApplication, QFrame, QGraphicsOpacityEffect, QWidget
+import shiboken6
+from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, Signal
+from PySide6.QtGui import QPainter
+from PySide6.QtWidgets import QApplication, QFrame, QWidget
 
+from ok.ui.qt.kit.spring import SPRING_MICRO, SPRING_SNAPPY, Spring, should_skip_motion
+from ok.ui.qt.kit.surface import paint_ambient_shadow
 from ok.ui.qt.kit.theme import theme
 
 
-class Popover(QFrame):
-    """A floating card inside its window, anchored to a widget.
+class _FloatingShadow(QWidget):
+    """Mouse-transparent sibling underlay painting a cached 9-slice ambient shadow."""
 
-    It closes on Esc and on a click outside it (other than on the anchor, which
-    usually toggles it). It stays open while the window is inactive, so it
-    also works when the window was opened in the background.
+    PAD = 24
+
+    def __init__(self, target: QWidget, radius: float = 14.0):
+        super().__init__(target.parentWidget())
+        self._target = target
+        self._radius = radius
+        self._opacity = 1.0
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.hide()
+
+    def sync(self, opacity: float = 1.0) -> None:
+        if not shiboken6.isValid(self._target):
+            self.hide()
+            return
+        parent = self._target.parentWidget()
+        if parent is not None and self.parentWidget() is not parent:
+            self.setParent(parent)
+        self._opacity = max(0.0, min(1.0, opacity))
+        pad = self.PAD
+        geo = self._target.geometry().adjusted(-pad, -pad, pad, pad + 6)
+        self.setGeometry(geo)
+        if self._target.isVisible() and self._opacity > 0.02:
+            if not self.isVisible():
+                self.show()
+            self.stackUnder(self._target)
+            self.update()
+        else:
+            self.hide()
+
+    def paintEvent(self, _event) -> None:
+        if not shiboken6.isValid(self._target) or self._opacity <= 0.02:
+            return
+        painter = QPainter(self)
+        pad = self.PAD
+        card_rect = QRectF(pad, pad, self._target.width(), self._target.height())
+        base_alpha = 96 if theme.is_dark() else 46
+        paint_ambient_shadow(
+            painter,
+            card_rect,
+            self._radius,
+            spread=20,
+            alpha=round(base_alpha * self._opacity),
+            y_offset=6.0,
+        )
+
+
+class Popover(QFrame):
+    """A floating glass card inside its window, anchored to a trigger widget.
+
+    Uses zero ``QGraphicsOpacityEffect`` offscreen buffers; springs smoothly from
+    the anchor direction and reverses cleanly if dismissed or re-toggled mid-flight.
     """
 
     closed = Signal()
@@ -22,61 +75,62 @@ class Popover(QFrame):
         self._above = True
         self._gap = 8
         self._target_y = 0
-        self._enter_anim = QVariantAnimation(self)
-        self._enter_anim.setDuration(130)
-        self._enter_anim.setEasingCurve(QEasingCurve.Type.OutQuart)
-        self._enter_anim.setStartValue(0.0)
-        self._enter_anim.setEndValue(1.0)
-        self._enter_anim.valueChanged.connect(self._step_enter)
-        self._enter_anim.finished.connect(self._settle_enter)
+        self._closing = False
+        self._shadow = _FloatingShadow(self, radius=14.0)
+        self._spring = Spring(
+            1.0,
+            SPRING_SNAPPY,
+            on_update=self._on_spring_step,
+            on_rest=self._on_spring_rest,
+            owner=self,
+        )
         theme.install(self)
         self.hide()
 
-    def _step_enter(self, value) -> None:
-        progress = float(value)
-        effect = self.graphicsEffect()
-        if isinstance(effect, QGraphicsOpacityEffect):
-            effect.setOpacity(0.15 + 0.85 * progress)
-        # Hint from anchor direction: upward if above anchor, downward if below anchor.
+    def _on_spring_step(self, value: float) -> None:
+        progress = max(0.0, min(1.15, float(value)))
         direction = 1 if self._above else -1
-        self.move(self.x(), round(self._target_y + direction * (1.0 - progress) * 8))
+        self.move(self.x(), round(self._target_y + direction * (1.0 - progress) * 10.0))
+        self._shadow.sync(progress)
 
-    def _settle_enter(self) -> None:
-        self.move(self.x(), self._target_y)
-        if isinstance(self.graphicsEffect(), QGraphicsOpacityEffect):
-            self.setGraphicsEffect(None)
+    def _on_spring_rest(self) -> None:
+        if self._closing:
+            self._finalize_close()
+        else:
+            self.move(self.x(), self._target_y)
+            self._shadow.sync(1.0)
 
     def popup(self, anchor: QWidget, above: bool = True, gap: int = 8) -> None:
         """Show next to ``anchor``, left-aligned with it and kept inside the window."""
-
+        was_closing = self._closing
+        self._closing = False
         self._anchor = anchor
         self._above = above
         self._gap = gap
-        self._enter_anim.stop()
-        # The popover may have been built before its owner joined a window.
         window = anchor.window()
         if self.parentWidget() is not window:
             self.setParent(window)
+            self._shadow.setParent(window)
         self.reposition()
         self._target_y = self.y()
         self.show()
         self.raise_()
+        self._shadow.stackUnder(self)
         self.setFocus()
-        if self.graphicsEffect() is None:
-            self.setGraphicsEffect(QGraphicsOpacityEffect(self))
-        self._step_enter(0.0)
-        self._enter_anim.start()
+        self._spring.set_spec(SPRING_SNAPPY)
+        if not was_closing:
+            self._spring.snap(0.0, notify=False)
+            self._on_spring_step(0.0)
+        self._spring.set_target(1.0)
         QApplication.instance().installEventFilter(self)
 
     def reposition(self) -> None:
         """Re-measure and re-place the popover, e.g. after its content changed."""
-
         if self._anchor is None:
             return
         window = self.parentWidget()
         layout = self.layout()
         if layout is not None:
-            # Word-wrapped labels only report their real height for a given width.
             layout.activate()
             height = layout.totalHeightForWidth(self.width()) if layout.hasHeightForWidth() \
                 else layout.totalSizeHint().height()
@@ -91,17 +145,35 @@ class Popover(QFrame):
             y = top_left.y() + self._anchor.height() + self._gap
         self.move(x, max(8, min(y, window.height() - self.height() - 8)))
         self._target_y = self.y()
+        if self.isVisible() and not self._spring.is_running():
+            self._shadow.sync(1.0)
 
     def toggle(self, anchor: QWidget, above: bool = True) -> None:
-        if self.isVisible():
-            self.close_popover()
+        if self.isVisible() and not self._closing:
+            self.dismiss()
         else:
             self.popup(anchor, above)
 
+    def dismiss(self) -> None:
+        """Interactive symmetric exit along the anchor path."""
+        if not self.isVisible() or self._closing:
+            return
+        if should_skip_motion(self):
+            self.close_popover()
+            return
+        self._closing = True
+        self._spring.set_spec(SPRING_MICRO)
+        self._spring.set_target(0.0)
+
     def close_popover(self) -> None:
-        self._enter_anim.stop()
-        if isinstance(self.graphicsEffect(), QGraphicsOpacityEffect):
-            self.setGraphicsEffect(None)
+        """Immediate synchronous close (safe for teardown and programmatic callers)."""
+        self._closing = False
+        self._spring.stop()
+        self._finalize_close()
+
+    def _finalize_close(self) -> None:
+        self._closing = False
+        self._shadow.hide()
         if not self.isVisible():
             return
         app = QApplication.instance()
@@ -110,11 +182,16 @@ class Popover(QFrame):
         self.hide()
         self.closed.emit()
 
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        if shiboken6.isValid(self._shadow):
+            self._shadow.hide()
+
     def eventFilter(self, watched, event) -> bool:
         if event.type() == QEvent.Type.MouseButtonPress and isinstance(watched, QWidget) and watched.isWindow() \
-                is False and self.isVisible():
+                is False and self.isVisible() and not self._closing:
             if not self._contains(watched) and not self._is_anchor(watched) and not self._is_own_popup(watched):
-                self.close_popover()
+                self.dismiss()
         return False
 
     def _contains(self, widget: QWidget) -> bool:
@@ -125,13 +202,12 @@ class Popover(QFrame):
         return anchor is not None and (widget is anchor or anchor.isAncestorOf(widget))
 
     def _is_own_popup(self, widget: QWidget) -> bool:
-        # Combo box popups are separate windows whose parent chain leads back here.
         window = widget.window()
         parent = window.parentWidget() if window is not None else None
         return parent is not None and self._contains(parent)
 
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key.Key_Escape:
-            self.close_popover()
+            self.dismiss()
         else:
             super().keyPressEvent(event)

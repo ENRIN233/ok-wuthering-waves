@@ -16,6 +16,8 @@ from ok.ui.qt.kit.feedback import Pill, show_toast
 from ok.ui.qt.kit.icons import icon
 from ok.ui.qt.kit.inputs import ComboBox
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.motion import CollapsiblePane, RotatingChevron
+from ok.ui.qt.kit.spring import SPRING_FLUID, Spring, should_skip_motion
 from ok.ui.qt.kit.switch import Switch
 from ok.ui.qt.kit.table import Table
 from ok.ui.qt.kit.theme import MONO_FONT_FAMILY, theme
@@ -142,7 +144,12 @@ class AccountTaskCard(Card):
         self.enabled_switch.setChecked(account.get('enabled', True))
         self.header_layout.addWidget(self.enabled_switch)
 
-        self.expand_button = Button(icon="chevron-down", variant="subtle", size="small", parent=self.header)
+        self.expand_button = Button(variant="subtle", size="small", parent=self.header)
+        self.expand_button.setFixedSize(30, 30)
+        self.expand_chevron = RotatingChevron(expanded=False, parent=self.expand_button)
+        eb_layout = self.expand_button.layout()
+        if eb_layout is not None:
+            eb_layout.insertWidget(1, self.expand_chevron, 0, Qt.AlignmentFlag.AlignCenter)
         self.expand_button.setToolTip('展开 / 收起账号配置')
         self.expand_button.clicked.connect(lambda: self.set_expanded(not self.expanded))
         self.header_layout.addWidget(self.expand_button)
@@ -161,13 +168,16 @@ class AccountTaskCard(Card):
         self.viewLayout.setContentsMargins(16, 12, 16, 14)
         self.viewLayout.setSpacing(10)
         details_outer.addWidget(body)
-        self.details.hide()
+
+        self.details_pane = CollapsiblePane(self.details, expanded=False, parent=self)
+        self._swap_spring = Spring(0.0, SPRING_FLUID, on_update=self._on_swap_offset, owner=self)
+        self._swap_base_y = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.header)
-        layout.addWidget(self.details)
+        layout.addWidget(self.details_pane)
 
         self.tasks = tasks
         self.reference = deepcopy(account.get('task'))
@@ -256,10 +266,26 @@ class AccountTaskCard(Card):
     def schedule_resize(self):
         self.resize_timer.start(0)
 
-    def set_expanded(self, expanded):
-        self.expanded = expanded
-        self.details.setVisible(expanded)
-        self.expand_button.set_icon("chevron-up" if expanded else "chevron-down")
+    def _on_swap_offset(self, dy: float) -> None:
+        if self._swap_base_y is not None and self.parentWidget() is not None:
+            self.move(self.x(), round(self._swap_base_y + dy))
+
+    def animate_from_y(self, old_y: int) -> None:
+        new_y = self.y()
+        delta = old_y - new_y
+        if abs(delta) <= 2 or should_skip_motion(self):
+            self._swap_spring.stop()
+            self._swap_base_y = None
+            return
+        self._swap_base_y = new_y
+        self._swap_spring.snap(float(delta), notify=False)
+        self._on_swap_offset(float(delta))
+        self._swap_spring.set_target(0.0)
+
+    def set_expanded(self, expanded, *, animate: bool = True):
+        self.expanded = bool(expanded)
+        self.expand_chevron.set_expanded(self.expanded, animate=animate)
+        self.details_pane.set_expanded(self.expanded, animate=animate and self.isVisible())
         self.resize_content()
 
     def resize_content(self):
@@ -267,7 +293,6 @@ class AccountTaskCard(Card):
         self.viewLayout.activate()
         self.layout().invalidate()
         self.layout().activate()
-        self.setFixedHeight(self.layout().sizeHint().height())
         self.updateGeometry()
 
     def update_result(self, result):
@@ -477,10 +502,16 @@ class MultiAccountConfigTab(CustomTab):
         target = index + delta
         if not (0 <= target < len(self.cards)):
             return
+        other = self.cards[target]
+        old_y_card = card.y()
+        old_y_other = other.y()
         self.cards[index], self.cards[target] = self.cards[target], self.cards[index]
         self.accounts_layout.removeWidget(card)
         self.accounts_layout.insertWidget(target, card)
         self._sync_card_orders()
+        self.accounts_layout.activate()
+        card.animate_from_y(old_y_card)
+        other.animate_from_y(old_y_other)
 
     def remove_account(self, card):
         self.cards.remove(card)

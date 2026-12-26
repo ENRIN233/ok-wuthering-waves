@@ -12,8 +12,8 @@ import re
 import threading
 import time
 
-from PySide6.QtCore import QCoreApplication, QEvent, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QFontMetrics
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFontMetrics
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton,
                                QScrollArea, QSizePolicy, QTableWidgetItem, QVBoxLayout,
                                QWidget)
@@ -26,7 +26,7 @@ from ok.ui.qt.kit.dialogs import Dialog
 from ok.ui.qt.kit.feedback import Pill, StatusDot
 from ok.ui.qt.kit.icons import icon as kit_icon, tinted_icon
 from ok.ui.qt.kit.labels import Label
-from ok.ui.qt.kit.motion import AnimatedStackedWidget
+from ok.ui.qt.kit.motion import AnimatedStackedWidget, RotatingChevron, SlidingIndicator, paint_rounded
 from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
 from ok.ui.qt.kit.switch import Switch
 from ok.ui.qt.kit.table import Table
@@ -401,6 +401,32 @@ class TaskRow(QFrame):
         super().mouseReleaseEvent(event)
 
 
+class _TaskRowsCanvas(QWidget):
+    """Scroll contents hosting task rows and painting a fluid selection pill underneath."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("scrollContents")
+        self.indicator = SlidingIndicator(self, self._rect_for)
+        theme.changed.connect(self.update)
+
+    def _rect_for(self, row: QWidget) -> QRectF:
+        return QRectF(QRect(row.mapTo(self, QPoint(0, 0)), row.size()))
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        rect = self.indicator.rect()
+        if rect is None or rect.isEmpty():
+            return
+        accent = theme.color("accent")
+        dark = theme.is_dark()
+        fill = QColor(accent)
+        fill.setAlphaF(0.16 if dark else 0.12)
+        border = QColor(accent)
+        border.setAlphaF(0.45 if dark else 0.34)
+        paint_rounded(self, rect, 10, fill, border, specular=0.14 if dark else 0.5)
+
+
 class TaskSection(Card):
     """A collapsible card listing task rows; the rows scroll inside it."""
 
@@ -422,8 +448,7 @@ class TaskSection(Card):
         self.icon_label.setFixedSize(20, 20)
         self.title_label = Label(title, "strong")
         self.count_label = Label("", "chip")
-        self.chevron = QLabel()
-        self.chevron.setFixedSize(14, 14)
+        self.chevron = RotatingChevron(expanded=True, parent=self.header)
         header_layout = QHBoxLayout(self.header)
         header_layout.setContentsMargins(14, 0, 14, 0)
         header_layout.setSpacing(10)
@@ -431,7 +456,6 @@ class TaskSection(Card):
             widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             header_layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
         header_layout.addStretch(1)
-        self.chevron.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         header_layout.addWidget(self.chevron)
 
         self.scroll = QScrollArea(self)
@@ -439,13 +463,12 @@ class TaskSection(Card):
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         install_smooth_scroll(self.scroll)
-        contents = QWidget()
-        contents.setObjectName("scrollContents")
-        self.rows_layout = QVBoxLayout(contents)
+        self._canvas = _TaskRowsCanvas()
+        self.rows_layout = QVBoxLayout(self._canvas)
         self.rows_layout.setContentsMargins(6, 6, 6, 6)
         self.rows_layout.setSpacing(2)
         self.rows_layout.addStretch(1)
-        self.scroll.setWidget(contents)
+        self.scroll.setWidget(self._canvas)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -456,6 +479,7 @@ class TaskSection(Card):
         self._refresh_icons()
 
     def set_rows(self, rows) -> None:
+        self._canvas.indicator.set_item(None, animate=False)
         for row in self.rows:
             self.rows_layout.removeWidget(row)
             row.setParent(None)
@@ -465,6 +489,9 @@ class TaskSection(Card):
             self.rows_layout.insertWidget(self.rows_layout.count() - 1, row)
         self.shown = len(self.rows)
         self.count_label.setText(str(len(self.rows)))
+
+    def set_selected_row(self, row, *, animate: bool = True) -> None:
+        self._canvas.indicator.set_item(row, animate=animate)
 
     def set_count_text(self, text: str) -> None:
         if self.count_label.text() != text:
@@ -502,7 +529,7 @@ class TaskSection(Card):
         expanded = self.is_expanded()
         self.scroll.setVisible(expanded)
         set_style_property(self.header, "collapsed", not expanded)
-        self._refresh_icons()
+        self.chevron.set_expanded(expanded)
 
     def _on_header_clicked(self) -> None:
         if self._collapsible:
@@ -518,8 +545,6 @@ class TaskSection(Card):
         source = nav_icon(self._icon_name, trim_transparent=True)
         icon = kit_icon(source, "text", 1.8) if isinstance(source, str) else source
         self.icon_label.setPixmap(icon.pixmap(QSize(20, 20), dpr))
-        chevron = "chevron-up" if self.is_expanded() else "chevron-down"
-        self.chevron.setPixmap(kit_icon(chevron, "text_tertiary", 2).pixmap(QSize(14, 14), dpr))
 
 
 # --- detail -----------------------------------------------------------------------
@@ -647,6 +672,7 @@ class TaskDetail(QWidget):
         self.refresh()
 
     def show_task(self, task, is_trigger: bool) -> None:
+        switching = self.task is not None and task is not None and task is not self.task and self.isVisible()
         self.task = task
         self.is_trigger = is_trigger
         self._last_info_snapshot = None
@@ -665,9 +691,10 @@ class TaskDetail(QWidget):
         self.instructions_button.setVisible(bool(getattr(task, 'instructions', None)))
         self.edit_button.setVisible(bool(getattr(task, 'is_custom', False)))
         self.more_button.setVisible(bool(getattr(task, 'show_create_shortcut', False)))
-        # A running task opens on its live info; otherwise on its settings.
         self._was_running = self._is_running(task)
         self._open_tab("info" if self._was_running else "settings")
+        if switching:
+            self.pages.animate_current()
         self.refresh()
 
     def _is_running(self, task) -> bool:
@@ -722,6 +749,7 @@ class TaskDetail(QWidget):
                                 else _t("TasksPage", "Run task"))
         status = task_status(task, og.executor)
         if status is None:
+            self.status_dot.set_pulsing(False)
             self.status_row.hide()
             return
         text, tone, tooltip = status
@@ -730,6 +758,7 @@ class TaskDetail(QWidget):
         elif tooltip:
             text = f"{text} · {tooltip}"
         self.status_dot.set_tone(tone)
+        self.status_dot.set_pulsing(bool(running and tone == "success"))
         self.status_label.setText(text)
         if tone != self._last_status_tone:
             self._last_status_tone = tone
@@ -1047,14 +1076,18 @@ class TasksPage(QWidget):
         if row is not None:
             row.set_selected(True)
             section = self.trigger_section if row.is_trigger else self.onetime_section
+            other = self.onetime_section if row.is_trigger else self.trigger_section
+            other.set_selected_row(None, animate=False)
+            section.set_selected_row(row, animate=True)
             if scroll_to:
-                # After a filter change the section still has its old height; scroll
-                # once the layout has settled, or the list jumps and springs back.
                 def ensure_selected_visible():
                     if self.selected_task == task and self.rows.get(task) is row and not row.isHidden():
                         section.scroll.ensureWidgetVisible(row)
 
                 QTimer.singleShot(0, row, ensure_selected_visible)
+        else:
+            self.onetime_section.set_selected_row(None, animate=False)
+            self.trigger_section.set_selected_row(None, animate=False)
         self.detail.show_task(task, row.is_trigger if row is not None else False)
 
     def _on_task_event(self, task=None) -> None:

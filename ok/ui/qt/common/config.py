@@ -14,6 +14,8 @@ logger = Logger.get_logger(__name__)
 
 BACKDROPS = ("mica", "acrylic", "none")
 DEFAULT_BACKDROP = "acrylic"
+MOTION_MODES = ("fluid", "reduced")
+DEFAULT_MOTION_MODE = "fluid"
 
 
 class Language(Enum):
@@ -67,6 +69,9 @@ class UiConfig(QObject):
         self.backdrop = str(data.get("backdrop", DEFAULT_BACKDROP if legacy_on else "none")).lower()
         if self.backdrop not in BACKDROPS:
             self.backdrop = DEFAULT_BACKDROP
+        self.motion_mode = str(data.get("motion", DEFAULT_MOTION_MODE)).lower()
+        if self.motion_mode not in MOTION_MODES:
+            self.motion_mode = DEFAULT_MOTION_MODE
 
     def _read(self) -> dict:
         try:
@@ -84,7 +89,7 @@ class UiConfig(QObject):
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             with open(self.path, "w", encoding="utf-8") as file:
                 json.dump({"language": serialize_language(self.language), "theme": self.theme_mode,
-                           "backdrop": self.backdrop}, file, indent=4)
+                           "backdrop": self.backdrop, "motion": self.motion_mode}, file, indent=4)
         except OSError as error:
             logger.error(f"Failed to save {self.path}", error)
 
@@ -108,6 +113,14 @@ class UiConfig(QObject):
         if backdrop == self.backdrop or backdrop not in BACKDROPS:
             return
         self.backdrop = backdrop
+        self.save()
+        self.theme_changed.emit()
+
+    def set_motion_mode(self, motion: str) -> None:
+        motion = str(getattr(motion, "value", motion) or "").lower()
+        if motion == self.motion_mode or motion not in MOTION_MODES:
+            return
+        self.motion_mode = motion
         self.save()
         self.theme_changed.emit()
 

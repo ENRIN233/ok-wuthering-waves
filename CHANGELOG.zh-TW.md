@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 3.9.48-beta.1 (2026-12-26)
+- Apple-design 流體動效、玻璃材質與單頂欄殼層重構測試版（26 個檔案；不建置發行包，請在啟動器／關於頁開啟「檢查測試版本」取得）：新增 `spring.py`（解析解阻尼彈簧、單一閒置停表 `FrameClock` 與戰鬥後台零開銷避讓）及 `surface.py`（頂部高光邊、9-Patch 柔影快取與滾動漸顯頂線）；升級 `theme.py`/`qss.py`/`labels.py`/`config.py`（曜石玻璃／凝脂白瓷 5 層縱深、光學字距、等寬數字與 `fluid`/`reduced` 動效設定）；全面觸覺化 `motion.py`/`smooth_scroll.py`/`buttons.py`/`switch.py`/`dialogs.py`/`popover.py`/`feedback.py`/`tabs.py`（移除 `QGraphicsOpacityEffect`、支援 Switch 拖曳與 Toast 上滑關閉）；重構通頂側欄 + 單行 `52px` 頂欄 + 靈動運行島與 `160ms` 主題融變；精修 `tasks_page.py`、`settings_page.py`、`log_page.py`、`EndgameTab.py`、`RecorderTab.py`、`MultiAccountConfigTab.py` 與 `character_code/tab.py`；同步修復 `FrameClock` 重入丟幀、`StatusDot` 最小化跳過重繪、側欄品牌雙行排版與 `RunBar` 寬度裁切（20 彈簧 `0.0506 ms/幀`，陰影快取 `49/50` 命中）。
+
 ## 3.9.47-beta.1 (2026-12-24)
 - UI 效能與動效流暢度最佳化測試版（不建置發行包，請在啟動器／關於頁開啟「檢查測試版本」取得）：復用 `EndgameTab` 配隊表下拉控制項並修復 `ChainPopover` 樣式覆蓋（6 行重排 `77.1ms -> 0.7ms`）、三彈窗改於初始化與換主題套用 QSS、僅刷新可見且有變化的狀態文字；`RecorderTab` 加入 `max_ends` 二分篩選、快取裁剪路徑與字型、`LapStrip` `9px` 局部重繪、`NowPanel` HTML 判等去重與 `export_usage()` 降頻至 `20s`；`MultiAccountConfigTab` 動態輪詢（`1000ms/2000ms`）與表格髒檢查；`table.py` 局部懸停重繪與表頭路徑快取；`smooth_scroll.py` 啟用 `PreciseTimer` 與螢幕更新率自適應；`inputs.py` 統一 `OutQuart` 與 popup 守衛；`OverlayWidget.py` 閒置跳過冗餘重繪。
 

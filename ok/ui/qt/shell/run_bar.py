@@ -1,9 +1,10 @@
-"""The run bar under the main window's title bar.
+"""Dynamic Run Island: unified floating glass control capsule in the single top bar.
 
-Left: the game connection pill, which opens :class:`ConnectionPopover`.
-Right: what the executor is doing and the one executor button, bound to the
-Start/Stop hotkey (F11 by default). Running a single task happens from the
-task pages; this bar never starts a specific task.
+Left cluster: live game connection pill (pulsing status dot, resolution, capture/input chips),
+opening :class:`ConnectionPopover` right underneath.
+Center cluster: spring-morphing live telemetry (launching spinner, active task + tabular
+elapsed timer, queue badge, or alert tone).
+Right cluster: concentric primary/secondary executor button bound to the Start/Stop hotkey.
 """
 
 import time
@@ -11,14 +12,15 @@ from ctypes import byref, windll, wintypes
 from dataclasses import dataclass
 
 from PySide6.QtCore import QCoreApplication, QSize, Qt, QTimer, Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QSizePolicy, QWidget
 
 from ok import Handler
 from ok.ui.qt.Communicate import communicate
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.feedback import Pill, ProgressRing, StatusDot
-from ok.ui.qt.kit.icons import icon as kit_icon
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.motion import RotatingChevron
+from ok.ui.qt.kit.spring import SPRING_FLUID, Spring
 from ok.ui.qt.kit.theme import set_style_property, theme
 from ok.ui.qt.shell.connection import ConnectionPopover
 from ok.util.logger import Logger
@@ -42,7 +44,6 @@ def format_elapsed(seconds: float) -> str:
 
 def game_display_name(config) -> str:
     """The translated ``game_name`` config, or a generic "Game"."""
-
     from ok import og
 
     name = (config or {}).get('game_name')
@@ -53,25 +54,20 @@ def game_display_name(config) -> str:
 
 @dataclass
 class RunState:
-    """What the right side of the run bar shows."""
+    """What the right/telemetry side of the Dynamic Run Island shows."""
 
     button: str  # "start", "pause", "cancel" or "disabled"
     button_text: str = ""
     message: str = ""
-    tone: str = "neutral"  # tone of the message text
-    task: object = None  # the one-time task being run, if any
+    tone: str = "neutral"
+    task: object = None
     queued: int = 0
     starting: bool = False
 
 
 def compute_run_state(executor, device_manager, starting: bool = False, game_name: str = "Game",
                       app_name: str = "") -> RunState:
-    """The run bar state; the button text names what it acts on.
-
-    Stopped with the game closed, Start launches the game, so it reads
-    "Start <game>". Otherwise the button starts or pauses the app.
-    """
-
+    """The run bar state; the button text names what it acts on."""
     start_app = _t("RunBar", "Start {name}").format(name=app_name).strip()
     pause_app = _t("RunBar", "Pause {name}").format(name=app_name).strip()
     owner = getattr(executor, 'exclusive_owner', None)
@@ -103,50 +99,42 @@ def compute_run_state(executor, device_manager, starting: bool = False, game_nam
 
 
 class ConnectionPill(QPushButton):
-    """Status dot, game name, resolution and the capture/interaction methods."""
+    """Concentric left capsule: live pulsing dot, game title, resolution, chips and rotating chevron."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._last_device_state = None
         self._state_applied = False
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedHeight(40)
+        self.setFixedHeight(32)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        self.dot = StatusDot("neutral")
-        self.name_label = Label("", "strong")
-        self.resolution_label = Label("", "caption")
-        self.capture_chip = Label("", "chip")
-        self.interaction_chip = Label("", "chip")
-        self.chevron = QLabel()
-        self.chevron.setFixedSize(14, 14)
-        for widget in (self.dot, self.name_label, self.resolution_label, self.capture_chip, self.interaction_chip,
-                       self.chevron):
+        self.dot = StatusDot("neutral", self)
+        self.name_label = Label("", "strong", self)
+        self.resolution_label = Label("", "caption", self, tabular=True)
+        self.capture_chip = Label("", "chip", self)
+        self.interaction_chip = Label("", "chip", self)
+        self.chevron = RotatingChevron(expanded=False, parent=self, collapsed_angle=0.0, expanded_angle=180.0)
+        for widget in (self.dot, self.name_label, self.resolution_label, self.capture_chip, self.interaction_chip):
             widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(12, 0, 12, 0)
-        layout.setSpacing(10)
+        layout.setContentsMargins(10, 0, 10, 0)
+        layout.setSpacing(8)
         layout.addWidget(self.dot)
         layout.addWidget(self.name_label)
         layout.addWidget(self.resolution_label)
         layout.addWidget(self.capture_chip, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.interaction_chip, 0, Qt.AlignmentFlag.AlignVCenter)
-        layout.addWidget(self.chevron)
-        theme.changed.connect(self._refresh_chevron)
+        layout.addWidget(self.chevron, 0, Qt.AlignmentFlag.AlignVCenter)
         self.set_open(False)
 
     def set_open(self, open_: bool) -> None:
         set_style_property(self, "open", open_)
-        self._refresh_chevron()
-
-    def _refresh_chevron(self) -> None:
-        # The popover opens downward from the toolbar.
-        name = "chevron-up" if self.property("open") else "chevron-down"
-        self.chevron.setPixmap(kit_icon(name, "text_tertiary", 2).pixmap(QSize(14, 14), self.devicePixelRatioF()))
+        self.chevron.set_expanded(open_)
 
     def sizeHint(self) -> QSize:
         return QSize(self.layout().sizeHint().width(), self.height())
 
-    def update_from(self, device_manager) -> None:
+    def update_from(self, device_manager, *, active_running: bool = False) -> None:
         device = device_manager.get_preferred_device() if device_manager else None
         if device is None:
             state_key = None
@@ -163,6 +151,10 @@ class ConnectionPill(QPushButton):
                 if is_win else None
             ) or '')
             state_key = (connected, name, resolution, capture, interaction)
+
+        pulsing = bool(state_key and state_key[0] and active_running)
+        self.dot.set_pulsing(pulsing)
+
         if self._state_applied and state_key == self._last_device_state:
             return
         self._state_applied = True
@@ -185,18 +177,22 @@ class ConnectionPill(QPushButton):
 
 
 class RunBar(QFrame):
-    """Connection pill, executor status and the executor button."""
+    """Dynamic Run Island capsule: connection pill, spring-morphing live telemetry, and executor button."""
 
-    HEIGHT = 52
+    HEIGHT = 38
     toggle_requested = Signal()
 
     def __init__(self, exit_event, parent=None):
         super().__init__(parent)
         from ok import og
+        self.setProperty("island", True)
         self.setFixedHeight(self.HEIGHT)
+        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         self._starting = False
         self._launch_deadline = 0.0
         self._state = None
+        self._has_telemetry = False
+        self._last_render_sig = None
         self._last_message_tone = object()
 
         self.connection_pill = ConnectionPill(self)
@@ -205,27 +201,55 @@ class RunBar(QFrame):
         self.popover.closed.connect(lambda: self.connection_pill.set_open(False))
         self.popover.changed.connect(self.refresh)
 
-        self.ring = ProgressRing(18)
-        self.task_label = Label("", "strong")
-        self.elapsed_label = Label("", "mono")
-        self.cancel_task_button = Button(icon="x", variant="subtle", size="small")
+        self._divider = QFrame(self)
+        self._divider.setObjectName("navSeparator")
+        self._divider.setFixedSize(1, 18)
+
+        # Spring-morphing center telemetry chamber
+        self._telemetry_clip = QWidget(self)
+        self._telemetry_inner = QWidget(self._telemetry_clip)
+        t_layout = QHBoxLayout(self._telemetry_inner)
+        t_layout.setContentsMargins(6, 0, 4, 0)
+        t_layout.setSpacing(8)
+
+        self.ring = ProgressRing(16, parent=self._telemetry_inner)
+        self.task_label = Label("", "strong", self._telemetry_inner)
+        self.elapsed_label = Label("", "mono", self._telemetry_inner, tabular=True)
+        self.cancel_task_button = Button(icon="x", variant="subtle", size="small", parent=self._telemetry_inner)
+        self.cancel_task_button.setObjectName("islandCancelBtn")
+        self.cancel_task_button.setProperty("capsule", True)
+        self.cancel_task_button.setFixedSize(24, 24)
         self.cancel_task_button.setToolTip(_t("RunBar", "Cancel this task"))
         self.cancel_task_button.clicked.connect(self._cancel_task)
-        self.queue_pill = Pill("", "neutral")
-        self.message_label = Label("", "secondary")
-        self.executor_button = Button("", "power", "tonal")
+        self.queue_pill = Pill("", "accent", self._telemetry_inner)
+        self.message_label = Label("", "secondary", self._telemetry_inner)
+        for widget in (self.ring, self.task_label, self.elapsed_label, self.cancel_task_button,
+                       self.queue_pill, self.message_label):
+            t_layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self._telemetry_spring = Spring(
+            0.0,
+            SPRING_FLUID,
+            on_update=self._on_telemetry_width,
+            owner=self._telemetry_clip,
+        )
+        self._telemetry_clip.setFixedWidth(0)
+        self._telemetry_clip.hide()
+
+        self.executor_button = Button("", "power", "primary", size="small", parent=self)
+        self.executor_button.setProperty("capsule", True)
+        self.executor_button.setFixedHeight(30)
         self.executor_button.clicked.connect(self.toggle_executor)
         self.toggle_requested.connect(self.toggle_executor)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 0, 12, 0)
-        layout.setSpacing(12)
-        layout.addWidget(self.connection_pill)
-        layout.addStretch(1)
-        for widget in (self.ring, self.task_label, self.elapsed_label, self.cancel_task_button, self.queue_pill,
-                       self.message_label):
-            layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
-        layout.addWidget(self.executor_button)
+        layout.setContentsMargins(4, 3, 4, 3)
+        layout.setSpacing(6)
+        layout.addWidget(self.connection_pill, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(self._divider, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(self._telemetry_clip, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(self.executor_button, 0, Qt.AlignmentFlag.AlignVCenter)
+
         theme.install(self)
         theme.changed.connect(self._on_theme_changed)
 
@@ -247,6 +271,54 @@ class RunBar(QFrame):
         self.handler.post(self._check_hotkey, 0.1)
         self.refresh()
 
+    def _compute_max_telemetry(self) -> int:
+        win = self.window()
+        if win is None or win is self or win.width() < 600:
+            return 420
+        avail = win.width() - 220 - 160 - self.connection_pill.sizeHint().width() - self.executor_button.sizeHint().width() - 48
+        return max(160, min(420, avail))
+
+    def _on_telemetry_width(self, value: float) -> None:
+        w = max(0, round(value))
+        self._telemetry_clip.setFixedWidth(w)
+        self._telemetry_clip.setVisible(w > 1)
+        inner_w = max(w, self._telemetry_inner.layout().sizeHint().width())
+        self._telemetry_inner.setGeometry(0, 0, inner_w, self.HEIGHT - 6)
+        self.updateGeometry()
+
+    def _morph_telemetry(self, has_telemetry: bool) -> None:
+        self._has_telemetry = bool(has_telemetry)
+        if not has_telemetry:
+            self._telemetry_spring.set_target(0.0)
+            return
+        self._telemetry_inner.layout().activate()
+        max_tele = self._compute_max_telemetry()
+        natural_w = self._telemetry_inner.layout().sizeHint().width()
+        want_w = max(0, min(max_tele, natural_w))
+        if natural_w > max_tele:
+            overflow = natural_w - max_tele
+            for lbl in (self.message_label, self.task_label):
+                if lbl.isVisible() and overflow > 0:
+                    lw = max(60, lbl.sizeHint().width() - overflow)
+                    lbl.setMaximumWidth(lw)
+                    overflow = max(0, natural_w - max_tele - (lbl.sizeHint().width() - lw))
+            self._telemetry_inner.layout().activate()
+            want_w = max(0, min(max_tele, self._telemetry_inner.layout().sizeHint().width()))
+        else:
+            for lbl in (self.message_label, self.task_label):
+                if lbl.maximumWidth() != 16777215:
+                    lbl.setMaximumWidth(16777215)
+        if want_w > 0 and not self._telemetry_clip.isVisible():
+            self._telemetry_clip.setFixedHeight(self.HEIGHT - 6)
+            self._telemetry_clip.show()
+        self._telemetry_inner.setGeometry(0, 0, want_w, self.HEIGHT - 6)
+        self._telemetry_spring.set_target(float(want_w))
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._has_telemetry:
+            self._morph_telemetry(True)
+
     # --- state ----------------------------------------------------------------
 
     def hotkey(self) -> str:
@@ -263,12 +335,32 @@ class RunBar(QFrame):
         from ok import og
         state = self._compute_state()
         self._state = state
-        self.connection_pill.update_from(og.device_manager)
-
         running_task = state.task is not None
+        active_running = state.button == "pause" and state.tone != "danger"
+        self.connection_pill.update_from(og.device_manager, active_running=active_running)
+
+        elapsed_str = ""
+        task_name = ""
+        if running_task:
+            task_name = og.app.tr(state.task.name)
+            started = getattr(state.task, 'start_time', 0) or 0
+            elapsed_str = format_elapsed(time.time() - started) if started else ""
+        elif state.starting:
+            left = max(0, self._launch_deadline - time.time())
+            elapsed_str = format_elapsed(left)
+
+        hk = self.hotkey() if state.button != "cancel" else ""
+        render_sig = (
+            state.button, state.button_text, state.message, state.tone,
+            running_task, task_name, elapsed_str, state.queued, state.starting, hk,
+        )
+        if render_sig == self._last_render_sig:
+            return
+        self._last_render_sig = render_sig
+
         self.ring.setVisible(state.starting)
         self.task_label.setVisible(running_task)
-        self.elapsed_label.setVisible(running_task or state.starting)
+        self.elapsed_label.setVisible((running_task and bool(elapsed_str)) or state.starting)
         self.cancel_task_button.setVisible(running_task)
         self.queue_pill.setVisible(running_task and state.queued > 0)
         self.message_label.setVisible(bool(state.message))
@@ -277,14 +369,17 @@ class RunBar(QFrame):
             self._last_message_tone = state.tone
             self.message_label.setStyleSheet(
                 "" if state.tone == "neutral" else f"color: {theme.color(state.tone).name()};")
+
         if running_task:
-            self.task_label.setText(og.app.tr(state.task.name))
-            started = getattr(state.task, 'start_time', 0) or 0
-            self.elapsed_label.setText(format_elapsed(time.time() - started) if started else "")
-            self.queue_pill.setText(_t("RunBar", "+{count} queued").format(count=state.queued))
+            self.task_label.setText(task_name)
+            self.elapsed_label.setText(elapsed_str)
+            if state.queued > 0:
+                self.queue_pill.setText(_t("RunBar", "+{count} queued").format(count=state.queued))
         elif state.starting:
-            left = max(0, self._launch_deadline - time.time())
-            self.elapsed_label.setText(format_elapsed(left))
+            self.elapsed_label.setText(elapsed_str)
+
+        has_telemetry = bool(running_task or state.starting or state.message)
+        self._morph_telemetry(has_telemetry)
 
         button = self.executor_button
         button.setEnabled(state.button != "disabled")
@@ -297,16 +392,17 @@ class RunBar(QFrame):
             button.set_variant("tonal")
         elif state.button == "pause":
             button.set_icon("pause")
-            button.set_variant("secondary")
+            button.set_variant("tonal" if running_task else "secondary")
         else:
             button.set_icon("x")
             button.set_variant("secondary")
-        button.set_hint(self.hotkey() if state.button != "cancel" else "")
+        button.set_hint(hk)
         button.setToolTip(_t("RunBar", "Launches the game if needed, then runs triggers and queued tasks")
                           if state.button == "start" else "")
 
     def _on_theme_changed(self) -> None:
         self._last_message_tone = object()
+        self._last_render_sig = None
         self.refresh()
 
     def _on_timer_tick(self) -> None:
@@ -320,24 +416,26 @@ class RunBar(QFrame):
     def _on_devices(self, finished=True) -> None:
         if self.popover.isVisible():
             self.popover.refresh(finished)
+        self._last_render_sig = None
         self.refresh()
 
     def _on_starting(self, done, error, seconds_left) -> None:
         self._starting = not done
         if not done:
             self._launch_deadline = time.time() + (seconds_left or 0)
+        self._last_render_sig = None
         self.refresh()
 
     # --- actions --------------------------------------------------------------
 
     def toggle_popover(self) -> None:
-        if not self.popover.isVisible():
+        if not self.popover.isVisible() or self.popover._closing:
             self.popover.refresh()
             self.connection_pill.set_open(True)
-        self.popover.toggle(self.connection_pill, above=False)
+        self.popover.toggle(self, above=False)
 
     def open_popover(self) -> None:
-        if not self.popover.isVisible():
+        if not self.popover.isVisible() or self.popover._closing:
             self.toggle_popover()
 
     def toggle_executor(self) -> None:
@@ -355,9 +453,10 @@ class RunBar(QFrame):
     def _cancel_task(self) -> None:
         from ok import og
         og.executor.stop_current_task()
+        self._last_render_sig = None
         self.refresh()
 
-    # --- global hotkey (runs on the handler thread) ----------------------------
+    # --- global hotkey (runs on the handler thread) ---------------------------
 
     def dispose(self) -> None:
         """Release the hotkey and stop polling so a replacement run bar can bind it."""
@@ -366,7 +465,6 @@ class RunBar(QFrame):
         self.handler.join(1)
 
     def _release_hotkey(self) -> None:
-        # The hotkey belongs to the thread that registered it, so release it there.
         windll.user32.UnregisterHotKey(None, HOTKEY_ID)
         self.handler.stop()
 
@@ -377,7 +475,7 @@ class RunBar(QFrame):
             self.current_hotkey = new_hotkey
         msg = wintypes.MSG()
         if windll.user32.PeekMessageW(byref(msg), None, 0, 0, 1):
-            if msg.message == 0x0312 and msg.wParam == HOTKEY_ID:  # WM_HOTKEY
+            if msg.message == 0x0312 and msg.wParam == HOTKEY_ID:
                 logger.debug(f'hotkey pressed {msg}')
                 self.toggle_requested.emit()
         self.handler.post(self._check_hotkey, 0.1)

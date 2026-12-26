@@ -41,6 +41,7 @@ from ok.ui.qt.kit.icons import icon as kit_icon
 from ok.ui.qt.kit.inputs import ComboBox
 from ok.ui.qt.kit.labels import Label as BodyLabel
 from ok.ui.qt.kit.motion import AnimatedStackedWidget
+from ok.ui.qt.kit.spring import SPRING_MICRO, SPRING_SNAPPY, Spring
 from ok.ui.qt.kit.tabs import TabStrip
 from ok.ui.qt.kit.theme import MONO_FONT_FAMILY, rgba, theme
 
@@ -145,6 +146,10 @@ class TimelineCanvas(QWidget):
         self.run = None
         self.lanes = []
         self.pps = 60.0
+        self._target_pps = 60.0
+        self._zoom_anchor_t = 0.0
+        self._zoom_anchor_offset = 0.0
+        self._zoom_spring = Spring(60.0, SPRING_SNAPPY, on_update=self._on_zoom_step, owner=self)
         self.cursor_t = None
         self.dark = False
         self.full = False
@@ -236,17 +241,34 @@ class TimelineCanvas(QWidget):
         width = max(vw, int(self.label_w + max(1.0, duration) * self.pps + 60))
         self.resize(width, int(height))
 
-    def set_zoom(self, pps, anchor_t=None):
+    def _apply_pps(self, pps, anchor_t, offset):
+        bar = self.scroll_area.horizontalScrollBar()
+        self.pps = max(5.0, min(2000.0, float(pps)))
+        self._resize()
+        bar.setValue(int(self.x_at(anchor_t) - offset))
+        self.update()
+        self._emit_view()
+
+    def _on_zoom_step(self, pps):
+        self._apply_pps(pps, self._zoom_anchor_t, self._zoom_anchor_offset)
+
+    def set_zoom(self, pps, anchor_t=None, *, animate=False):
         bar = self.scroll_area.horizontalScrollBar()
         viewport = self.scroll_area.viewport().width()
         if anchor_t is None:
             anchor_t = self.t_at(bar.value() + self.label_w + (viewport - self.label_w) / 2)
         offset = self.x_at(anchor_t) - bar.value()
-        self.pps = max(5.0, min(2000.0, pps))
-        self._resize()
-        bar.setValue(int(self.x_at(anchor_t) - offset))
-        self.update()
-        self._emit_view()
+        clamped = max(5.0, min(2000.0, float(pps)))
+        self._target_pps = clamped
+        self._zoom_anchor_t = anchor_t
+        self._zoom_anchor_offset = offset
+        if not animate or not self.isVisible():
+            self._zoom_spring.snap(clamped, notify=False)
+            self._apply_pps(clamped, anchor_t, offset)
+            return
+        if not self._zoom_spring.is_running():
+            self._zoom_spring.snap(self.pps, notify=False)
+        self._zoom_spring.set_target(clamped)
 
     def visible_range(self):
         bar = self.scroll_area.horizontalScrollBar()
@@ -753,7 +775,8 @@ class TimelineCanvas(QWidget):
     def wheelEvent(self, event):
         if event.modifiers() & Qt.ControlModifier:
             factor = 1.25 if event.angleDelta().y() > 0 else 0.8
-            self.set_zoom(self.pps * factor, self.t_at(event.position().x()))
+            base_pps = self._target_pps if self._zoom_spring.is_running() else self.pps
+            self.set_zoom(base_pps * factor, self.t_at(event.position().x()), animate=True)
             event.accept()
             return
         super().wheelEvent(event)
@@ -827,6 +850,9 @@ class FrameView(QWidget):
         self._minimap_drag = False
         self._clip_cache = (None, None)
         self._overlay_fonts = None
+        self._minimap_alpha = 0.0
+        self._minimap_shown = False
+        self._minimap_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_minimap_alpha, owner=self)
         self.setMinimumSize(320, 180)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMouseTracking(True)
@@ -1026,6 +1052,10 @@ class FrameView(QWidget):
         if event.type() in (event.Type.FontChange, event.Type.DevicePixelRatioChange):
             self._overlay_fonts = None
 
+    def _on_minimap_alpha(self, value: float):
+        self._minimap_alpha = max(0.0, min(1.0, float(value)))
+        self.update()
+
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
@@ -1034,6 +1064,10 @@ class FrameView(QWidget):
         painter.setClipPath(self._stage_clip(stage_rect))
         painter.fillRect(self.rect(), QColor(STAGE_BG))
         target = self.image_rect()
+        want_mini = target is not None and self.zoom > 1.001
+        if want_mini != self._minimap_shown:
+            self._minimap_shown = want_mini
+            self._minimap_spring.set_target(1.0 if want_mini else 0.0)
         if target is None:
             cam = kit_icon('camera', 'text_tertiary').pixmap(QSize(32, 32), self.devicePixelRatioF())
             cx = (self.width() - 32) / 2
@@ -1046,14 +1080,24 @@ class FrameView(QWidget):
             painter.drawImage(target, self.image)
             if self.source_w and self.show_boxes:
                 self._paint_boxes(painter, target)
-            if self.zoom > 1.0:
+            if self._minimap_alpha > 0.01:
+                painter.save()
+                painter.setOpacity(self._minimap_alpha)
                 self._paint_minimap(painter)
+                painter.restore()
         if self.show_overlay and (self.overlay or self.frame_note):
             self._paint_overlay(painter)
         painter.setClipping(False)
+        border_rect = stage_rect.adjusted(0.5, 0.5, -0.5, -0.5)
         painter.setPen(QPen(theme.color('border'), 1))
         painter.setBrush(Qt.NoBrush)
-        painter.drawRoundedRect(stage_rect.adjusted(0.5, 0.5, -0.5, -0.5), 10.0, 10.0)
+        painter.drawRoundedRect(border_rect, 10.0, 10.0)
+        # Subtle top cinema stage specular rim
+        rim = QLinearGradient(border_rect.left(), border_rect.top(), border_rect.left(), border_rect.top() + 36.0)
+        rim.setColorAt(0.0, QColor(255, 255, 255, 26))
+        rim.setColorAt(1.0, QColor(255, 255, 255, 0))
+        painter.setPen(QPen(rim, 1.0))
+        painter.drawRoundedRect(border_rect.adjusted(0.5, 0.5, -0.5, -0.5), 9.5, 9.5)
 
     def _paint_minimap(self, painter):
         mini = self.minimap_rect()

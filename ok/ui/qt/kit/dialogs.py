@@ -1,14 +1,16 @@
-from PySide6.QtCore import QEasingCurve, QEvent, QEventLoop, QPoint, QSize, Qt, QVariantAnimation, Signal
-from PySide6.QtGui import QPainter
-from PySide6.QtWidgets import QFrame, QGraphicsOpacityEffect, QHBoxLayout, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtCore import QEvent, QEventLoop, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.spring import SPRING_SNAPPY, Spring
+from ok.ui.qt.kit.surface import paint_ambient_shadow
 from ok.ui.qt.kit.theme import theme
 
 
 class DialogPanel(QFrame):
-    """The card that holds a dialog's content."""
+    """The elevated glass card that holds a dialog's content."""
 
 
 class _MessageScrollArea(QScrollArea):
@@ -28,14 +30,11 @@ class _MessageScrollArea(QScrollArea):
 
 
 class Dialog(QWidget):
-    """A modal dialog drawn inside its window over a dimmed backdrop.
+    """A modal dialog drawn inside its window over a spring-dimmed backdrop with 9-slice shadow.
 
-    Put custom content in :attr:`body`. :meth:`exec` blocks until the dialog
-    is accepted (OK, Enter) or rejected (Cancel, Esc, backdrop click) and
-    returns ``True`` when accepted.
-
-    With ``min_width`` set, Qt chooses the width within the configured bounds.
-    With ``scroll_message`` enabled, only the message scrolls when space runs out.
+    Uses zero ``QGraphicsOpacityEffect`` offscreen buffers: the backdrop scrim,
+    ambient drop shadow, and panel position interpolate together on a critically
+    damped spring.
     """
 
     accepted = Signal()
@@ -50,8 +49,9 @@ class Dialog(QWidget):
         self._loop = None
         self._width = width
         self._min_width = min_width
-        # Key of the button that closed the dialog: "ok", "cancel" or an add_button key.
         self.choice = None
+        self._progress = 1.0
+        self._target_panel_y = 0
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
         self.panel = DialogPanel(self)
@@ -92,14 +92,13 @@ class Dialog(QWidget):
         layout.addSpacing(4)
         layout.addLayout(buttons)
 
-        self._enter_anim = QVariantAnimation(self)
-        self._enter_anim.setDuration(140)
-        self._enter_anim.setEasingCurve(QEasingCurve.Type.OutQuart)
-        self._enter_anim.setStartValue(0.0)
-        self._enter_anim.setEndValue(1.0)
-        self._enter_anim.valueChanged.connect(self._step_enter)
-        self._enter_anim.finished.connect(self._settle_enter)
-        self._target_panel_y = 0
+        self._enter_spring = Spring(
+            1.0,
+            SPRING_SNAPPY,
+            on_update=self._step_enter,
+            on_rest=self._settle_enter,
+            owner=self,
+        )
 
         window.installEventFilter(self)
         theme.install(self)
@@ -110,7 +109,6 @@ class Dialog(QWidget):
 
     def add_button(self, key: str, text: str, variant: str = "secondary") -> Button:
         """Add a button left of Cancel; clicking it rejects with ``choice == key``."""
-
         button = Button(text, variant=variant, parent=self.panel)
         button.clicked.connect(lambda: self._finish(False, key))
         self._buttons.insertWidget(1, button)
@@ -123,24 +121,21 @@ class Dialog(QWidget):
     def result(self) -> bool:
         return self._result
 
-    def _step_enter(self, value) -> None:
-        progress = float(value)
-        effect = self.panel.graphicsEffect()
-        if isinstance(effect, QGraphicsOpacityEffect):
-            effect.setOpacity(0.15 + 0.85 * progress)
-        self.panel.move(self.panel.x(), round(self._target_panel_y + (1.0 - progress) * 10))
+    def _step_enter(self, value: float) -> None:
+        progress = max(0.0, min(1.2, float(value)))
+        self._progress = progress
+        self.panel.move(self.panel.x(), round(self._target_panel_y + (1.0 - progress) * 12.0))
+        self.update()
 
     def _settle_enter(self) -> None:
+        self._progress = 1.0
         self.panel.move(self.panel.x(), self._target_panel_y)
-        if isinstance(self.panel.graphicsEffect(), QGraphicsOpacityEffect):
-            self.panel.setGraphicsEffect(None)
+        self.update()
 
     def open(self) -> None:
         self._result = False
         self.choice = None
-        self._enter_anim.stop()
-        # Subclasses (e.g. WorkshopDialog, ImportTeamDialog) may set a larger
-        # panel width via self.panel.setFixedWidth(...) after __init__.
+        self._enter_spring.stop()
         if self._min_width is None:
             fixed = self.panel.minimumWidth()
             if fixed == self.panel.maximumWidth() and fixed > self._width:
@@ -150,10 +145,9 @@ class Dialog(QWidget):
         self.show()
         self.raise_()
         self.ok_button.setFocus()
-        if self.panel.graphicsEffect() is None:
-            self.panel.setGraphicsEffect(QGraphicsOpacityEffect(self.panel))
+        self._enter_spring.snap(0.0, notify=False)
         self._step_enter(0.0)
-        self._enter_anim.start()
+        self._enter_spring.set_target(1.0)
 
     def exec(self) -> bool:
         self.open()
@@ -170,9 +164,7 @@ class Dialog(QWidget):
         self._finish(False, "cancel")
 
     def _finish(self, result: bool, choice: str = None) -> None:
-        self._enter_anim.stop()
-        if isinstance(self.panel.graphicsEffect(), QGraphicsOpacityEffect):
-            self.panel.setGraphicsEffect(None)
+        self._enter_spring.stop()
         if not self.isVisible() and self._loop is None:
             return
         self._result = result
@@ -195,7 +187,6 @@ class Dialog(QWidget):
             has_message = not self.message_label.isHidden()
             self._message_scroll.setVisible(has_message)
             if has_message:
-                # Measure the rest of the panel before assigning space to the message.
                 self._message_scroll.setMaximumHeight(0)
                 self.panel.adjustSize()
                 self._message_scroll.setMaximumHeight(max(0, self.height() - 2 * margin - self.panel.height()))
@@ -215,7 +206,6 @@ class Dialog(QWidget):
             else:
                 self.accept()
         elif event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            # A disabled OK means the dialog is not ready to be accepted.
             if self.ok_button.isEnabled():
                 self.accept()
         else:
@@ -228,12 +218,24 @@ class Dialog(QWidget):
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
-        painter.fillRect(self.rect(), theme.color("scrim"))
+        scrim = QColor(theme.color("scrim"))
+        p = max(0.0, min(1.0, self._progress))
+        scrim.setAlpha(round(scrim.alpha() * p))
+        painter.fillRect(self.rect(), scrim)
+        if self.panel.isVisible():
+            shadow_alpha = round((112 if theme.is_dark() else 52) * p)
+            paint_ambient_shadow(
+                painter,
+                QRectF(self.panel.geometry()),
+                16.0,
+                spread=26,
+                alpha=shadow_alpha,
+                y_offset=7.0,
+            )
 
 
 def confirm(parent: QWidget, title: str, message: str = None, ok_text: str = None, danger: bool = False) -> bool:
     """Ask a yes/no question in ``parent``'s window and wait for the answer."""
-
     dialog = Dialog(parent, title, message, ok_text=ok_text, danger=danger)
     try:
         return dialog.exec()

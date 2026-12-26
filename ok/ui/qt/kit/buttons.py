@@ -1,8 +1,9 @@
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy
 
 from ok.ui.qt.kit.icons import icon as kit_icon
+from ok.ui.qt.kit.spring import SPRING_MICRO, Spring
 from ok.ui.qt.kit.theme import set_style_property, theme
 
 VARIANTS = ("secondary", "primary", "tonal", "subtle", "danger")
@@ -12,7 +13,7 @@ _ICON_COLOR = {"primary": "on_accent", "danger": "danger"}
 
 
 class Button(QPushButton):
-    """A push button with an optional icon and keyboard hint badge.
+    """A push button with pointer-down tactile compression, hover sheen, icon and kbd hint.
 
     ``icon`` is a bundled icon name or a QIcon. Text, icon and hint are laid
     out by the button itself so the hint can sit beside the text.
@@ -28,6 +29,8 @@ class Button(QPushButton):
         self._variant = variant
         self._size = size
         self._icon_source = None
+        self._press_p = 0.0
+        self._hover_p = 0.0
         self.setProperty("variant", variant)
         self.setProperty("size", size)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -39,7 +42,6 @@ class Button(QPushButton):
         self._text_label.setObjectName("buttonText")
         self._hint_label = QLabel(self)
         self._hint_label.setProperty("role", "kbd")
-        # A fixed box with centered text; padding alone sits the monospace glyphs high.
         self._hint_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._hint_label.setFixedHeight(20 if size == "normal" else 18)
         for label in (self._icon_label, self._text_label, self._hint_label):
@@ -48,7 +50,6 @@ class Button(QPushButton):
         height, padding, _ = SIZES[size]
         layout = QHBoxLayout(self)
         layout.setContentsMargins(padding, 0, padding, 0)
-        # Glyphs leave a few pixels of air inside their box, so this reads wider than it is.
         layout.setSpacing(5)
         layout.addStretch(1)
         layout.addWidget(self._icon_label)
@@ -57,10 +58,63 @@ class Button(QPushButton):
         layout.addStretch(1)
         self.setFixedHeight(height)
 
+        self._press_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_press_step, owner=self)
+        self._hover_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_hover_step, owner=self)
+        self.pressed.connect(lambda: self._press_spring.set_target(1.0))
+        self.released.connect(lambda: self._press_spring.set_target(0.0))
+
         self.setText(text)
         self.set_hint(hint)
         self.set_icon(icon)
         theme.changed.connect(self._refresh_icon)
+
+    def _on_press_step(self, value: float) -> None:
+        self._press_p = float(value)
+        self._sync_press_margins()
+        self.update()
+
+    def _on_hover_step(self, value: float) -> None:
+        self._hover_p = float(value)
+        self.update()
+
+    def _sync_press_margins(self) -> None:
+        icon_only = not self._text_label.text() and self._icon_source is not None
+        pad = 0 if icon_only else SIZES[self._size][1]
+        # Subtle 1px physical press-down sink on pointer-down (Apple §1 instant response)
+        sink = 1 if self._press_p >= 0.45 and self.isEnabled() else 0
+        self.layout().setContentsMargins(pad, sink, pad, 0)
+
+    def enterEvent(self, event) -> None:
+        super().enterEvent(event)
+        if self.isEnabled():
+            self._hover_spring.set_target(1.0)
+
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        self._hover_spring.set_target(0.0)
+        if not self.isDown():
+            self._press_spring.set_target(0.0)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if not self.isEnabled() or (self._hover_p <= 0.01 and self._press_p <= 0.01):
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        dark = theme.is_dark()
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        radius = min(15.0, rect.height() / 2.0) if self.property("capsule") else 8.5
+        if self._press_p > 0.01:
+            # Tactile inward compression darkening + crisp inset rim
+            shade = QColor(0, 0, 0, round((42 if dark else 22) * self._press_p))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(shade)
+            painter.drawRoundedRect(rect, radius, radius)
+        elif self._hover_p > 0.01:
+            sheen = QColor(255, 255, 255, round((16 if dark else 26) * self._hover_p))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(sheen)
+            painter.drawRoundedRect(rect, radius, radius)
 
     @property
     def variant(self) -> str:
@@ -100,7 +154,6 @@ class Button(QPushButton):
 
     def set_icon(self, icon) -> None:
         """Set a bundled icon name, a QIcon, or ``None``."""
-
         if icon is None and self._icon_source is None:
             if self._icon_label.isHidden():
                 return
@@ -136,12 +189,10 @@ class Button(QPushButton):
         icon_only = not self._text_label.text() and self._icon_source is not None
         if icon_only:
             self.setFixedWidth(self.height())
-            self.layout().setContentsMargins(0, 0, 0, 0)
         else:
             self.setMinimumWidth(0)
             self.setMaximumWidth(16777215)
-            padding = SIZES[self._size][1]
-            self.layout().setContentsMargins(padding, 0, padding, 0)
+        self._sync_press_margins()
 
     def sizeHint(self) -> QSize:
         hint = self.layout().sizeHint()
@@ -153,4 +204,7 @@ class Button(QPushButton):
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
         if event.type() in (event.Type.EnabledChange, event.Type.DevicePixelRatioChange):
+            if not self.isEnabled():
+                self._hover_spring.snap(0.0)
+                self._press_spring.snap(0.0)
             self._refresh_icon()

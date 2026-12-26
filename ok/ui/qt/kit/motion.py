@@ -1,118 +1,188 @@
-"""Selection and page transitions shared by the kit's navigation widgets.
+"""Fluid, interruptible selection, page, and disclosure transitions for the kit.
 
-Both follow the Fluent motion guidance: a short decelerating ease, the
-selection indicator travels from the old item to the new one, and the
-incoming page enters with a small slide plus fade.
+Built on ``ok.ui.qt.kit.spring`` analytical springs so mid-flight interruptions
+preserve live on-screen position and velocity with zero jumps and zero
+``QGraphicsOpacityEffect`` offscreen buffers.
 """
 
-from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QPoint, QRect, QRectF, Qt, QVariantAnimation
-from PySide6.QtGui import QPainter
-from PySide6.QtWidgets import QStackedWidget, QWidget
+from __future__ import annotations
+
+import shiboken6
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
+
+from ok.ui.qt.kit.spring import (
+    SPRING_FLUID,
+    SPRING_SNAPPY,
+    RectSpring,
+    Spring,
+    SpringSpec,
+    should_skip_motion,
+)
+from ok.ui.qt.kit.theme import theme
 
 INDICATOR_DURATION = 160
 PAGE_DURATION = 160
-PAGE_DISTANCE = 16
+PAGE_DISTANCE = 14
+QWIDGETSIZE_MAX = (1 << 24) - 1
 
 
-def _lerp(a: float, b: float, t: float) -> float:
-    return a + (b - a) * t
-
-
-def _lerp_rect(a: QRectF, b: QRectF, t: float) -> QRectF:
-    return QRectF(_lerp(a.x(), b.x(), t), _lerp(a.y(), b.y(), t),
-                  _lerp(a.width(), b.width(), t), _lerp(a.height(), b.height(), t))
+def _spec_for_duration(duration_ms: int, default: SpringSpec = SPRING_FLUID) -> SpringSpec:
+    if duration_ms <= 0:
+        return SpringSpec(damping=1.0, response=0.02)
+    response = max(0.12, min(0.45, duration_ms * 0.0017))
+    return SpringSpec(damping=default.damping, response=response,
+                      epsilon=default.epsilon, velocity_epsilon=default.velocity_epsilon)
 
 
 class SlidingIndicator:
-    """Tracks the selected item of ``host`` and glides between items.
+    """Tracks the selected item of ``host`` with a velocity-continuous 2D spring.
 
-    ``rect_for(item)`` returns the indicator's rect in ``host`` coordinates.
-    It is called on every paint, so the indicator follows the item while it
-    moves or resizes (scrolling, a collapsing sidebar). The host draws the
-    rect returned by :meth:`rect` in its ``paintEvent``.
+    Interrupting a selection mid-flight redirects the indicator smoothly from
+    its current rect and velocity, adding a subtle directional velocity stretch
+    along the axis of motion.
     """
 
     def __init__(self, host: QWidget, rect_for, duration: int = INDICATOR_DURATION):
         self._host = host
         self._rect_for = rect_for
         self._item = None
-        self._start = None
-        self._progress = 1.0
-        self._animation = QVariantAnimation(host)
-        self._animation.setDuration(duration)
-        self._animation.setEasingCurve(QEasingCurve.Type.OutQuart)
-        self._animation.setStartValue(0.0)
-        self._animation.setEndValue(1.0)
-        self._animation.valueChanged.connect(self._on_progress)
+        self._duration = duration
+        self._last_painted: QRectF | None = None
+        self._spring = RectSpring(
+            _spec_for_duration(duration),
+            on_update=self._on_spring_step,
+            on_rest=self._on_spring_rest,
+            owner=host,
+        )
 
     def item(self):
         return self._item
 
     def set_item(self, item, animate: bool = True) -> None:
         """Move the indicator to ``item``; ``None`` hides it."""
-
         if item is self._item:
             return
-        start = self.rect()
-        self._animation.stop()
+        prev_rect = self.rect()
         self._item = item
-        if animate and item is not None and start is not None and self._host.isVisible():
-            self._start = start
-            self._progress = 0.0
-            self._animation.start()
+        if item is None:
+            self._spring.clear()
+            self._invalidate(prev_rect, None)
+            return
+
+        target = self._safe_target(item)
+        if target is None:
+            self._spring.clear()
+            self._invalidate(prev_rect, None)
+            return
+
+        can_animate = (
+            animate
+            and self._duration > 0
+            and prev_rect is not None
+            and self._host.isVisible()
+            and not should_skip_motion(self._host)
+        )
+        if can_animate:
+            if not self._spring.is_initialized():
+                self._spring.snap(prev_rect)
+            self._spring.set_target(target, animate=True)
         else:
-            self._start = None
-            self._progress = 1.0
-        self._host.update()
+            self._spring.snap(target)
+        self._invalidate(prev_rect, self.rect())
 
-    def rect(self):
-        """The indicator's current rect in host coordinates, or ``None``."""
+    def _safe_target(self, item) -> QRectF | None:
+        try:
+            if not shiboken6.isValid(item) or not item.isVisibleTo(self._host):
+                return None
+            raw = self._rect_for(item)
+        except RuntimeError:
+            self._item = None
+            return None
+        return QRectF(raw) if raw is not None else None
 
+    def rect(self) -> QRectF | None:
+        """The indicator's current rect in host coordinates (with subtle velocity stretch), or ``None``."""
         item = self._item
         if item is None:
             return None
-        try:
-            if not item.isVisibleTo(self._host):
-                return None
-            target = self._rect_for(item)
-        except RuntimeError:  # the item was deleted
-            self._item = None
-            return None
+        target = self._safe_target(item)
         if target is None:
             return None
-        target = QRectF(target)
-        if self._start is None or self._progress >= 1.0:
+        if not self._spring.is_running():
+            self._spring.snap(target)
             return target
-        return _lerp_rect(self._start, target, self._progress)
+        # Keep target synced if layout scrolled or resized mid-flight
+        self._spring.set_target(target, animate=True)
+        current = self._spring.rect()
+        if current is None:
+            return target
+        vel = self._spring.velocity()
+        vx, vy = vel.x(), vel.y()
+        sx = min(4.5, abs(vx) * 0.0032)
+        sy = min(4.0, abs(vy) * 0.0030)
+        if sx > 0.25 or sy > 0.25:
+            left = current.left() - (sx * 0.35 if vx < 0 else 0.0)
+            top = current.top() - (sy * 0.35 if vy < 0 else 0.0)
+            current = QRectF(left, top, current.width() + sx, current.height() + sy)
+        return current
 
     def is_animating(self) -> bool:
-        return self._animation.state() == QAbstractAnimation.State.Running
+        return self._spring.is_running()
 
-    def _on_progress(self, value) -> None:
-        self._progress = float(value)
-        if self._progress >= 1.0:
-            self._start = None
-        self._host.update()
+    def _invalidate(self, old_rect: QRectF | None, new_rect: QRectF | None) -> None:
+        if not shiboken6.isValid(self._host):
+            return
+        dirty = QRectF()
+        for r in (old_rect, new_rect, self._last_painted):
+            if r is not None and not r.isEmpty():
+                dirty = r if dirty.isEmpty() else dirty.united(r)
+        self._last_painted = QRectF(new_rect) if new_rect is not None else None
+        if dirty.isEmpty():
+            self._host.update()
+        else:
+            self._host.update(dirty.adjusted(-8, -8, 8, 8).toAlignedRect())
+
+    def _on_spring_step(self, current: QRectF | None) -> None:
+        self._invalidate(self._last_painted, current)
+
+    def _on_spring_rest(self) -> None:
+        if shiboken6.isValid(self._host):
+            self._host.update()
 
 
-def paint_rounded(widget: QWidget, rect: QRectF, radius: float, fill, border=None) -> None:
+def paint_rounded(widget: QWidget, rect: QRectF, radius: float, fill, border=None, *, specular: float = 0.0) -> None:
     painter = QPainter(widget)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    draw_rect = QRectF(rect)
     if border is not None:
-        painter.setPen(border)
-        rect = rect.adjusted(0.5, 0.5, -0.5, -0.5)
-    else:
-        painter.setPen(Qt.PenStyle.NoPen)
+        draw_rect = draw_rect.adjusted(0.5, 0.5, -0.5, -0.5)
+    painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(fill)
-    painter.drawRoundedRect(rect, radius, radius)
+    painter.drawRoundedRect(draw_rect, radius, radius)
+    if border is not None:
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(border)
+        painter.drawRoundedRect(draw_rect, radius, radius)
+    if specular > 0.004 and draw_rect.height() >= 8:
+        spec_rect = draw_rect.adjusted(0.5, 0.5, -0.5, -0.5)
+        grad = QLinearGradient(spec_rect.left(), spec_rect.top(),
+                               spec_rect.left(), spec_rect.top() + spec_rect.height() * 0.55)
+        grad.setColorAt(0.0, QColor(255, 255, 255, round(255 * min(1.0, specular))))
+        grad.setColorAt(1.0, QColor(255, 255, 255, 0))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(grad, 1.0))
+        painter.drawRoundedRect(spec_rect, max(0.0, radius - 0.5), max(0.0, radius - 0.5))
     painter.end()
 
 
 class AnimatedStackedWidget(QStackedWidget):
-    """A stacked widget whose incoming page glides cleanly into place.
+    """A stacked widget whose incoming page glides into place on a critically damped spring.
 
     Uses pure position translation (no ``QGraphicsOpacityEffect`` offscreen
-    buffer allocation or alpha-0 backdrop flash) matching Fluent navigation.
+    buffer allocation or alpha-0 backdrop flash) and redirects cleanly when
+    interrupted mid-transition.
     """
 
     def __init__(self, orientation=Qt.Orientation.Vertical, distance: int = PAGE_DISTANCE,
@@ -120,16 +190,17 @@ class AnimatedStackedWidget(QStackedWidget):
         super().__init__(parent)
         self._orientation = orientation
         self._distance = distance
+        self._duration = duration
         self._page = None
         self._sign = 1
         self._base_pos = QPoint(0, 0)
-        self._animation = QVariantAnimation(self)
-        self._animation.setDuration(duration)
-        self._animation.setEasingCurve(QEasingCurve.Type.OutQuart)
-        self._animation.setStartValue(0.0)
-        self._animation.setEndValue(1.0)
-        self._animation.valueChanged.connect(self._step)
-        self._animation.finished.connect(self._settle)
+        self._spring = Spring(
+            0.0,
+            _spec_for_duration(duration),
+            on_update=self._step_offset,
+            on_rest=self._settle,
+            owner=self,
+        )
 
     def setCurrentWidget(self, widget) -> None:
         index = self.indexOf(widget)
@@ -141,21 +212,22 @@ class AnimatedStackedWidget(QStackedWidget):
         if index == previous or not 0 <= index < self.count():
             super().setCurrentIndex(index)
             return
-        self._settle()
+        carry_vel = self._spring.velocity if self._spring.is_running() else 0.0
+        self._settle_page_only()
         super().setCurrentIndex(index)
         if previous >= 0:
             horizontal = self._orientation == Qt.Orientation.Horizontal
-            self._enter(-1 if horizontal and index < previous else 1)
+            sign = -1 if horizontal and index < previous else 1
+            self._enter(sign, carry_vel=carry_vel)
 
     def animate_current(self) -> None:
-        """Play the entrance of the current page again, e.g. once it has finished loading."""
-
-        self._settle()
+        """Play the entrance of the current page again, e.g. once a LazyPage has finished building."""
+        self._settle_page_only()
         self._enter(self._sign)
 
-    def _enter(self, sign: int) -> None:
+    def _enter(self, sign: int, carry_vel: float = 0.0) -> None:
         page = self.currentWidget()
-        if page is None or not self.isVisible() or self._animation.duration() <= 0:
+        if page is None or self._duration <= 0 or should_skip_motion(self):
             return
         if page.graphicsEffect() is not None or page.property("skip_transition"):
             return  # never disturb custom effects or native child HWNDs
@@ -165,38 +237,206 @@ class AnimatedStackedWidget(QStackedWidget):
         self._sign = sign
         self._base_pos = rect.topLeft()
         self._page = page
-        self._step(0.0)
-        self._animation.start()
+        start_offset = float(self._distance * sign)
+        self._spring.snap(start_offset, notify=False)
+        self._step_offset(start_offset)
+        # Blend 35% of existing directional velocity so rapid tab switching feels cohesive
+        blended_vel = carry_vel * 0.35 if (carry_vel * start_offset) < 0 else 0.0
+        self._spring.set_target(0.0, velocity=blended_vel)
 
     def is_animating(self) -> bool:
-        return self._page is not None
+        return self._page is not None and self._spring.is_running()
 
-    def _step(self, value) -> None:
+    def _step_offset(self, offset_val: float) -> None:
         page = self._page
         if page is None:
             return
-        progress = float(value)
-        offset = round((1.0 - progress) * self._distance) * self._sign
+        offset = round(float(offset_val))
         try:
             if self._orientation == Qt.Orientation.Horizontal:
                 page.move(self._base_pos.x() + offset, self._base_pos.y())
             else:
                 page.move(self._base_pos.x(), self._base_pos.y() + offset)
-        except RuntimeError:  # the page was deleted mid-transition
+        except RuntimeError:
             self._page = None
-            self._animation.stop()
+            self._spring.stop()
 
-    def _settle(self) -> None:
+    def _settle_page_only(self) -> None:
         page, self._page = self._page, None
-        self._animation.stop()
+        self._spring.stop()
         if page is None:
             return
         try:
-            page.setGeometry(QRect(self.contentsRect()))
+            if shiboken6.isValid(page):
+                page.setGeometry(QRect(self.contentsRect()))
         except RuntimeError:
             pass
 
+    def _settle(self) -> None:
+        self._settle_page_only()
+
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        if self.is_animating():
-            self._settle()
+        if self._page is not None:
+            self._settle_page_only()
+
+
+class RotatingChevron(QWidget):
+    """A 14x14 vector disclosure chevron that rotates smoothly between 0° and 180°."""
+
+    def __init__(self, expanded: bool = True, parent=None, *, collapsed_angle: float = 0.0,
+                 expanded_angle: float = 180.0):
+        super().__init__(parent)
+        self.setFixedSize(14, 14)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._collapsed_angle = collapsed_angle
+        self._expanded_angle = expanded_angle
+        self._expanded = bool(expanded)
+        initial = expanded_angle if expanded else collapsed_angle
+        self._angle = initial
+        self._spring = Spring(initial, SPRING_SNAPPY, on_update=self._on_angle, owner=self)
+        theme.changed.connect(self.update)
+
+    def set_expanded(self, expanded: bool, *, animate: bool = True) -> None:
+        expanded = bool(expanded)
+        if expanded == self._expanded and not self._spring.is_running():
+            return
+        self._expanded = expanded
+        target = self._expanded_angle if expanded else self._collapsed_angle
+        self._spring.set_target(target, snap=not animate)
+
+    def _on_angle(self, value: float) -> None:
+        self._angle = float(value)
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        cx, cy = self.width() / 2.0, self.height() / 2.0
+        painter.translate(cx, cy)
+        painter.rotate(self._angle)
+        pen = QPen(theme.color("text_tertiary"), 1.85, Qt.PenStyle.SolidLine,
+                   Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        # Base glyph points downward (chevron-down at 0°, chevron-up at 180°)
+        painter.drawLine(QPointF(-3.6, -1.6), QPointF(0.0, 2.0))
+        painter.drawLine(QPointF(0.0, 2.0), QPointF(3.6, -1.6))
+
+
+class CollapsiblePane(QWidget):
+    """Spring-driven clip container that expands/collapses ``content`` without child reflow.
+
+    When ``use_snapshot=True``, heavy child trees (e.g. 60+ character tiles) are
+    captured into one ``QPixmap`` for the duration of the glide so child layouts
+    pay zero paint/reflow cost mid-flight.
+    """
+
+    settled = Signal(bool)
+
+    def __init__(self, content: QWidget, *, expanded: bool = True, use_snapshot: bool = False, parent=None):
+        super().__init__(parent)
+        self._content = content
+        self._expanded = bool(expanded)
+        self._use_snapshot = use_snapshot
+        self._snapshot: QPixmap | None = None
+        self._target_h = 0
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(0)
+        content.setParent(self)
+        self._layout.addWidget(content)
+        self._spring = Spring(0.0, SPRING_FLUID, on_update=self._on_height, on_rest=self._on_rest, owner=self)
+        if not self._expanded:
+            self.setMaximumHeight(0)
+            self.hide()
+
+    @property
+    def content(self) -> QWidget:
+        return self._content
+
+    def is_expanded(self) -> bool:
+        return self._expanded
+
+    def _measure_content_height(self) -> int:
+        w = self.width()
+        if w <= 0 and self.parentWidget() is not None:
+            pm = self.parentWidget().contentsMargins()
+            w = max(0, self.parentWidget().width() - pm.left() - pm.right())
+        lay = self._content.layout()
+        if lay is not None:
+            lay.activate()
+            if lay.hasHeightForWidth() and w > 0:
+                return max(1, lay.totalHeightForWidth(w))
+            return max(1, lay.totalSizeHint().height())
+        if self._content.hasHeightForWidth() and w > 0:
+            return max(1, self._content.heightForWidth(w))
+        return max(1, self._content.sizeHint().height())
+
+    def set_expanded(self, expanded: bool, *, animate: bool = True) -> None:
+        expanded = bool(expanded)
+        if expanded == self._expanded and not self._spring.is_running():
+            return
+        self._expanded = expanded
+        if not animate or should_skip_motion(self.parentWidget() or self):
+            self._spring.stop()
+            self._snapshot = None
+            self._content.show()
+            if expanded:
+                self.setMinimumHeight(0)
+                self.setMaximumHeight(QWIDGETSIZE_MAX)
+                self.show()
+            else:
+                self.setMaximumHeight(0)
+                self.hide()
+            self.updateGeometry()
+            self.settled.emit(expanded)
+            return
+
+        target_h = self._measure_content_height()
+        self._target_h = target_h
+        current_h = float(self.height() if self.isVisible() else 0)
+
+        if expanded:
+            self.setFixedHeight(round(current_h))
+            self.show()
+            self._content.show()
+        if self._use_snapshot and target_h > 0:
+            w = max(1, self.width() or (self.parentWidget().width() if self.parentWidget() else 320))
+            self._content.resize(w, target_h)
+            self._snapshot = self._content.grab()
+            self._content.hide()
+
+        self._spring.snap(current_h, notify=False)
+        self._spring.set_target(float(target_h if expanded else 0))
+
+    def _on_height(self, value: float) -> None:
+        h = max(0, round(value))
+        self.setFixedHeight(h)
+        if self._snapshot is not None:
+            self.update()
+        self.updateGeometry()
+
+    def _on_rest(self) -> None:
+        self._snapshot = None
+        if self._expanded:
+            self._content.show()
+            self.setMinimumHeight(0)
+            self.setMaximumHeight(QWIDGETSIZE_MAX)
+            self.show()
+        else:
+            self._content.show()
+            self.setMinimumHeight(0)
+            self.setMaximumHeight(0)
+            self.hide()
+        self.updateGeometry()
+        self.settled.emit(self._expanded)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if self._snapshot is not None and not self._snapshot.isNull():
+            painter = QPainter(self)
+            # Slide snapshot smoothly anchored to bottom edge like an Apple disclosure drawer
+            dpr = self._snapshot.devicePixelRatio() or 1.0
+            snap_h = self._snapshot.height() / dpr
+            y = min(0.0, self.height() - snap_h)
+            painter.drawPixmap(QPointF(0.0, y), self._snapshot)

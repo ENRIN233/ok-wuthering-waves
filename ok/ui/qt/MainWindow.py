@@ -89,7 +89,7 @@ class MainWindow(KitWindow):
         self._theme_cooldowns = set()
         logger.info('main window __init__')
         self._sync_kit_theme()
-        ui_config.theme_changed.connect(self._sync_kit_theme)
+        ui_config.theme_changed.connect(self._on_ui_theme_changed)
         self.app = app
         self.executor = executor
         self.handler = handler
@@ -115,28 +115,19 @@ class MainWindow(KitWindow):
         self.navigation.current_changed.connect(lambda key: self.switch_to(self._pages[key]))
         self.navigation.compact_changed.connect(self._save_navigation_state)
         self.stack = AnimatedStackedWidget(Qt.Orientation.Vertical)
-        # The run bar is a toolbar fused to the title bar, so the executor state is always in view.
+        # Dynamic Run Island embedded inside the unified 52px top bar alongside a full-height sidebar.
         self.run_bar = RunBar(exit_event)
         set_style_property(self.title_bar, "fused", True)
 
-        # Pages sit on a content layer; with Mica or Acrylic the material shows only
-        # in the frame around it (title bar, run bar, sidebar).
+        # Pages sit on an elevated rounded ContentLayer sheet; Mica/Acrylic shows in the
+        # full-height sidebar and unified top bar around it.
         self.content_layer = ContentLayer()
         layer_layout = QVBoxLayout(self.content_layer)
         layer_layout.setContentsMargins(0, 0, 0, 0)
         layer_layout.addWidget(self.stack)
-        pages = QHBoxLayout()
-        pages.setContentsMargins(0, 0, 0, 0)
-        pages.setSpacing(0)
-        pages.addWidget(self.navigation)
-        pages.addWidget(self.content_layer, 1)
-        body = QVBoxLayout(self.body)
-        body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(0)
-        body.addWidget(self.run_bar)
-        body.addLayout(pages, 1)
-        # Keep tips flush with the bottom edge of the title bar.
-        set_toast_anchor(self, self.title_bar, gap=0)
+        self.mount_unified_shell(self.navigation, self.run_bar, self.content_layer)
+        # Drop floating glass toasts cleanly below the unified top bar & Dynamic Run Island.
+        set_toast_anchor(self, self.title_bar, gap=6)
 
         self.schedule_tab = None
         self.global_config_tabs = []  # [(config, LazyPage)]
@@ -422,12 +413,17 @@ class MainWindow(KitWindow):
             return self.get_system_accent_color()
 
     def _sync_kit_theme(self):
-        """Apply the saved theme mode, window backdrop and the Windows accent color."""
+        """Apply the saved theme mode, window backdrop, motion mode, and Windows accent color."""
         kit_theme.set_all(
             mode=KitTheme(ui_config.theme_mode),
             backdrop=ui_config.backdrop,
             accent=self._system_accent(),
+            motion=ui_config.motion_mode,
         )
+
+    def _on_ui_theme_changed(self):
+        """Cross-dissolve user-initiated theme/backdrop changes smoothly without harsh brightness flash."""
+        self.crossfade_theme_transition(self._sync_kit_theme)
 
     def _apply_system_theme_change(self):
         """Pick up a new Windows accent; the kit follows light/dark itself in system mode."""

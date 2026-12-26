@@ -263,12 +263,16 @@ class TabStrip(QFrame):
         if self._look == "underline":
             paint_rounded(self, rect, 1, fill)
         else:
-            fill.setAlphaF(0.18)
-            paint_rounded(self, rect, 7, fill)
+            dark = theme.is_dark()
+            fill.setAlphaF(0.20 if dark else 0.14)
+            border = QColor(theme.color("accent"))
+            border.setAlphaF(0.42 if dark else 0.30)
+            paint_rounded(self, rect, 7, fill, border, specular=0.14 if dark else 0.55)
 
     def eventFilter(self, watched, event) -> bool:
         if event.type() in (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.Hide):
-            self.update()
+            if watched is self._indicator.item():
+                self.update()
         return super().eventFilter(watched, event)
 
     def _insert(self, widget, alignment=Qt.AlignmentFlag(0)) -> None:

@@ -1,11 +1,16 @@
+import math
+import time
+
 import shiboken6
-from PySide6.QtCore import QEasingCurve, QEvent, QObject, QRectF, QSize, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QGraphicsOpacityEffect, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.icons import icon as kit_icon
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.popover import _FloatingShadow
+from ok.ui.qt.kit.spring import SPRING_FLUID, SPRING_SNAPPY, Spring, project_momentum, rubberband
 from ok.ui.qt.kit.theme import set_style_property, theme
 
 TONES = ("neutral", "accent", "success", "warning", "danger")
@@ -40,50 +45,91 @@ class Pill(QLabel):
             color = theme.color(_TONE_COLOR[tone])
             fill, outline = QColor(color), QColor(color)
             fill_alpha, line_alpha = {
-                "accent": (0.14, 0.6), "success": (0.1, 0.3),
-                "warning": (0.12, 0.35), "danger": (0.12, 0.45),
+                "accent": (0.15, 0.58), "success": (0.12, 0.34),
+                "warning": (0.13, 0.38), "danger": (0.13, 0.46),
             }[tone]
             fill.setAlphaF(fill_alpha)
             outline.setAlphaF(line_alpha)
-        # QSS draws translucent borders in segments, leaving seams at the
-        # rounded corners. A single antialiased stroke avoids those overlaps.
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setBrush(fill)
         painter.setPen(QPen(outline, 1))
-        painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 5.5, 5.5)
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 6.0, 6.0)
         painter.end()
         super().paintEvent(event)
 
 
 class StatusDot(QWidget):
-    """A colored dot with a soft halo showing a connection or run state."""
+    """A colored dot with a soft halo and optional live breathing pulse."""
 
-    def __init__(self, tone: str = "neutral", parent=None):
+    def __init__(self, tone: str = "neutral", parent=None, *, pulsing: bool = False):
         super().__init__(parent)
         self._tone = _check_tone(tone)
-        self.setFixedSize(15, 15)
+        self._pulsing = bool(pulsing)
+        self._phase = 0.0
+        self.setFixedSize(16, 16)
+        self._pulse_timer = QTimer(self)
+        self._pulse_timer.setInterval(48)
+        self._pulse_timer.timeout.connect(self._step_pulse)
         theme.changed.connect(self.update)
+        self._sync_pulse()
 
     @property
     def tone(self) -> str:
         return self._tone
 
     def set_tone(self, tone: str) -> None:
-        self._tone = _check_tone(tone)
+        new_tone = _check_tone(tone)
+        if new_tone != self._tone:
+            self._tone = new_tone
+            self.update()
+
+    def set_pulsing(self, pulsing: bool) -> None:
+        pulsing = bool(pulsing)
+        if pulsing != self._pulsing:
+            self._pulsing = pulsing
+            self._sync_pulse()
+            self.update()
+
+    def _sync_pulse(self) -> None:
+        if self._pulsing and self.isVisible() and not theme.reduced_motion():
+            if not self._pulse_timer.isActive():
+                self._pulse_timer.start()
+        else:
+            self._pulse_timer.stop()
+            self._phase = 0.0
+
+    def _step_pulse(self) -> None:
+        if not self.isVisible() or theme.reduced_motion():
+            self._sync_pulse()
+            return
+        win = self.window()
+        if win is not None and shiboken6.isValid(win) and (win.isMinimized() or not win.isActiveWindow()):
+            return
+        self._phase = (self._phase + 0.16) % (2.0 * math.pi)
         self.update()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._sync_pulse()
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self._pulse_timer.stop()
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         color = theme.color(_TONE_COLOR[self._tone])
+        wave = 0.5 + 0.5 * math.sin(self._phase) if self._pulsing else 0.35
         halo = QColor(color)
-        halo.setAlphaF(0.2)
+        halo.setAlphaF(0.14 + 0.18 * wave)
+        halo_pad = 1.6 * (1.0 - wave)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(halo)
-        painter.drawEllipse(QRectF(0, 0, 15, 15))
+        painter.drawEllipse(QRectF(halo_pad, halo_pad, 16.0 - 2 * halo_pad, 16.0 - 2 * halo_pad))
         painter.setBrush(color)
-        painter.drawEllipse(QRectF(3, 3, 9, 9))
+        painter.drawEllipse(QRectF(4.0, 4.0, 8.0, 8.0))
 
 
 class ProgressRing(QWidget):
@@ -149,9 +195,10 @@ class ProgressRing(QWidget):
 
 
 class Toast(QWidget):
-    """A message card shown at the top center of a window; see :func:`show_toast`."""
+    """A floating glass notification card supporting hover-pause and upward flick-to-dismiss."""
 
     WIDTH = 560
+    drag_changed = Signal()
 
     def __init__(self, message: str, title: str = None, tone: str = "neutral", action: tuple = None, parent=None,
                  actions: list = None):
@@ -159,6 +206,13 @@ class Toast(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.tone = _check_tone(tone)
         self.setFixedWidth(self.WIDTH)
+        self._drag_y = 0.0
+        self._dragging = False
+        self._press_global_y = 0.0
+        self._history = []
+        self._auto_timer: QTimer | None = None
+        self._remaining_ms = 0
+        self._timer_started_at = 0.0
 
         icon_label = QLabel(self)
         icon_label.setPixmap(kit_icon(_TONE_ICON[tone], _TONE_COLOR[tone], 2).pixmap(QSize(18, 18), self.devicePixelRatioF()))
@@ -204,8 +258,72 @@ class Toast(QWidget):
         layout.addLayout(text, 1)
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
 
+    def start_auto_close(self, duration_ms: int) -> None:
+        if duration_ms <= 0:
+            return
+        self._remaining_ms = int(duration_ms)
+        self._auto_timer = QTimer(self)
+        self._auto_timer.setSingleShot(True)
+        self._auto_timer.timeout.connect(self.close)
+        self._timer_started_at = time.monotonic()
+        self._auto_timer.start(self._remaining_ms)
+
+    def enterEvent(self, event) -> None:
+        super().enterEvent(event)
+        if self._auto_timer is not None and self._auto_timer.isActive():
+            elapsed = int((time.monotonic() - self._timer_started_at) * 1000)
+            self._remaining_ms = max(600, self._remaining_ms - elapsed)
+            self._auto_timer.stop()
+
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        if self._auto_timer is not None and self._remaining_ms > 0 and not self._dragging:
+            self._timer_started_at = time.monotonic()
+            self._auto_timer.start(self._remaining_ms)
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._dragging = False
+            self._press_global_y = event.globalPosition().y()
+            self._history = [(time.perf_counter(), 0.0)]
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            dy = event.globalPosition().y() - self._press_global_y
+            if not self._dragging and abs(dy) >= 4.0:
+                self._dragging = True
+            if self._dragging:
+                # Upward moves 1:1; downward resists with Apple rubber-band
+                self._drag_y = dy if dy <= 0 else rubberband(dy, 22.0, 0.45)
+                now = time.perf_counter()
+                self._history.append((now, dy))
+                if len(self._history) > 6:
+                    self._history.pop(0)
+                self.drag_changed.emit()
+                event.accept()
+                return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self._dragging:
+            self._dragging = False
+            vy = 0.0
+            if len(self._history) >= 2:
+                t0, y0 = self._history[0]
+                t1, y1 = self._history[-1]
+                vy = (y1 - y0) / max(1e-3, t1 - t0)
+            projected = project_momentum(self._drag_y, vy, 0.994)
+            if projected < -26.0 or self._drag_y < -28.0:
+                self.close()
+            else:
+                self._drag_y = 0.0
+                self.drag_changed.emit()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
     def _run_action(self, callback) -> None:
-        """Run a row action, then dismiss the toast; ``None`` only dismisses."""
         try:
             if callback is not None:
                 callback()
@@ -214,16 +332,18 @@ class Toast(QWidget):
 
 
 class _ToastHost(QObject):
-    """Stacks toasts down from a window's top center, below ``anchor`` if set."""
+    """Stacks toasts down from a window's top center with fluid spring re-stacking."""
 
     SPACING = 8
     MARGIN = 16
-    ANCHOR_GAP = 4
+    ANCHOR_GAP = 6
 
     def __init__(self, window: QWidget):
         super().__init__(window)
         self.window = window
-        self.toasts = []
+        self.toasts: list[Toast] = []
+        self._springs: dict[Toast, Spring] = {}
+        self._shadows: dict[Toast, _FloatingShadow] = {}
         self.anchor = None
         self.anchor_gap = self.ANCHOR_GAP
         self.top_margin = self.MARGIN
@@ -232,37 +352,35 @@ class _ToastHost(QObject):
     def add(self, toast: Toast, duration: int) -> None:
         toast.setParent(self.window)
         theme.install(toast)
+        shadow = _FloatingShadow(toast, radius=12.0)
+        self._shadows[toast] = shadow
         toast.destroyed.connect(lambda *_: self._forget(toast))
+        toast.drag_changed.connect(lambda t=toast: self._sync_toast_pos(t))
         toast.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self.toasts.append(toast)
         self._fit(toast)
         toast.show()
         toast.raise_()
-        self.layout()
-        effect = QGraphicsOpacityEffect(toast)
-        toast.setGraphicsEffect(effect)
-        anim = QVariantAnimation(toast)
-        anim.setDuration(150)
-        anim.setEasingCurve(QEasingCurve.Type.OutQuart)
-        anim.setStartValue(0.15)
-        anim.setEndValue(1.0)
-        anim.valueChanged.connect(lambda v, e=effect: shiboken6.isValid(e) and e.setOpacity(float(v)))
-        anim.finished.connect(lambda t=toast: shiboken6.isValid(t) and isinstance(t.graphicsEffect(), QGraphicsOpacityEffect) and t.setGraphicsEffect(None))
-        anim.start(QVariantAnimation.DeletionPolicy.DeleteWhenStopped)
+        shadow.stackUnder(toast)
+        self.layout(new_toast=toast)
         if duration > 0:
-            QTimer.singleShot(duration, toast, toast.close)
+            toast.start_auto_close(duration)
 
     def _forget(self, toast) -> None:
-        # Toasts are also destroyed while their window is being torn down.
+        sp = self._springs.pop(toast, None)
+        if sp is not None:
+            sp.stop()
+        sh = self._shadows.pop(toast, None)
+        if sh is not None and shiboken6.isValid(sh):
+            sh.hide()
+            sh.deleteLater()
         if not shiboken6.isValid(self.window):
             return
         if toast in self.toasts:
             self.toasts.remove(toast)
             self.layout()
 
-    def _fit(self, toast) -> None:
-        # Narrow windows shrink the toast; wrapped labels need height-for-width,
-        # since adjustSize() would leave gaps.
+    def _fit(self, toast: Toast) -> None:
         width = max(240, min(Toast.WIDTH, self.window.width() - 2 * self.MARGIN))
         toast.setFixedWidth(width)
         toast.resize(width, toast.layout().totalHeightForWidth(width))
@@ -273,11 +391,36 @@ class _ToastHost(QObject):
             return anchor.mapTo(self.window, anchor.rect().bottomLeft()).y() + 1 + self.anchor_gap
         return self.top_margin
 
-    def layout(self) -> None:
-        self.toasts = [toast for toast in self.toasts if toast.isVisible()]
+    def _sync_toast_pos(self, toast: Toast) -> None:
+        if not shiboken6.isValid(toast) or not shiboken6.isValid(self.window):
+            return
+        sp = self._springs.get(toast)
+        base_y = sp.value if sp is not None else float(toast.y())
+        x = (self.window.width() - toast.width()) // 2
+        toast.move(x, round(base_y + toast._drag_y))
+        sh = self._shadows.get(toast)
+        if sh is not None and shiboken6.isValid(sh):
+            sh.sync(1.0)
+
+    def layout(self, *, new_toast: Toast = None) -> None:
+        self.toasts = [toast for toast in self.toasts if shiboken6.isValid(toast) and toast.isVisible()]
         y = self._top()
         for toast in self.toasts:
-            toast.move((self.window.width() - toast.width()) // 2, y)
+            sp = self._springs.get(toast)
+            if sp is None:
+                start_y = float(y - 16) if toast is new_toast else float(y)
+                sp = Spring(
+                    start_y,
+                    SPRING_SNAPPY if toast is new_toast else SPRING_FLUID,
+                    on_update=lambda _val, t=toast: self._sync_toast_pos(t),
+                    owner=toast,
+                )
+                self._springs[toast] = sp
+                self._sync_toast_pos(toast)
+            else:
+                sp.set_spec(SPRING_FLUID)
+            sp.set_target(float(y))
+            self._sync_toast_pos(toast)
             y += toast.height() + self.SPACING
 
     def eventFilter(self, watched, event) -> bool:
@@ -296,22 +439,14 @@ def toast_host(widget: QWidget) -> _ToastHost:
 
 def show_toast(parent: QWidget, message: str, title: str = None, tone: str = "neutral",
                duration: int = 4000, action: tuple = None, actions: list = None) -> Toast:
-    """Show a toast in ``parent``'s window.
-
-    ``duration`` 0 keeps it until closed; ``action`` is ``(text, callback)``
-    for a button inside the toast. ``actions`` is a list of
-    ``(text, callback[, variant])`` buttons shown in a row; each closes the
-    toast after running its callback (``None`` just closes it).
-    """
-
+    """Show a toast in ``parent``'s window."""
     toast = Toast(message, title, tone, action, actions=actions)
     toast_host(parent).add(toast, duration)
     return toast
 
 
-def set_toast_anchor(widget: QWidget, anchor: QWidget, *, gap: int = 4) -> None:
+def set_toast_anchor(widget: QWidget, anchor: QWidget, *, gap: int = 6) -> None:
     """Show toasts below ``anchor`` with the requested gap in logical pixels."""
-
     host = toast_host(widget)
     host.anchor = anchor
     host.anchor_gap = max(0, int(gap))
@@ -320,7 +455,6 @@ def set_toast_anchor(widget: QWidget, anchor: QWidget, *, gap: int = 4) -> None:
 
 def set_toast_top_margin(widget: QWidget, margin: int) -> None:
     """Position toasts directly below the window's top edge."""
-
     host = toast_host(widget)
     host.anchor = None
     host.top_margin = max(0, int(margin))

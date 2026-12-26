@@ -4,6 +4,14 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 3.9.48-beta.1 (2026-12-26)
+- Apple-design 流体动效、玻璃材质与单顶栏壳层重构测试版（共 26 个文件；不构建发行包，请在启动器/关于页开启「检查测试版本」获取）：
+  - **阶段 1 · 物理引擎、材质与光学排版**：新增 `ok/ui/qt/kit/spring.py`（双参数解析解阻尼弹簧 `SPRING_MICRO`/`SNAPPY`/`FLUID`/`GENTLE`/`MOMENTUM`、全局单一空闲停表 `FrameClock`、`project_momentum()`、`rubberband()`、战斗后台零开销调度器 `should_skip_motion()`）与 `ok/ui/qt/kit/surface.py`（顶部 `1px` 受光高光边与微曲率渐变 `paint_glass_surface()`、LRU 缓存 9-Patch 环境柔影 `paint_ambient_shadow()`、滚动渐显顶边线 `install_scroll_edge()`）；升级 `theme.py`、`qss.py`、`labels.py`、`common/config.py`，拉开「曜石玻璃 / 凝脂白瓷」5 层纵深，支持光学字距、OpenType `tnum` 等宽数字与持久化 `motion` 模式（`fluid` / `reduced`）。
+  - **阶段 2 · Kit 控件全触觉化**：升级 `motion.py`（速度连续 `SlidingIndicator`、纯位移可打断 `AnimatedStackedWidget`、`RotatingChevron`、快照加速 `CollapsiblePane`）、`smooth_scroll.py`（边缘橡皮筋回弹与 `scroll_to_smooth()`）、`buttons.py`（按压沉降、悬停微亮与同心 `capsule` 圆角）、`switch.py`（轨道连续变色、按住拉伸、1:1 拖拽与动量投射吸附）、`dialogs.py`/`popover.py`/`feedback.py`（移除 `QGraphicsOpacityEffect`，改用 9-Patch `_FloatingShadow` 与对称弹簧进退场，`Toast` 支持悬停暂停、上划关闭与弹簧补位，`StatusDot` 支持呼吸脉冲）、`tabs.py` 及 `kit/__init__.py`。
+  - **阶段 3 · 单顶栏壳层重构**：重构 `window.py`、`navigation.py`、`shell/run_bar.py` 与 `MainWindow.py`，落地通顶侧栏 + 单行 `52px` 顶栏 + 悬浮玻璃「灵动运行岛」、`160ms` 快照主题融变与单次布局侧栏折叠。
+  - **阶段 4 · 核心业务页精修**：升级 `tasks_page.py`（游走式行指示胶囊、旋转箭头、脉冲灯）、`settings_page.py`（随动锚点胶囊、平滑跳转与「界面动效：灵动物理 / 简约轻量」选项）、`log_page.py`（平滑滚尾）、`EndgameTab.py`（三模式氛围微光融变、59 角色快照折叠 `CollapsiblePane`、头像回弹）、`RecorderTab.py`（锚点弹簧缩放、小地图淡显、暗场高光框）、`MultiAccountConfigTab.py`（FLIP 交错换位与 `CollapsiblePane`）及 `character_code/tab.py`（统一玻璃边框层次）。
+  - **收尾修复与实测基准**：修复 `_FrameClock._tick()` 在 `on_rest()` 新建/重启弹簧时的重入丢帧问题、`StatusDot` 最小化/非前台跳过脉冲与重绘、侧栏品牌栏双行栈式防裁切（`#brandSubBadge`），以及 `RunBar` 构造期预锁宽度裁切 `queue_pill` 与同心圆角问题。实测 20 并发弹簧 `0.0506 ms/帧`（收敛后停表 0% CPU）、9-Patch 阴影缓存命中 `49/50`、`RunBar` 遥测区零裁切（`clip_w=308 natural_w=308`）。
+
 ## 3.9.47-beta.1 (2026-12-24)
 - UI 性能开销与动效流畅度优化测试版（不构建发行包，请在启动器/关于页开启「检查测试版本」获取）：
   - `src/gui/EndgameTab.py`：`_show_plan()` 复用 `PickCombo`、矩阵增幅与海墟信物下拉控件并改为动态属性绑定（实测 6 行重排 `77.1ms -> 0.7ms`，`ThemeManager` 根数稳定不增长），仅在结构/文案变化时调用 `resizeRowsToContents()`；`ChainPopover` 新增 `body` 子容器隔离样式（修复覆盖外层 `Popover` QSS 的问题），三个弹窗统一改为 `__init__` + `theme.changed` 设置 QSS；后台任务仍持续检测 `task_active()`，仅对当前可见且有变化的卡片拼接文案并 `setText()`。

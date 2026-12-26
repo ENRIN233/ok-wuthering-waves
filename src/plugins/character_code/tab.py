@@ -759,6 +759,7 @@ class CharacterCodeTab(_BuiltinTab):
         dark = theme.is_dark()
         left_card = self.findChild(Card, "teamSidebarCard")
         right_card = self.findChild(Card, "codeStudioCard")
+        spec_line = "rgba(255, 255, 255, 24)" if dark else "rgba(255, 255, 255, 235)"
         sidebar_qss = f'''
 QListWidget#teamSidebarList {{
     background: transparent;
@@ -766,29 +767,32 @@ QListWidget#teamSidebarList {{
     outline: 0;
 }}
 QListWidget#teamSidebarList::item {{
-    min-height: 30px;
-    padding: 3px 8px;
+    min-height: 32px;
+    padding: 4px 10px;
     margin-bottom: 2px;
-    border-radius: 7px;
+    border-radius: 8px;
+    border: 1px solid transparent;
     color: {tokens['text']};
 }}
 QListWidget#teamSidebarList::item:hover {{ background: {tokens['control_hover']}; }}
 QListWidget#teamSidebarList::item:selected {{
-    background: {rgba(accent, 0.18)};
+    background: {rgba(accent, 0.16 if dark else 0.13)};
+    border: 1px solid {rgba(accent, 0.42 if dark else 0.30)};
     color: {tokens['text']};
     font-weight: 600;
 }}
 '''
         studio_qss = f'''
 QWidget#charPortraitFrame {{
-    background: {tokens['surface_alt']};
+    background: {tokens.get('inset', tokens['surface_alt'])};
     border: 1px solid {tokens['border']};
-    border-radius: 10px;
+    border-top: 1px solid {spec_line};
+    border-radius: 11px;
 }}
 QFrame#editorFrame {{
-    background: {tokens['surface_alt']};
+    background: {tokens.get('inset', tokens['surface_alt'])};
     border: 1px solid {tokens['border']};
-    border-radius: 10px;
+    border-radius: 11px;
 }}
 QFrame#editorFrame[focused="true"] {{
     border-color: {accent.name()};
@@ -796,8 +800,8 @@ QFrame#editorFrame[focused="true"] {{
 QWidget#codeEditorHeader {{
     background: {tokens['surface']};
     border-bottom: 1px solid {tokens['separator']};
-    border-top-left-radius: 9px;
-    border-top-right-radius: 9px;
+    border-top-left-radius: 10px;
+    border-top-right-radius: 10px;
 }}
 QLabel#codeStatePill {{
     font-size: 11.5px; font-weight: 600; border-radius: 6px; padding: 2px 8px;

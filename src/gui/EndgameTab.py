@@ -40,11 +40,14 @@ from PySide6.QtWidgets import (
 from ok import Logger, og
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.cards import Card as KitCard, SettingGroup, SettingRow
-from ok.ui.qt.kit.feedback import show_toast
+from ok.ui.qt.kit.feedback import StatusDot, show_toast
 from ok.ui.qt.kit.icons import icon
 from ok.ui.qt.kit.inputs import ComboBox, NumberBox
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.motion import CollapsiblePane
 from ok.ui.qt.kit.popover import Popover
+from ok.ui.qt.kit.spring import SPRING_GENTLE, SPRING_MICRO, Spring
+from ok.ui.qt.kit.surface import lerp_color, paint_glass_surface
 from ok.ui.qt.kit.switch import Switch
 from ok.ui.qt.kit.tabs import TabStrip
 from ok.ui.qt.kit.theme import rgba, set_style_property, theme
@@ -401,6 +404,9 @@ class CharTile(QFrame):
         self.button.setFixedSize(HEAD_SIZE + 6, HEAD_SIZE + 6)
         self.button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.button.setToolTip(tooltip)
+        self._press_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_press_step, owner=self.button)
+        self.button.pressed.connect(lambda: self._press_spring.set_target(1.0))
+        self.button.released.connect(lambda: self._press_spring.set_target(0.0))
         layout.addWidget(self.button, 0, Qt.AlignmentFlag.AlignHCenter)
         self.name_label = QLabel(title, self)
         self.name_label.setObjectName('charNameLabel')
@@ -414,6 +420,10 @@ class CharTile(QFrame):
         layout.addWidget(self.chain_button, 0, Qt.AlignmentFlag.AlignHCenter)
         self.button.toggled.connect(lambda checked: on_owned(key, checked))
         self.chain_button.clicked.connect(lambda: on_chain_click(self.chain_button, self.key, self._chain))
+
+    def _on_press_step(self, value: float):
+        side = max(48, round(HEAD_SIZE - 3.2 * float(value)))
+        self.button.setIconSize(QSize(side, side))
 
     def set_state(self, owned, chain):
         self._owned = bool(owned)
@@ -1235,15 +1245,70 @@ QToolButton#chainOption:checked {{
 '''
 
 
+MODE_AMBIENT_COLORS = {
+    MODE_TOWER: '#5B7CFA',   # 星轨幽蓝
+    MODE_MATRIX: '#F5A524',  # 奇点琥珀
+    MODE_WASTES: '#2DD4BF',  # 冥海青碧
+}
+
+
+class _HeroCockpitCard(QFrame):
+    """Mode-aware glass cockpit card with spring-interpolated ambient top wash and specular rim."""
+
+    def __init__(self, mode: str = MODE_TOWER, parent=None):
+        super().__init__(parent)
+        self.setObjectName('heroCard')
+        self._mode = mode
+        initial = QColor(MODE_AMBIENT_COLORS.get(mode, '#5B7CFA'))
+        self._from_color = QColor(initial)
+        self._to_color = QColor(initial)
+        self._current_color = QColor(initial)
+        self._spring = Spring(1.0, SPRING_GENTLE, on_update=self._on_blend, owner=self)
+        theme.changed.connect(self.update)
+
+    def set_mode(self, mode: str, *, animate: bool = True) -> None:
+        target = QColor(MODE_AMBIENT_COLORS.get(mode, '#5B7CFA'))
+        if mode == self._mode and target == self._to_color:
+            return
+        self._mode = mode
+        self._from_color = QColor(self._current_color)
+        self._to_color = target
+        if not animate or not self.isVisible():
+            self._spring.stop()
+            self._current_color = QColor(target)
+            self.update()
+            return
+        self._spring.snap(0.0, notify=False)
+        self._spring.set_target(1.0)
+
+    def _on_blend(self, value: float) -> None:
+        self._current_color = lerp_color(self._from_color, self._to_color, max(0.0, min(1.0, float(value))))
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        dark = theme.is_dark()
+        glow = QColor(self._current_color)
+        glow.setAlpha(30 if dark else 20)
+        paint_glass_surface(
+            painter,
+            QRectF(self.rect()),
+            14.0,
+            theme.color('surface'),
+            theme.color('border'),
+            specular_alpha=0.14 if dark else 0.9,
+            top_sheen=0.022 if dark else 0.0,
+            accent_glow=glow,
+        )
+
+
 def _endgame_qss():
     accent = theme.accent()
     tokens = theme.tokens()
     return f'''
 QFrame#heroCard {{
-    background: {tokens['surface']};
-    border: 1px solid {tokens['border']};
-    border-top: 1px solid {rgba(QColor('#FFFFFF'), 0.10 if theme.is_dark() else 0.6)};
-    border-radius: 14px;
+    background: transparent;
+    border: 0;
 }}
 QFrame#heroStatusBox {{
     background: {tokens['surface_alt']};
@@ -1414,8 +1479,7 @@ class EndgameTab(CustomTab):
         self.view.setStyleSheet(_endgame_qss())
 
     def _build_hero_card(self):
-        card = QFrame()
-        card.setObjectName('heroCard')
+        card = _HeroCockpitCard(self._current_mode())
         outer = QVBoxLayout(card)
         outer.setContentsMargins(20, 14, 20, 14)
         outer.setSpacing(10)
@@ -1443,9 +1507,7 @@ class EndgameTab(CustomTab):
         status_row = QHBoxLayout(self.hero_status_box)
         status_row.setContentsMargins(12, 7, 12, 7)
         status_row.setSpacing(8)
-        self.hero_dot = QLabel()
-        self.hero_dot.setObjectName('heroDot')
-        self.hero_dot.setFixedSize(8, 8)
+        self.hero_dot = StatusDot('neutral')
         status_row.addWidget(self.hero_dot, 0, Qt.AlignmentFlag.AlignTop)
         self.hero_status = Label('', role='caption', word_wrap=True)
         status_row.addWidget(self.hero_status, 1)
@@ -1517,7 +1579,8 @@ class EndgameTab(CustomTab):
         if not self._roster_collapsed:
             self._ensure_tiles_built()
         body_layout.addWidget(grid)
-        layout.addWidget(self.roster_body)
+        self.roster_pane = CollapsiblePane(self.roster_body, expanded=not self._roster_collapsed, use_snapshot=True)
+        layout.addWidget(self.roster_pane)
         return box
 
     def _ensure_tiles_built(self):
@@ -1553,7 +1616,10 @@ class EndgameTab(CustomTab):
             self._ensure_tiles_built()
             if not was_built:
                 self._refresh_roster_view()
-        self.roster_body.setVisible(not self._roster_collapsed)
+        if hasattr(self, 'roster_pane'):
+            self.roster_pane.set_expanded(not self._roster_collapsed, animate=save and self.isVisible())
+        else:
+            self.roster_body.setVisible(not self._roster_collapsed)
         self.roster_preview.setVisible(self._roster_collapsed)
         self.roster_toggle_button.setText('展开选人' if self._roster_collapsed else '收起')
         self.roster_toggle_button.set_icon('chevron-down' if self._roster_collapsed else 'chevron-up')
@@ -2102,6 +2168,8 @@ class EndgameTab(CustomTab):
             self.matrix_buff_row.set_first(not stable)
         self._update_style_view()
         self.hero_title.setText(MODE_TITLES[mode])
+        if hasattr(self, 'hero_card') and hasattr(self.hero_card, 'set_mode'):
+            self.hero_card.set_mode(mode)
         self._sync_hero_controls()
 
     def _update_style_view(self):
@@ -2141,7 +2209,11 @@ class EndgameTab(CustomTab):
         status_text = status_map[mode].text().strip()
         self.hero_status.setText(status_text if status_text else ('正在自动运行…' if active else ''))
         self.hero_status_box.setVisible(active or bool(status_text))
-        set_style_property(self.hero_dot, 'active', active)
+        if isinstance(self.hero_dot, StatusDot):
+            self.hero_dot.set_tone('success' if active else 'neutral')
+            self.hero_dot.set_pulsing(active)
+        else:
+            set_style_property(self.hero_dot, 'active', active)
         any_active = any(btn.text() == '停止' for btn in (self.tower_button, self.matrix_button, self.wastes_button))
         target_interval = 500 if any_active else 2000
         if self.tower_timer.interval() != target_interval:

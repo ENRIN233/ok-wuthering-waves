@@ -20,53 +20,64 @@ QWidget#kitSidebar {{
 }}
 
 QLabel {{ background: transparent; }}
-QLabel[role="display"] {{ font-size: 24px; font-weight: 700; }}
-QLabel[role="title"] {{ font-size: 20px; font-weight: 700; }}
-QLabel[role="subtitle"] {{ font-size: 15px; font-weight: 600; }}
+QLabel[role="display"] {{ font-size: 24px; font-weight: 700; letter-spacing: -0.45px; }}
+QLabel[role="title"] {{ font-size: 20px; font-weight: 700; letter-spacing: -0.25px; }}
+QLabel[role="subtitle"] {{ font-size: 15px; font-weight: 600; letter-spacing: -0.1px; }}
+QLabel[role="metric"] {{ font-size: 15px; font-weight: 600; letter-spacing: -0.1px; }}
 QLabel[role="strong"] {{ font-weight: 600; }}
 QLabel[role="secondary"] {{ color: {text_secondary}; font-size: 12.5px; }}
-QLabel[role="caption"] {{ color: {text_tertiary}; font-size: 12px; }}
-QLabel[role="section"] {{ color: {text_tertiary}; font-size: 11.5px; font-weight: 600; letter-spacing: 0.6px; }}
+QLabel[role="caption"] {{ color: {text_tertiary}; font-size: 12px; letter-spacing: 0.1px; }}
+QLabel[role="section"] {{ color: {text_tertiary}; font-size: 11.5px; font-weight: 600; letter-spacing: 0.55px; }}
 QLabel[tone="danger"] {{ color: {danger}; }}
 QLabel[tone="warning"] {{ color: {warning}; }}
 QLabel[tone="success"] {{ color: {success}; }}
 QLabel[role="mono"] {{ font-family: {mono}; font-size: 12px; }}
 QLabel[role="kbd"] {{
     font-family: {mono}; font-size: 11px; font-weight: 500; color: {text_secondary};
-    background: {control_hover}; border-radius: 4px; padding: 0 6px;
+    background: {control_hover}; border: 1px solid {border}; border-radius: 5px; padding: 0 6px;
 }}
 QLabel:disabled {{ color: {text_disabled}; }}
 
 Card {{
-    background: {surface};
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {surface_top}, stop:1 {surface});
     border: 1px solid {border};
-    border-radius: 12px;
+    border-top: 1px solid {card_specular};
+    border-radius: 14px;
 }}
 Card[look="inset"] {{
-    background: {surface_alt};
-    border-radius: 10px;
+    background: {inset};
+    border: 1px solid {border};
+    border-radius: 11px;
 }}
 SettingRow {{ background: transparent; }}
-SettingRow[first="false"] {{ border-top: 1px solid {border}; }}
+SettingRow[first="false"] {{ border-top: 1px solid {separator}; }}
 
 Button {{
-    background: {control};
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {control_top}, stop:1 {control});
     border: 1px solid {border_strong};
-    border-radius: 8px;
+    border-top: 1px solid {button_specular};
+    border-radius: 9px;
     padding: 0;
 }}
-Button:hover {{ background: {control_hover}; }}
+Button:hover {{ background: {control_hover}; border-color: {border_strong}; }}
 Button:pressed {{ background: {control_pressed}; }}
 Button:disabled {{ background: transparent; border-color: {border}; }}
 Button QLabel#buttonText {{ font-weight: 500; }}
 Button QLabel#buttonText:disabled {{ color: {text_disabled}; }}
-Button[variant="primary"] {{ background: {accent}; border-color: {accent}; }}
-Button[variant="primary"]:hover {{ background: {accent_hover}; border-color: {accent_hover}; }}
+Button[variant="primary"] {{
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {accent_top}, stop:1 {accent});
+    border-color: {accent};
+    border-top-color: {accent_specular};
+}}
+Button[variant="primary"]:hover {{
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {accent_hover_top}, stop:1 {accent_hover});
+    border-color: {accent_hover};
+}}
 Button[variant="primary"]:pressed {{ background: {accent_pressed}; border-color: {accent_pressed}; }}
 Button[variant="primary"]:disabled {{ background: {control_hover}; border-color: {control_hover}; }}
 Button[variant="primary"] QLabel#buttonText {{ color: #FFFFFF; font-weight: 600; }}
 Button[variant="primary"] QLabel#buttonText:disabled {{ color: {text_disabled}; }}
-Button[variant="primary"] QLabel[role="kbd"] {{ color: #FFFFFF; background: rgba(255, 255, 255, 40); }}
+Button[variant="primary"] QLabel[role="kbd"] {{ color: #FFFFFF; background: rgba(255, 255, 255, 44); border-color: rgba(255, 255, 255, 65); }}
 Button[variant="tonal"] {{ background: {accent_soft}; border-color: {accent_line}; }}
 Button[variant="tonal"]:hover {{ background: {accent_soft_hover}; }}
 Button[variant="tonal"] QLabel#buttonText {{ font-weight: 600; }}
@@ -78,7 +89,7 @@ Button[variant="danger"]:hover {{ background: {danger_soft_hover}; }}
 Button[variant="danger"] QLabel#buttonText {{ color: {danger}; font-weight: 600; }}
 
 TabStrip {{
-    background: {surface};
+    background: {inset};
     border: 1px solid {border};
     border-radius: 10px;
 }}
@@ -284,9 +295,10 @@ QToolTip {{
 }}
 
 Toast {{
-    background: {surface_alt};
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {elevated_top}, stop:1 {elevated});
     border: 1px solid {border_strong};
-    border-radius: 10px;
+    border-top: 1px solid {float_specular};
+    border-radius: 12px;
 }}
 
 QWidget#kitTitleBar {{
@@ -294,31 +306,35 @@ QWidget#kitTitleBar {{
     border-bottom: 1px solid {separator};
 }}
 QLabel#titleBadge {{
-    color: {text_secondary}; border: 1px solid {border_strong}; border-radius: 5px; padding: 0 7px;
+    color: {text_secondary}; background: {control}; border: 1px solid {border}; border-radius: 6px; padding: 1px 8px;
+}}
+QLabel#brandSubBadge {{
+    color: {text_tertiary}; font-size: 11px;
 }}
 QFrame#navSeparator {{ background: {separator}; }}
 NavItem {{
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 8px;
+    border-radius: 9px;
 }}
-NavItem:hover {{ background: {control_hover}; }}
+NavItem:hover {{ background: {nav_hover}; }}
 /* NavigationView paints the selection highlight so it can travel between items. */
 NavItem:checked {{ background: transparent; border-color: transparent; }}
 NavItem QLabel#navText {{ color: {text_nav}; font-size: 13.5px; }}
 NavItem QLabel#navText[selected="true"] {{ color: {text}; font-weight: 600; }}
 NavItem QLabel#navDot {{ background: {accent}; border-radius: 3px; }}
 Popover {{
-    background: {surface_alt};
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {elevated_top}, stop:1 {elevated});
     border: 1px solid {border_strong};
+    border-top: 1px solid {float_specular};
     border-radius: 14px;
 }}
 OptionCard {{
     background: transparent;
     border: 1px solid {border};
-    border-radius: 9px;
+    border-radius: 10px;
 }}
-OptionCard:hover {{ border-color: {border_strong}; }}
+OptionCard:hover {{ border-color: {border_strong}; background: {nav_hover}; }}
 OptionCard[selected="true"] {{ background: {accent_soft_weak}; border-color: {accent_line}; }}
 QWidget#kitTitleBar[fused="true"] {{ border-bottom: 0; }}
 RunBar {{
@@ -326,10 +342,22 @@ RunBar {{
     border: 0;
     border-bottom: 1px solid {frame_separator};
 }}
+RunBar[island="true"] {{
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {island_top}, stop:1 {island_bg});
+    border: 1px solid {island_border};
+    border-top: 1px solid {float_specular};
+    border-radius: 19px;
+}}
+RunBar[island="true"] Button {{
+    border-radius: 15px;
+}}
+RunBar[island="true"] Button#islandCancelBtn {{
+    border-radius: 12px;
+}}
 ConnectionPill {{
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 9px;
+    border-radius: 15px;
 }}
 ConnectionPill:hover {{ background: {control_hover}; }}
 ConnectionPill[open="true"] {{ background: {control_hover}; border-color: {border_strong}; }}
@@ -404,20 +432,20 @@ QPlainTextEdit#logView {{
 AnchorItem {{
     background: transparent;
     border: 0;
-    border-radius: 7px;
+    border-radius: 8px;
     padding: 0 12px;
     text-align: left;
     color: {text_secondary};
 }}
-AnchorItem:hover {{ background: {control_hover}; color: {text}; }}
-AnchorItem[current="true"] {{ background: {control_hover}; color: {text}; font-weight: 600; }}
+AnchorItem:hover {{ background: {nav_hover}; color: {text}; }}
+AnchorItem[current="true"] {{ background: transparent; color: {text}; font-weight: 600; }}
 TaskRow {{
     background: transparent;
     border: 1px solid transparent;
     border-radius: 10px;
 }}
-TaskRow:hover {{ background: {control_hover}; }}
-TaskRow[selected="true"] {{ background: {accent_soft}; border-color: {accent_line_soft}; }}
+TaskRow:hover {{ background: {nav_hover}; }}
+TaskRow[selected="true"] {{ background: transparent; border-color: transparent; }}
 QLabel#taskTile {{
     background: {control_hover};
     border-radius: 9px;
@@ -447,9 +475,10 @@ QLabel[role="chip"] {{
     border-radius: 6px; padding: 1px 8px;
 }}
 DialogPanel {{
-    background: {surface_alt};
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {elevated_top}, stop:1 {elevated});
     border: 1px solid {border_strong};
-    border-radius: 14px;
+    border-top: 1px solid {float_specular};
+    border-radius: 16px;
 }}
 DialogPanel QLabel#dialogTitle {{
     font-size: 18px;
@@ -482,16 +511,33 @@ def build_stylesheet(manager) -> str:
     dark = manager.is_dark()
     success, warning, danger = (QColor(tokens[name]) for name in ("success", "warning", "danger"))
     window_bg, sidebar_bg = (manager.background(name) for name in ("window", "sidebar"))
+    surface_c = QColor(tokens["surface"])
+    elevated_c = QColor(tokens.get("elevated", tokens["surface_alt"]))
+    control_c = QColor(tokens["control"])
+    accent_hover_hex = _shift(accent, 0.06 if dark else -0.05)
     return _TEMPLATE.format(
-        combo_selection="rgba(255, 255, 255, 0.08)" if manager.is_dark() else "rgba(0, 0, 0, 0.04)",
+        combo_selection="rgba(255, 255, 255, 0.08)" if dark else "rgba(0, 0, 0, 0.045)",
         window_bg=rgba(window_bg, window_bg.alphaF()),
         sidebar_bg=rgba(sidebar_bg, sidebar_bg.alphaF()),
         # With a backdrop the content layer's own edge separates it from the frame.
         frame_separator=tokens["separator"] if manager.backdrop() == Backdrop.NONE else "transparent",
         font=FONT_FAMILY,
         mono=MONO_FONT_FAMILY,
+        surface_top=_shift(surface_c, 0.018 if dark else 0.0),
+        elevated_top=_shift(elevated_c, 0.022 if dark else 0.0),
+        control_top=_shift(control_c, 0.022 if dark else 0.0),
+        card_specular="rgba(255, 255, 255, 26)" if dark else "rgba(255, 255, 255, 235)",
+        button_specular="rgba(255, 255, 255, 34)" if dark else "rgba(255, 255, 255, 240)",
+        float_specular="rgba(255, 255, 255, 42)" if dark else "rgba(255, 255, 255, 245)",
+        nav_hover="rgba(255, 255, 255, 13)" if dark else "rgba(0, 0, 0, 10)",
+        island_top="rgba(36, 40, 56, 232)" if dark else "rgba(255, 255, 255, 242)",
+        island_bg="rgba(24, 27, 38, 224)" if dark else "rgba(246, 247, 252, 236)",
+        island_border="rgba(255, 255, 255, 26)" if dark else tokens["border_strong"],
         accent=accent.name(),
-        accent_hover=_shift(accent, 0.06 if dark else -0.05),
+        accent_top=_shift(accent, 0.055 if dark else 0.045),
+        accent_specular=_shift(accent, 0.16 if dark else 0.12),
+        accent_hover=accent_hover_hex,
+        accent_hover_top=_shift(QColor(accent_hover_hex), 0.04),
         accent_pressed=_shift(accent, -0.05 if dark else -0.1),
         accent_soft=rgba(accent, 0.14),
         accent_soft_hover=rgba(accent, 0.22),
