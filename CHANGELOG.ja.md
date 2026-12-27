@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 3.9.48-beta.6 (2026-12-27)
+- 双上流同期ベータ版（`okww v4.0.1 -> v4.0.2`、`ok-script 3.0.34 -> 3.0.35`、`coco-ww v2.0.10 -> main` プレビュー；リリースビルドなし、ランチャーのテスト版チェックで表示）：`AutoLoginTask`（60秒月額カード）、`CultivationTask`（OpenCC 簡繁正規化・先行開放確認・2行音骸・スクロール `3->6`）、`DomainTask`（宝箱未到達リトライ）、`EchoBoxMixin`（英語 `Valuables`）、関数級 `BaseWWTask`/`DailyTask`/`MultiAccountDailyTask`（1440p 宝箱等倍フォールバック・先駆ラジオ結果ポップアップ・7日ギフト順次受取）、`MultiAccountConfigDialog`（幅 `1040`）を移植し、`BaseCombatTask.py` `#1971` `measure_con_arc` は引き続き除外；`ok-script 3.0.35` の差分（`runtime.quit()`、子セッション DPI・サービスアカウント回避、`ContentLayer.hasHeightForWidth()`）を適用；`coco-ww` のキーバー背面表示/Zオーダー修正、「其他 → 抽卡记录」ページ（`src/gacha/*`・`OtherTab`/`Gacha*`、既存テーマ/ログ経路へ適合・金色テーマ上書きは除外）、`EndgameTab` 警告アイコン、`RecorderTab` チップ間隔を追加し、不足していたワークショップ翻訳2件（70/70）を補完。
+
 ## 3.9.48-beta.5 (2026-12-27)
 - Apple-design 4バッチ全面改善・WCAG AA コントラスト調整・キーボード操作性・非同期/レスポンシブ修正ベータ版（42ファイル；リリースビルドなし、ランチャーのテスト版チェックで表示）：`CollapsiblePane` 途中反転、`Toast` スプリング復帰＆スワイプ退場、`StatusDot`/`ProgressRing` 背景停止、`Switch` ピクセル慣性、`motion_changed` 分離、`MainWindow` マルチモニタ負座標、`child_session_tab` 展開修正＆未接続時 COM 停止、`RecorderTab` 148px ずれ/キーガード/対称ドロワー、`EndgameTab` テーマ再着色/バッジ視認性/`FlowLayout`、`CharacterCodeTab` `hideEvent` 削除/14箇所 `deleteLater()`/ワークショップ非同期化、`backup.py` 安全デフォルトパス＆削除確認；WCAG AA（≥4.5:1）調整、フォーカスリング＆矢印キー、`Popover` 自動反転、`Dialog` 危険時キャンセル既定、`smooth_scroll` `reduced_motion` 対応、`MessageWindow` 可変化、`RunBar` 同心 `30px`、`LogPage` 2行化、`EditTaskTab`/`MarkUpWindow` `QSplitter`、`TemplateTab` 空状態と `shiboken6.isValid()` ガードを適用。
 

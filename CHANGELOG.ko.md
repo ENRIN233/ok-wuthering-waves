@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 3.9.48-beta.6 (2026-12-27)
+- 이중 업스트림 동기화 베타(`okww v4.0.1 -> v4.0.2`, `ok-script 3.0.34 -> 3.0.35`, `coco-ww v2.0.10 -> main` 미리보기; 배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `AutoLoginTask`(60초 월정액 확인), `CultivationTask`(OpenCC 간번 정규화·조기 개방 확인·2줄 에코·스크롤 `3->6`), `DomainTask`(상자 미도달 재시도), `EchoBoxMixin`(영어 `Valuables`), 함수 단위 `BaseWWTask`/`DailyTask`/`MultiAccountDailyTask`(1440p 보물 아이콘 원본 크기 재시도·선약 방송국 결과 팝업·7일 선물 순차 수령), `MultiAccountConfigDialog`(너비 `1040`)를 이식하고 `BaseCombatTask.py` `#1971` `measure_con_arc`는 계속 제외; `ok-script 3.0.35` 델타(`runtime.quit()`, 하위 세션 DPI 및 서비스 계정 필터, `ContentLayer.hasHeightForWidth()`) 적용; `coco-ww` 키바 백그라운드 표시/Z순서 수정, 「其他 → 抽卡记录」 페이지(`src/gacha/*`, `OtherTab`/`Gacha*`, 테마/로그 경로 적응·골드 테마 덮어쓰기 제외), `EndgameTab` 경고 아이콘, `RecorderTab` 칩 간격을 추가하고 누락된 워크숍 번역 2건(70/70)을 보완.
+
 ## 3.9.48-beta.5 (2026-12-27)
 - Apple-design 4배치 전면 개선·WCAG AA 대비 보정·키보드 접근성·비동기/반응형 수정 베타(42개 파일; 배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `CollapsiblePane` 중간 반전, `Toast` 스프링 복귀·스와이프 닫기, `StatusDot`/`ProgressRing` 백그라운드 정지, `Switch` 픽셀 관성, `motion_changed` 분리, `MainWindow` 멀티모니터 음수 좌표, `child_session_tab` 펼침 수정·미연결 COM 중지, `RecorderTab` 148px 어긋남/키 가드/대칭 드로어, `EndgameTab` 테마 재색칠/배지 대비/`FlowLayout`, `CharacterCodeTab` `hideEvent` 제거/14곳 `deleteLater()`/워크숍 비동기화, `backup.py` 안전 기본 경로·삭제 확인; WCAG AA(≥4.5:1) 보정, 포커스 링·화살표 키, `Popover` 자동 반전, `Dialog` 위험 시 취소 기본값, `smooth_scroll` `reduced_motion`, `MessageWindow` 가변 크기, `RunBar` 동심 `30px`, `LogPage` 2행 툴바, `EditTaskTab`/`MarkUpWindow` `QSplitter`, `TemplateTab` 빈 상태 및 `shiboken6.isValid()` 가드 적용.
 

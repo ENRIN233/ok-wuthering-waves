@@ -271,6 +271,10 @@ class ContentLayer(QWidget):
         self.setObjectName("kitContentLayer")
         theme.changed.connect(self.update)
 
+    def hasHeightForWidth(self) -> bool:
+        """Keep page content from setting the window height."""
+        return False
+
     def paintEvent(self, _event) -> None:
         fill = theme.background("layer")
         dark = theme.is_dark()

@@ -236,6 +236,8 @@ config = {
         ["src.plugins.axis_recorder.RecorderTab", "AxisRecorderTab"],
         # 自动打本：界面启动后由 Globals.on_show_main_window 移到「运行」板块
         ["src.gui.EndgameTab", "EndgameTab"],
+        # 其他：抽卡记录与抽卡预期（coco-ww 预览增量，独立适配本仓库主题与跑轴日志）
+        ["src.gui.OtherTab", "OtherTab"],
     ],
     'global_configs': [basic_config_option, key_config_option, char_config_option, monthly_card_config_option, cloud_config_option, tray_notification_config_option],
     'ocr': {

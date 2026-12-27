@@ -2800,3 +2800,9 @@ msgstr "清霄"
 
 msgid "Suoming"
 msgstr "锁暝"
+
+msgid "Loading workshop index..."
+msgstr "正在加载工坊索引..."
+
+msgid "Downloading team archive..."
+msgstr "正在下载队伍代码包..."

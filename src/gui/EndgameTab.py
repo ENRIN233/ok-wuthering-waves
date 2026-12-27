@@ -613,9 +613,20 @@ def special_icon(name, ratio=1.0):
 CELL_WIDGET_INSET = 4  # 配队表里下拉离格子左右边
 
 
+def issue_icon(ratio=1.0):
+    """位置格右侧的警告图标（按 16px 预栅格化，避免被三头像表格 iconSize 撑大）。"""
+    return QIcon(icon('alert', theme.color('warning'), 2).pixmap(QSize(16, 16), ratio))
+
+
 class CellWidgetDelegate(QStyledItemDelegate):
     """配队表放下拉的格子(setCellWidget): 下拉占满格子宽, 左右各留 CELL_WIDGET_INSET, 列宽按下拉要的宽算。
     默认的会照表格 item 左右各 12px 的 padding 把下拉挤窄, 按内容定列宽时又不算这 24px, 队名就截掉了。"""
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        if index.column() == 0:
+            option.decorationPosition = QStyleOptionViewItem.Position.Right
+            option.decorationSize = QSize(16, 16)
 
     def updateEditorGeometry(self, editor, option, index):
         super().updateEditorGeometry(editor, option, index)
@@ -1522,6 +1533,9 @@ class EndgameTab(CustomTab):
             'muted': theme.color('text_tertiary'),
         }
         fg_role = Qt.ItemDataRole.UserRole + 9
+        issue_role = Qt.ItemDataRole.UserRole + 10
+        ratio = screen_ratio(table)
+        warn_icon = None
         for row in range(table.rowCount()):
             for col in range(table.columnCount()):
                 item = table.item(row, col)
@@ -1530,6 +1544,10 @@ class EndgameTab(CustomTab):
                 tag = item.data(fg_role)
                 if tag in role_map:
                     item.setForeground(role_map[tag])
+                if col == 0 and item.data(issue_role):
+                    if warn_icon is None:
+                        warn_icon = issue_icon(ratio)
+                    item.setIcon(warn_icon)
 
     def _apply_local_qss(self):
         self.view.setStyleSheet(_endgame_qss())
@@ -2425,14 +2443,21 @@ class EndgameTab(CustomTab):
                         cell = QTableWidgetItem()
                         table.setItem(row, column, cell)
                     cell.setIcon(QIcon())
+                    cell.setData(Qt.ItemDataRole.UserRole + 10, False)
                     cell.setText(values.get(column, ''))
                     cell.setToolTip('')
                     cell.setForeground(theme.color('text'))
                     cell.setData(Qt.ItemDataRole.UserRole + 9, 'text')
-                    effect = (self._tower_effects().get(slot_id(item.key))
-                              if isinstance(item, TeamPick) and column == 0 and plan.mode == MODE_TOWER else None)
-                    if effect is not None:
-                        cell.setToolTip(effect.summary())
+                    if isinstance(item, TeamPick) and column == 0:
+                        tip_parts = list(item.issues)
+                        effect = self._tower_effects().get(slot_id(item.key)) if plan.mode == MODE_TOWER else None
+                        if effect is not None:
+                            tip_parts.append(effect.summary())
+                        if tip_parts:
+                            cell.setToolTip('\n'.join(tip_parts))
+                        if item.issues:
+                            cell.setIcon(issue_icon(ratio))
+                            cell.setData(Qt.ItemDataRole.UserRole + 10, True)
                     if column == KIND_COLUMN and isinstance(item, TeamPick):
                         status = code_status(item.entry)
                         if status == CODE_DOWNLOAD:

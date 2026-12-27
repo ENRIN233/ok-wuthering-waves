@@ -34,6 +34,12 @@ UPDATE_ERROR = re.compile(
 UPDATE_RESTART = re.compile(r'游戏即将重启|遊戲即將重啟|game (?:will|is about to) restart', re.IGNORECASE)
 UPDATE_CONFIRM = re.compile(r'^(确认|確認|确定|確定|Confirm|OK)$', re.IGNORECASE)
 RECHALLENGE_TEXT = re.compile(r'^\s*(?:重新挑战|重新挑戰|再次挑战|再次挑戰|Rechallenge)\s*$', re.IGNORECASE)
+CONTINUE_PROMPT_PATTERN = re.compile(
+    r'点击(?:任意)?空白处(?:继续|关闭)|點擊(?:任意)?空白處(?:繼續|關閉)|'
+    r'(?:click|tap)\s+(?:anywhere|(?:the\s+)?blank\s+(?:area|space))\s+to\s+(?:continue|close)|'
+    r'(?:click|tap)\s+to\s+continue',
+    re.IGNORECASE,
+)
 TAP_TO_CONTINUE_PATTERN = re.compile(
     r'点击(?:任意)?空白处(?:继续|关闭)|點擊(?:任意)?空白處(?:繼續|關閉)|'
     r'点击屏幕继续|點擊螢幕繼續|'
@@ -402,9 +408,11 @@ class BaseWWTask(BaseTask):
         return "w" if delta_y > 0 else "s"
 
     def find_treasure_icon(self):
-        return self.find_one('treasure_icon', box=self.box_of_screen(0.03, 0.1, 0.97, 0.81, hcenter=True, vcenter=True),
-                             threshold=0.8,
-                             target_height=720)
+        box = self.box_of_screen(0.03, 0.1, 0.97, 0.81, hcenter=True, vcenter=True)
+        # Downscaling blurs the thin icon when it starts on odd pixels (0.79 instead of 0.99 at 1440p),
+        # and a still scene never changes that. Check at full size before reporting it missing.
+        return (self.find_one('treasure_icon', box=box, threshold=0.8, target_height=720)
+                or self.find_one('treasure_icon', box=box, threshold=0.8))
 
     def click(self, x=-1, y=-1, move_back=False, name=None, interval=-1, move=False, down_time=0.01, after_sleep=0,
               key="left"):

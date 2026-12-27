@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 3.9.48-beta.6 (2026-12-27)
+- 雙上游同步測試版（`okww v4.0.1 -> v4.0.2`、`ok-script 3.0.34 -> 3.0.35`、`coco-ww v2.0.10 -> main` 預覽；不建置發行包，請在啟動器開啟「檢查測試版本」取得）：同步 `AutoLoginTask`（60s 月卡檢查）、`CultivationTask`（OpenCC 繁簡歸一、提前開放確認、雙行聲骸與翻頁 `3->6`）、`DomainTask`（未達寶箱退本重試）、`EchoBoxMixin`（英文 `Valuables`）、函數級 `BaseWWTask`/`DailyTask`/`MultiAccountDailyTask`（1440p 寶箱全尺寸匹配、先約電台結算彈窗、七日簽到逐份領取，保留自有修補）與 `MultiAccountConfigDialog`（寬度 `1040`），維持排除 `BaseCombatTask.py` `#1971` `measure_con_arc` 黑名單；差量移植 `ok-script 3.0.35`（`runtime.quit()`、子工作階段 DPI 與服務帳戶過濾、`ContentLayer.hasHeightForWidth()`）；合入 `coco-ww` 懸浮按鍵框背景顯示與層級修復、新增「其他 → 抽卡記錄」頁（`src/gacha/*`、`OtherTab`/`Gacha*`，適配 `plugins.axis_recorder.gamelog`、本地 `text_on()` 與 `shiboken6.isValid()` 守衛，跳過金色主題覆寫）、`EndgameTab` 位置格警告圖示、`RecorderTab` 晶片間距，並補齊 2 條遺漏的工坊繁簡翻譯（70/70）。
+
 ## 3.9.48-beta.5 (2026-12-27)
 - 4 批 Apple-design 全面評估最佳化、WCAG AA 對比度校準、鍵盤無障礙與非同步/響應佈局測試版（42 個程式碼檔案；不建置發行包，請在啟動器開啟「檢查測試版本」取得）：修復 `CollapsiblePane` 中途反轉、`Toast` 彈簧回彈與滑出關閉、`StatusDot`/`ProgressRing` 背景停錶、`Switch` 像素動量投射、`motion_changed` 解耦、`MainWindow` 多螢幕負座標、`child_session_tab` 引導展開與音訊輪詢、`RecorderTab` 148px 錯位/快捷鍵守衛/抽屜對稱收合、`EndgameTab` 表格主題重繪/角標對比度/`FlowLayout` 換行、`CharacterCodeTab` 移除 `hideEvent` 彈窗/補 14 處 `deleteLater()`/工坊非同步下載、`backup.py` 安全預設路徑與刪帳號/刪預設確認；全量校準 WCAG AA 對比度（≥4.5:1），補齊 `Button`/`OptionCard`/`TabStrip`/`NumberBox` 焦點環與方向鍵、`Popover` 自動翻轉、`Dialog` 危險預設取消、`smooth_scroll` 尊重 `reduced_motion`、`MessageWindow` 自適應、`RunBar` 同心 `30px`、`LogPage` 雙行工具列、`EditTaskTab`/`MarkUpWindow` `QSplitter`、`TemplateTab` 無匹配空態與 `shiboken6.isValid()` 守衛。
 

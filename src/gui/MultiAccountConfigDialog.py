@@ -8,7 +8,7 @@ class MultiAccountConfigDialog(Dialog):
 
     def __init__(self, parent, task):
         super().__init__(parent, task.tr('Multi-account configuration'),
-                         ok_text=task.tr('Save and Close'), cancel_text=task.tr('Close'), width=960)
+                         ok_text=task.tr('Save and Close'), cancel_text=task.tr('Close'), width=1040)
         self.task = task
         self.editor = MultiAccountConfigTab(execution_owner=task, embedded=True)
         self.editor.executor = task.executor
@@ -19,7 +19,7 @@ class MultiAccountConfigDialog(Dialog):
 
     def _fit(self):
         window = self.parentWidget()
-        self._width = min(960, max(560, window.width() - 48))
+        self._width = min(1040, max(560, window.width() - 48))
         self.editor.setFixedHeight(min(600, max(200, window.height() - 220)))
         super()._fit()
 

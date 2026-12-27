@@ -2879,3 +2879,9 @@ msgstr "清霄"
 
 msgid "Suoming"
 msgstr "鎖暝"
+
+msgid "Loading workshop index..."
+msgstr "正在載入工坊索引..."
+
+msgid "Downloading team archive..."
+msgstr "正在下載隊伍程式碼包..."
