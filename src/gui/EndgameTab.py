@@ -266,13 +266,16 @@ def _draw_rover_badge(pixmap, size, form):
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+    badge_bg = QColor(ELEMENT_COLORS[form])
+    lum = 0.2126 * badge_bg.redF() + 0.7152 * badge_bg.greenF() + 0.0722 * badge_bg.blueF()
     painter.setPen(QPen(QColor('white'), max(1.0, size / 40)))
-    painter.setBrush(QColor(ELEMENT_COLORS[form]))
+    painter.setBrush(badge_bg)
     painter.drawEllipse(rect)
     font = painter.font()
     font.setPixelSize(max(8, round(diameter * 0.6)))
     font.setBold(True)
     painter.setFont(font)
+    painter.setPen(QColor('#14151A') if lum > 0.48 else QColor('#FFFFFF'))
     painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, ROVER_BADGES[form])
     painter.end()
 
@@ -591,7 +594,8 @@ def list_fit(list_widget, cap):
 
 def special_icon(name, ratio=1.0):
     """「自动」「原代码」两行的图标: 和头像条一样宽, 中间一个线条图标。"""
-    key = ('special', name, round(ratio, 3))
+    color_key = theme.color('text_secondary').name()
+    key = ('special', name, round(ratio, 3), color_key)
     cached = _icon_cache.get(key)
     if cached is None:
         width, height, glyph = PICK_ROW_HEAD * 3 + TEAM_HEAD_GAP * 2, PICK_ROW_HEAD, 20
@@ -1494,12 +1498,38 @@ class EndgameTab(CustomTab):
         self.matrix_card = self.add_card('自动矩阵设置', self._build_matrix_run_card())
         self.wastes_card = self.add_card('自动海墟设置', self._build_wastes_run_card())
         self._apply_local_qss()
-        theme.changed.connect(self._apply_local_qss)
+        theme.changed.connect(self._on_theme_changed)
         self._sync_mode_options()
         self._apply_roster_collapse(save=False)
         self._refresh_roster_view()
         self._update_mode_view()
         self.mode_tabs.current_changed.connect(self._on_mode_changed)
+
+    def _on_theme_changed(self):
+        self._apply_local_qss()
+        self._refresh_plan_colors()
+
+    def _refresh_plan_colors(self):
+        table = getattr(self, 'plan_table', None)
+        if table is None:
+            return
+        role_map = {
+            'text': theme.color('text'),
+            'accent': theme.accent(),
+            'success': theme.color('success'),
+            'secondary': theme.color('text_secondary'),
+            'warning': theme.color('warning'),
+            'muted': theme.color('text_tertiary'),
+        }
+        fg_role = Qt.ItemDataRole.UserRole + 9
+        for row in range(table.rowCount()):
+            for col in range(table.columnCount()):
+                item = table.item(row, col)
+                if item is None:
+                    continue
+                tag = item.data(fg_role)
+                if tag in role_map:
+                    item.setForeground(role_map[tag])
 
     def _apply_local_qss(self):
         self.view.setStyleSheet(_endgame_qss())
@@ -1769,8 +1799,9 @@ class EndgameTab(CustomTab):
         layout = QVBoxLayout(box)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
-        row = QHBoxLayout()
-        row.setSpacing(12)
+        from ok.ui.qt.kit.layout import FlowLayout as KitFlowLayout
+        row_host = QWidget(box)
+        row = KitFlowLayout(row_host, spacing=10)
         # 打法和这两个开关每个本各存各的(_sync_mode_options 照当前页签摆好)
         self.style_combo = ComboBox([style_label(style) for style in STYLES])
         self.style_combo.setToolTip(STYLE_TIP)
@@ -1790,7 +1821,6 @@ class EndgameTab(CustomTab):
         self.stable_check.setChecked(matrix_stable(self.options))
         self.stable_check.toggled.connect(self._on_stable_changed)
         row.addWidget(self.stable_check)
-        row.addStretch(1)
         self.refresh_button = Button('刷新工坊索引', icon='refresh', size='small')
         self.refresh_button.setToolTip('联网拉一次工坊里所有队伍代码的列表(只拉列表, 不下载代码)')
         self.refresh_button.clicked.connect(self._refresh_workshop)
@@ -1800,7 +1830,7 @@ class EndgameTab(CustomTab):
                                         '只进 configs/custom_team_variants, 不动正在生效的队伍代码; 打本时临时用它, 打完照旧')
         self.download_button.clicked.connect(self._download_needed)
         row.addWidget(self.download_button)
-        layout.addLayout(row)
+        layout.addWidget(row_host)
         self.tower_box = self._build_tower_box()
         layout.addWidget(self.tower_box)
         self.wastes_box = self._build_wastes_box()
@@ -1901,21 +1931,17 @@ class EndgameTab(CustomTab):
 
     def _build_wastes_box(self):
         """海墟才有: 打哪几层(禁忌海域 1~6、再生海域 7~11、无尽湍渊), 勾了的才排队、才打。"""
+        from ok.ui.qt.kit.layout import FlowLayout as KitFlowLayout
         box = KitCard(look='inset')
-        row = QHBoxLayout(box)
+        row = KitFlowLayout(box, spacing=6)
         row.setContentsMargins(14, 10, 14, 10)
-        row.setSpacing(5)
         row.addWidget(Label('打哪几层', role='strong'))
-        row.addSpacing(4)
         self.level_checks = {}
         for level in WASTES_ALL_LEVELS:
             if level == 1:
                 row.addWidget(Label('禁忌', role='caption'))
             elif level == 7:
-                row.addSpacing(8)
                 row.addWidget(Label('再生', role='caption'))
-            elif level == WASTES_ENDLESS:
-                row.addSpacing(8)
             chip = QToolButton(box)
             chip.setObjectName('levelChip')
             chip.setCheckable(True)
@@ -1925,7 +1951,6 @@ class EndgameTab(CustomTab):
             chip.toggled.connect(self._on_levels_changed)
             row.addWidget(chip)
             self.level_checks[level] = chip
-        row.addStretch(1)
         return box
 
     def _on_stable_changed(self, checked):
@@ -2403,6 +2428,7 @@ class EndgameTab(CustomTab):
                     cell.setText(values.get(column, ''))
                     cell.setToolTip('')
                     cell.setForeground(theme.color('text'))
+                    cell.setData(Qt.ItemDataRole.UserRole + 9, 'text')
                     effect = (self._tower_effects().get(slot_id(item.key))
                               if isinstance(item, TeamPick) and column == 0 and plan.mode == MODE_TOWER else None)
                     if effect is not None:
@@ -2411,14 +2437,18 @@ class EndgameTab(CustomTab):
                         status = code_status(item.entry)
                         if status == CODE_DOWNLOAD:
                             cell.setForeground(theme.accent())
+                            cell.setData(Qt.ItemDataRole.UserRole + 9, 'accent')
                         elif status in (CODE_LIVE, CODE_VARIANT):
                             cell.setForeground(theme.color('success'))
+                            cell.setData(Qt.ItemDataRole.UserRole + 9, 'success')
                         else:
                             cell.setForeground(theme.color('text_secondary'))
+                            cell.setData(Qt.ItemDataRole.UserRole + 9, 'secondary')
                     if column == HINT_COLUMN and notes:
                         cell.setToolTip('\n'.join(notes))
                         if isinstance(item, TeamPick) and item.issues:
-                            cell.setForeground(WARN)
+                            cell.setForeground(theme.color('warning'))
+                            cell.setData(Qt.ItemDataRole.UserRole + 9, 'warning')
                 team_existing = table.cellWidget(row, TEAM_COLUMN)
                 if not (isinstance(team_existing, PickCombo) and getattr(team_existing, '_cell_kind', None) == 'team'):
                     team_existing = None
@@ -2465,7 +2495,7 @@ class EndgameTab(CustomTab):
         counts = [sub for sub in self._matrix_counts() if matrix_stable(self.options) or sub != MATRIX_STABLE]
         self.auto_button.setText(f'全部改回自动({manual_count})' if manual_count else '全部改回自动')
         self.auto_button.setEnabled(bool(manual_count) or (plan.mode == MODE_MATRIX and bool(counts)))
-        self.excluded_button.setText(f'看不能用的轴({len(plan.excluded)})' if not self.excluded_table.isVisible()
+        self.excluded_button.setText(f'看不能用的轴({len(plan.excluded)})' if not self.excluded_pane.is_expanded()
                                      else f'收起不能用的轴({len(plan.excluded)})')
         excluded = self.excluded_table
         excluded.setRowCount(len(plan.excluded))
@@ -2922,7 +2952,8 @@ class EndgameTab(CustomTab):
         for column in range(len(PLAN_COLUMNS)):
             value = values.get(column, '')
             cell = value if isinstance(value, QTableWidgetItem) else QTableWidgetItem(value)
-            cell.setForeground(MUTED)
+            cell.setForeground(theme.color('text_tertiary'))
+            cell.setData(Qt.ItemDataRole.UserRole + 9, 'muted')
             if column == HINT_COLUMN and notes:
                 cell.setToolTip('\n'.join(notes))
             table.setItem(row, column, cell)

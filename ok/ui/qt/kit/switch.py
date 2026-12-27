@@ -37,6 +37,7 @@ class Switch(QAbstractButton):
         self._press_x = 0.0
         self._grab_pos = 0.0
         self._history = []  # [(timestamp, normalized_pos)]
+        self._keyboard_focus = False
 
         self._pos_spring = Spring(self._position, SPRING_SNAPPY, on_update=self._on_pos, owner=self)
         self._press_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_press, owner=self)
@@ -115,9 +116,10 @@ class Switch(QAbstractButton):
                     t1, p1 = self._history[-1]
                     dt = max(1e-3, t1 - t0)
                     vel = (p1 - p0) / dt
-                # Project resting endpoint from release velocity (Apple §6)
-                projected = project_momentum(self._position, vel * 120.0, 0.992)
-                want_checked = projected >= 0.5
+                # Project resting endpoint in pixel space from release velocity (Apple §6)
+                travel = max(1.0, self.WIDTH - 2 * self.PAD - self.THUMB_REST)
+                projected_px = project_momentum(self._position * travel, vel * travel, 0.992)
+                want_checked = (projected_px / travel) >= 0.5
                 self.setDown(False)
                 if want_checked != self.isChecked():
                     # Signal drives _animate_to_checked; override with momentum velocity after
@@ -140,7 +142,9 @@ class Switch(QAbstractButton):
         if not self._pos_spring.is_running() and not self._dragging:
             self._position = 1.0 if self.isChecked() else 0.0
 
+        # Allow tiny thumb overshoot while keeping color interpolation clamped to [0, 1]
         p = max(0.0, min(1.0, self._position))
+        p_pos = max(-0.08, min(1.08, self._position))
         dark = theme.is_dark()
         hover = self._hover if enabled else 0.0
 
@@ -185,7 +189,7 @@ class Switch(QAbstractButton):
         knob_w = self.THUMB_REST + stretch
         knob_h = self.THUMB_REST
         travel = self.WIDTH - 2 * self.PAD - knob_w
-        x = self.PAD + travel * p
+        x = self.PAD + travel * p_pos
         y = (self.HEIGHT - knob_h) / 2.0
         knob_rect = QRectF(x, y, knob_w, knob_h)
 
@@ -215,9 +219,7 @@ class Switch(QAbstractButton):
         if self.hasFocus() and self.focusPolicy() != Qt.FocusPolicy.NoFocus and self._keyboard_focus:
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(theme.accent(), 1.5))
-            painter.drawRoundedRect(track.adjusted(-0.5, -0.5, 0.5, 0.5), radius, radius)
-
-    _keyboard_focus = False
+            painter.drawRoundedRect(track.adjusted(0.25, 0.25, -0.25, -0.25), radius - 0.25, radius - 0.25)
 
     def focusInEvent(self, event) -> None:
         self._keyboard_focus = event.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason)

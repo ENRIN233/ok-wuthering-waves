@@ -435,20 +435,28 @@ def _patch_dialogs():
 
     # 2. ImportTeamDialog / ExportTeamDialog / TeamInfoDialog 样式与主题联动
     def _polish_dialog_text_boxes(dialog):
+        import shiboken6
         dialog.body.setSpacing(10)
-        tokens = theme.tokens()
-        for lbl in dialog.panel.findChildren(QLabel):
-            if "#d13438" in (lbl.styleSheet() or "").lower():
-                lbl.setStyleSheet("")
-                lbl.setProperty("tone", "danger")
-        for edit in dialog.panel.findChildren(QTextEdit):
-            if edit.isReadOnly():
-                edit.setStyleSheet(
-                    f"QTextEdit {{ background: {tokens['surface']}; border: 1px solid {tokens['border']}; "
-                    f"border-radius: 10px; padding: 8px 10px; }}"
-                )
-            else:
-                edit.setStyleSheet("QTextEdit { border-radius: 10px; padding: 8px 10px; }")
+
+        def _apply_boxes():
+            if not shiboken6.isValid(dialog):
+                return
+            tokens = theme.tokens()
+            for lbl in dialog.panel.findChildren(QLabel):
+                if "#d13438" in (lbl.styleSheet() or "").lower():
+                    lbl.setStyleSheet("")
+                    lbl.setProperty("tone", "danger")
+            for edit in dialog.panel.findChildren(QTextEdit):
+                if edit.isReadOnly():
+                    edit.setStyleSheet(
+                        f"QTextEdit {{ background: {tokens['surface']}; border: 1px solid {tokens['border']}; "
+                        f"border-radius: 10px; padding: 8px 10px; }}"
+                    )
+                else:
+                    edit.setStyleSheet("QTextEdit { border-radius: 10px; padding: 8px 10px; }")
+
+        _apply_boxes()
+        theme.changed.connect(_apply_boxes)
 
     for cls_name in ("ImportTeamDialog", "ExportTeamDialog", "TeamInfoDialog", "TeamSelectionDialog"):
         cls = getattr(_upstream, cls_name, None)
@@ -715,7 +723,7 @@ class CharacterCodeTab(_BuiltinTab):
         self.editor_file_label = Label("未选择角色", "mono", editor_header)
         ehl.addWidget(self.editor_file_label)
         ehl.addStretch(1)
-        self.editor_diff_label = Label("", "caption", editor_header)
+        self.editor_diff_label = Label("", "caption", editor_header, tabular=True)
         ehl.addWidget(self.editor_diff_label)
         efl.addWidget(editor_header)
 
@@ -735,6 +743,10 @@ class CharacterCodeTab(_BuiltinTab):
         self.status_label.setObjectName("editorStatusLabel")
         self.reset_button.setParent(right_card)
         self.save_button.setParent(right_card)
+        from PySide6.QtGui import QKeySequence, QShortcut
+        self._save_shortcut = QShortcut(QKeySequence.StandardKey.Save, self)
+        self._save_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._save_shortcut.activated.connect(self.save_button.click)
         bottom.addWidget(self.status_label, 1)
         bottom.addWidget(self.reset_button)
         bottom.addWidget(self.save_button)
@@ -747,8 +759,10 @@ class CharacterCodeTab(_BuiltinTab):
         splitter.setStretchFactor(1, 1)
         splitter.setSizes([288, 912])
         old_left.hide()
+        old_left.setParent(None)
         old_left.deleteLater()
         old_right.hide()
+        old_right.setParent(None)
         old_right.deleteLater()
 
     def _apply_studio_qss(self):

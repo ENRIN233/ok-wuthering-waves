@@ -52,6 +52,7 @@ class UiConfig(QObject):
 
     language_changed = Signal()
     theme_changed = Signal()
+    motion_changed = Signal()
 
     def __init__(self, path: str):
         super().__init__()
@@ -122,7 +123,7 @@ class UiConfig(QObject):
             return
         self.motion_mode = motion
         self.save()
-        self.theme_changed.emit()
+        self.motion_changed.emit()
 
 
 cfg = UiConfig(get_relative_path('configs', "ui_config.json"))

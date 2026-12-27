@@ -424,8 +424,8 @@ def translate_ui(message):
     return message
 
 
-def confirmation_dialog(title, content, parent):
-    return Dialog(parent, title, content)
+def confirmation_dialog(title, content, parent, *, danger: bool = False):
+    return Dialog(parent, title, content, danger=danger)
 
 
 def show_info_bar(parent, message, title=None, error=False):
@@ -882,16 +882,25 @@ class WorkshopDialog(TranslatedDialog):
 
             dialog.ok_button.setText(self.tr("Import"))
             dialog.cancel_button.setText(self.tr("Close"))
-            if dialog.exec():
-                self.import_requested.emit(code)
+            try:
+                if dialog.exec():
+                    self.import_requested.emit(code)
+            finally:
+                dialog.deleteLater()
 
 
 class CharacterCodeTab(CustomTab):
     current_team_loaded = Signal(object)
+    workshop_index_ready = Signal(object)
+    workshop_archive_ready = Signal(object, object, object)
 
     def __init__(self):
         super().__init__()
         self.current_team_loaded.connect(self._on_current_team_loaded)
+        self.workshop_index_ready.connect(self._on_workshop_index_ready)
+        self.workshop_archive_ready.connect(self._on_workshop_archive_ready)
+        self._workshop_loading = False
+        self._workshop_downloading = False
         self.characters = self._unique_characters()
         self.char_by_name = {char_cls.__name__: char_cls for char_cls in self.characters}
         self.current_team = None
@@ -1017,6 +1026,7 @@ class CharacterCodeTab(CustomTab):
         self.team_list.viewport().update()
         self._update_switch_all_button()
         self._update_code_mode_button()
+        self._highlight_changed_lines()
 
     @property
     def name(self):
@@ -1125,7 +1135,11 @@ class CharacterCodeTab(CustomTab):
         item = self.team_list.currentItem()
         if self.current_team is None or item is None:
             return
-        TeamInfoDialog(read_team_manifest(self.current_team), item.text(), self.window()).exec()
+        dialog = TeamInfoDialog(read_team_manifest(self.current_team), item.text(), self.window())
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def _member_selected(self, index):
         if index < 0 or self.current_team is None or self.suppress_selection_guard:
@@ -1179,7 +1193,10 @@ class CharacterCodeTab(CustomTab):
 
     def _confirm_discard_changes(self):
         box = confirmation_dialog(self.tr("Unsaved Changes"), self.tr("Discard unsaved character code changes?"), self.window())
-        return bool(box.exec())
+        try:
+            return bool(box.exec())
+        finally:
+            box.deleteLater()
 
     def _guard_unsaved_changes(self):
         """Ask before unsaved code gets dropped and return whether to go on.
@@ -1198,9 +1215,12 @@ class CharacterCodeTab(CustomTab):
         if len(defaults) != 3:
             defaults = self.characters[:3]
         dialog = TeamSelectionDialog(self.characters, defaults, self.window())
-        if not dialog.exec():
-            return
-        team = normalize_team(dialog.selected_names())
+        try:
+            if not dialog.exec():
+                return
+            team = normalize_team(dialog.selected_names())
+        finally:
+            dialog.deleteLater()
         try:
             create_custom_team(team)
             self._refresh_team_list(team)
@@ -1218,9 +1238,13 @@ class CharacterCodeTab(CustomTab):
             self.tr("Delete Team"),
             self.tr("Permanently delete the team {team}?").format(team=team_name),
             self.window(),
+            danger=True,
         )
-        if not box.exec():
-            return
+        try:
+            if not box.exec():
+                return
+        finally:
+            box.deleteLater()
         try:
             delete_custom_team(team)
             self._reload_live_team_code(team)
@@ -1296,7 +1320,10 @@ class CharacterCodeTab(CustomTab):
         )
         box.ok_button.setText(self.tr("Save"))
         box.cancel_button.setText(translate_ui("Cancel"))
-        return bool(box.exec())
+        try:
+            return bool(box.exec())
+        finally:
+            box.deleteLater()
 
     @staticmethod
     def _switch_all_target(states):
@@ -1380,8 +1407,11 @@ class CharacterCodeTab(CustomTab):
         box = confirmation_dialog(translate_ui("Switch All Team Code"), content, self.window())
         box.ok_button.setText(translate_ui("Switch"))
         box.cancel_button.setText(translate_ui("Cancel"))
-        if not box.exec():
-            return
+        try:
+            if not box.exec():
+                return
+        finally:
+            box.deleteLater()
         try:
             summary = switch_all_teams_code_mode(target)
         except Exception as e:
@@ -1447,8 +1477,11 @@ class CharacterCodeTab(CustomTab):
             box = confirmation_dialog(translate_ui("Switch Character Code"), content, self.window())
             box.ok_button.setText(translate_ui("Switch"))
             box.cancel_button.setText(translate_ui("Cancel"))
-            if not box.exec():
-                return
+            try:
+                if not box.exec():
+                    return
+            finally:
+                box.deleteLater()
         try:
             if keep_drifted:
                 save_team_code_as_import(team, {})
@@ -1496,9 +1529,14 @@ class CharacterCodeTab(CustomTab):
         box = confirmation_dialog(
             translate_ui("Reset Character Code"),
             translate_ui("Reset this character to built in code for this team?"),
-            self.window())
-        if not box.exec():
-            return
+            self.window(),
+            danger=True,
+        )
+        try:
+            if not box.exec():
+                return
+        finally:
+            box.deleteLater()
         self.editor.setPlainText(read_builtin_char_code(self.current_char_cls))
 
     def _export_team(self):
@@ -1554,13 +1592,17 @@ class CharacterCodeTab(CustomTab):
             return
         default_name = "_".join(get_english_char_name(name).replace(" ", "_") for name in team)
         dialog = ExportTeamDialog(default_name, self.window())
-        if not dialog.exec():
-            return
+        try:
+            if not dialog.exec():
+                return
+            values = dialog.values()
+        finally:
+            dialog.deleteLater()
         destination = QFileDialog.getExistingDirectory(self.window(), self.tr("Choose Export Folder"))
         if not destination:
             return
         try:
-            path = export_custom_team(team, destination, **dialog.values(), allow_builtin=allow_builtin)
+            path = export_custom_team(team, destination, **values, allow_builtin=allow_builtin)
             show_info_bar(self.window(), self.tr("Team exported to {path}").format(path=path), title=self.tr("Success"))
         except Exception as e:
             show_info_bar(self.window(), str(e), title=self.tr("Error"), error=True)
@@ -1576,18 +1618,38 @@ class CharacterCodeTab(CustomTab):
 
     def _open_workshop(self):
         # An import selects the imported team, so ask before anything is downloaded.
-        if not self._guard_unsaved_changes():
+        if not self._guard_unsaved_changes() or self._workshop_loading:
             return
-        try:
-            codes = fetch_and_cache_workshop_teams()
-        except Exception as e:
-            show_info_bar(self.window(), str(e), title=self.tr("Workshop Error"), error=True)
+        self._workshop_loading = True
+        self.workshop_button.setEnabled(False)
+        show_toast(self.window(), self.tr("Loading workshop index..."), title=self.tr("Workshop"), duration=2000)
+
+        def _worker():
+            try:
+                result = ("ok", fetch_and_cache_workshop_teams())
+            except Exception as error:
+                result = ("err", str(error))
+            self.workshop_index_ready.emit(result)
+
+        threading.Thread(target=_worker, name="WorkshopIndex", daemon=True).start()
+
+    def _on_workshop_index_ready(self, result):
+        self._workshop_loading = False
+        self.workshop_button.setEnabled(True)
+        kind, payload = result
+        if kind != "ok":
+            show_info_bar(self.window(), payload, title=self.tr("Workshop Error"), error=True)
             return
-        dialog = WorkshopDialog(codes, parent=self.window())
+        dialog = WorkshopDialog(payload, parent=self.window())
         dialog.import_requested.connect(lambda code: self._import_workshop_code(code, dialog))
-        dialog.exec()
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def _import_workshop_code(self, code, parent):
+        if self._workshop_downloading:
+            return
         url = code.get("downloadUrl") or code.get("rawUrl")
         parsed = urlparse(str(url or ""))
         # Published workshop indexes can still contain the previous server's URLs.
@@ -1597,17 +1659,36 @@ class CharacterCodeTab(CustomTab):
         if parsed.scheme != "https" or parsed.hostname not in WORKSHOP_ARCHIVE_HOSTS:
             show_info_bar(parent, self.tr("Workshop download URL is invalid."), title=self.tr("Error"), error=True)
             return
+        self._workshop_downloading = True
+        show_toast(parent, self.tr("Downloading team archive..."), title=self.tr("Workshop"), duration=2000)
+        filename = Path(str(code.get("filename") or "team.zip")).name
+
+        def _worker():
+            try:
+                with urlopen(Request(url, headers={"User-Agent": WORKSHOP_USER_AGENT}), timeout=30) as response:
+                    content = response.read(20_000_001)
+                if len(content) > 20_000_000:
+                    raise ValueError(self.tr("Workshop archive is too large."))
+                self.workshop_archive_ready.emit(("ok", content, filename), parent, code)
+            except Exception as error:
+                self.workshop_archive_ready.emit(("err", str(error), filename), parent, code)
+
+        threading.Thread(target=_worker, name="WorkshopDownload", daemon=True).start()
+
+    def _on_workshop_archive_ready(self, result, parent, _code):
+        self._workshop_downloading = False
+        kind, payload, filename = result
+        target = parent if parent is not None else self.window()
+        if kind != "ok":
+            show_info_bar(target, payload, title=self.tr("Workshop Error"), error=True)
+            return
         try:
-            with urlopen(Request(url, headers={"User-Agent": WORKSHOP_USER_AGENT}), timeout=30) as response:
-                content = response.read(20_000_001)
-            if len(content) > 20_000_000:
-                raise ValueError(self.tr("Workshop archive is too large."))
             with tempfile.TemporaryDirectory() as temp_dir:
-                archive_path = Path(temp_dir) / Path(str(code.get("filename") or "team.zip")).name
-                archive_path.write_bytes(content)
+                archive_path = Path(temp_dir) / filename
+                archive_path.write_bytes(payload)
                 self._preview_and_import_archive(archive_path, expected_team=None)
-        except Exception as e:
-            show_info_bar(parent, str(e), title=self.tr("Workshop Error"), error=True)
+        except Exception as error:
+            show_info_bar(target, str(error), title=self.tr("Workshop Error"), error=True)
 
     def _preview_and_import_archive(self, archive_path, expected_team=None):
         try:
@@ -1618,14 +1699,20 @@ class CharacterCodeTab(CustomTab):
             box = confirmation_dialog(translate_ui("Invalid Team Archive"), str(e), self.window())
             box.ok_button.setText(translate_ui("Close"))
             box.cancel_button.hide()
-            box.exec()
+            try:
+                box.exec()
+            finally:
+                box.deleteLater()
             return False
         translated_team = ", ".join(
             self.tr(name.strip()) for name in info["manifest"]["team"].split(",")
         )
         dialog = ImportTeamDialog(info["manifest"], translated_team, self.window())
-        if not dialog.exec():
-            return False
+        try:
+            if not dialog.exec():
+                return False
+        finally:
+            dialog.deleteLater()
         try:
             import_custom_team(info)
             self._refresh_team_list(info["team"])
@@ -1751,6 +1838,6 @@ class CharacterCodeTab(CustomTab):
         self._update_char_image()
 
     def hideEvent(self, event):
-        if self._has_unsaved_changes():
-            self._confirm_discard_changes()
+        # Never block hideEvent with an ignored modal dialog; unsaved changes stay
+        # protected by _guard_unsaved_changes() on team/member/import switches.
         super().hideEvent(event)

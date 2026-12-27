@@ -3,7 +3,7 @@ import time
 
 import shiboken6
 from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from ok.ui.qt.kit.buttons import Button
@@ -30,10 +30,15 @@ def _check_tone(tone: str) -> str:
 class Pill(QLabel):
     """A small rounded status label, e.g. "Running" or "Succeeded"."""
 
-    def __init__(self, text: str = "", tone: str = "neutral", parent=None):
+    def __init__(self, text: str = "", tone: str = "neutral", parent=None, *, tabular: bool = False):
         super().__init__(text, parent)
         self.setProperty("tone", _check_tone(tone))
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self._tabular = bool(tabular)
+        if self._tabular and hasattr(QFont, "Tag") and hasattr(self.font(), "setFeature"):
+            f = QFont(self.font())
+            f.setFeature(QFont.Tag("tnum"), 1)
+            self.setFont(f)
         theme.changed.connect(self.update)
 
     def set_tone(self, tone: str) -> None:
@@ -100,6 +105,7 @@ class StatusDot(QWidget):
         self._tone = _check_tone(tone)
         self._pulsing = bool(pulsing)
         self._phase = 0.0
+        self._watched_win = None
         self.setFixedSize(16, 16)
         self._ticker = _ClockTicker(self, self._step_pulse)
         theme.changed.connect(self._on_theme_changed)
@@ -126,12 +132,36 @@ class StatusDot(QWidget):
         self._sync_pulse()
         self.update()
 
+    def _watch_window(self, attach: bool) -> None:
+        win = self.window() if attach else self._watched_win
+        if attach and win is not self._watched_win:
+            self._watch_window(False)
+            if win is not None and win is not self and shiboken6.isValid(win):
+                win.installEventFilter(self)
+                self._watched_win = win
+        elif not attach and self._watched_win is not None:
+            if shiboken6.isValid(self._watched_win):
+                self._watched_win.removeEventFilter(self)
+            self._watched_win = None
+
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self._watched_win and event.type() in (
+            QEvent.Type.WindowStateChange, QEvent.Type.ActivationChange
+        ):
+            self._sync_pulse()
+        return super().eventFilter(watched, event)
+
     def _sync_pulse(self) -> None:
-        if self._pulsing and self.isVisible() and not theme.reduced_motion():
+        if self._pulsing and self.isVisible() and not should_skip_motion(self):
+            win = self.window()
+            if win is not None and shiboken6.isValid(win) and (win.isMinimized() or not win.isActiveWindow()):
+                self._ticker.stop()
+                return
             self._ticker.start()
         else:
             self._ticker.stop()
-            self._phase = 0.0
+            if not self._pulsing or theme.reduced_motion():
+                self._phase = 0.0
 
     def _step_pulse(self, dt: float) -> bool:
         if not self.isVisible() or not self._pulsing or theme.reduced_motion():
@@ -139,19 +169,21 @@ class StatusDot(QWidget):
             return False
         win = self.window()
         if win is not None and shiboken6.isValid(win) and (win.isMinimized() or not win.isActiveWindow()):
-            return True
+            return False
         if should_skip_motion(self):
-            return True
+            return False
         self._phase = (self._phase + dt * 3.3) % (2.0 * math.pi)
         self.update()
         return True
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        self._watch_window(True)
         self._sync_pulse()
 
     def hideEvent(self, event) -> None:
         super().hideEvent(event)
+        self._watch_window(False)
         self._ticker.stop()
 
     def paintEvent(self, _event) -> None:
@@ -176,6 +208,7 @@ class ProgressRing(QWidget):
         super().__init__(parent)
         self._value = value
         self._angle = 0.0
+        self._watched_win = None
         self.setFixedSize(size, size)
         self._ticker = _ClockTicker(self, self._step_angle)
         theme.changed.connect(self._on_theme_changed)
@@ -196,8 +229,32 @@ class ProgressRing(QWidget):
         self._sync()
         self.update()
 
+    def _watch_window(self, attach: bool) -> None:
+        if attach:
+            win = self.window()
+            if win is not self._watched_win:
+                self._watch_window(False)
+                if win is not None and win is not self and shiboken6.isValid(win):
+                    win.installEventFilter(self)
+                    self._watched_win = win
+        elif self._watched_win is not None:
+            if shiboken6.isValid(self._watched_win):
+                self._watched_win.removeEventFilter(self)
+            self._watched_win = None
+
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self._watched_win and event.type() in (
+            QEvent.Type.WindowStateChange, QEvent.Type.ActivationChange
+        ):
+            self._sync()
+        return super().eventFilter(watched, event)
+
     def _sync(self) -> None:
-        if self._value is None and self.isVisible() and not theme.reduced_motion():
+        if self._value is None and self.isVisible() and not should_skip_motion(self):
+            win = self.window()
+            if win is not None and shiboken6.isValid(win) and (win.isMinimized() or not win.isActiveWindow()):
+                self._ticker.stop()
+                return
             self._ticker.start()
         else:
             self._ticker.stop()
@@ -207,19 +264,21 @@ class ProgressRing(QWidget):
             return False
         win = self.window()
         if win is not None and shiboken6.isValid(win) and (win.isMinimized() or not win.isActiveWindow()):
-            return True
+            return False
         if should_skip_motion(self):
-            return True
+            return False
         self._angle = (self._angle + dt * 360.0) % 360.0
         self.update()
         return True
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        self._watch_window(True)
         self._sync()
 
     def hideEvent(self, event) -> None:
         super().hideEvent(event)
+        self._watch_window(False)
         self._ticker.stop()
 
     def paintEvent(self, _event) -> None:
@@ -252,20 +311,26 @@ class Toast(QWidget):
         self.setFixedWidth(self.WIDTH)
         self._drag_y = 0.0
         self._dragging = False
+        self._dismissing = False
         self._press_global_y = 0.0
         self._history = []
+        self._drag_spring = Spring(
+            0.0, SPRING_SNAPPY, on_update=self._on_drag_step, on_rest=self._on_drag_rest, owner=self
+        )
         self._auto_timer: QTimer | None = None
         self._remaining_ms = 0
         self._timer_started_at = 0.0
 
-        icon_label = QLabel(self)
-        icon_label.setPixmap(kit_icon(_TONE_ICON[tone], _TONE_COLOR[tone], 2).pixmap(QSize(18, 18), self.devicePixelRatioF()))
-        icon_label.setFixedSize(18, 18)
+        self._icon_label = QLabel(self)
+        self._icon_label.setFixedSize(18, 18)
+        self._refresh_icon()
+        theme.changed.connect(self._refresh_icon)
         self.title_label = Label(title or "", "strong", self, word_wrap=True)
         self.title_label.setVisible(bool(title))
         self.message_label = Label(message, "secondary" if title else "body", self, word_wrap=True)
         self.close_button = Button(icon="x", variant="subtle", size="small")
         self.close_button.setToolTip(self.tr("Close"))
+        self.close_button.setAccessibleName(self.tr("Close"))
         self.close_button.clicked.connect(self.close)
 
         text = QVBoxLayout()
@@ -298,11 +363,28 @@ class Toast(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(14, 12, 8, 12)
         layout.setSpacing(12)
-        layout.addWidget(icon_label, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addWidget(self._icon_label, 0, Qt.AlignmentFlag.AlignTop)
         layout.addLayout(text, 1)
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
 
+    def _refresh_icon(self) -> None:
+        if shiboken6.isValid(self._icon_label):
+            self._icon_label.setPixmap(
+                kit_icon(_TONE_ICON[self.tone], _TONE_COLOR[self.tone], 2).pixmap(
+                    QSize(18, 18), self.devicePixelRatioF()
+                )
+            )
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.DevicePixelRatioChange:
+            self._refresh_icon()
+
     def start_auto_close(self, duration_ms: int) -> None:
+        if self._auto_timer is not None:
+            self._auto_timer.stop()
+            self._auto_timer.deleteLater()
+            self._auto_timer = None
         if duration_ms <= 0:
             return
         self._remaining_ms = int(duration_ms)
@@ -311,6 +393,15 @@ class Toast(QWidget):
         self._auto_timer.timeout.connect(self.close)
         self._timer_started_at = time.monotonic()
         self._auto_timer.start(self._remaining_ms)
+
+    def _on_drag_step(self, value: float) -> None:
+        self._drag_y = float(value)
+        self.drag_changed.emit()
+
+    def _on_drag_rest(self) -> None:
+        if self._dismissing:
+            self._dismissing = False
+            self.close()
 
     def enterEvent(self, event) -> None:
         super().enterEvent(event)
@@ -321,27 +412,29 @@ class Toast(QWidget):
 
     def leaveEvent(self, event) -> None:
         super().leaveEvent(event)
-        if self._auto_timer is not None and self._remaining_ms > 0 and not self._dragging:
+        if self._auto_timer is not None and self._remaining_ms > 0 and not self._dragging and not self._dismissing:
             self._timer_started_at = time.monotonic()
             self._auto_timer.start(self._remaining_ms)
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self._dragging = False
-            self._press_global_y = event.globalPosition().y()
-            self._history = [(time.perf_counter(), 0.0)]
+            self._dismissing = False
+            self._drag_spring.stop()
+            self._press_global_y = event.globalPosition().y() - self._drag_y
+            self._history = [(time.perf_counter(), self._drag_y)]
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:
         if event.buttons() & Qt.MouseButton.LeftButton:
             dy = event.globalPosition().y() - self._press_global_y
-            if not self._dragging and abs(dy) >= 4.0:
+            if not self._dragging and abs(dy - self._drag_y) >= 4.0:
                 self._dragging = True
             if self._dragging:
                 # Upward moves 1:1; downward resists with Apple rubber-band
                 self._drag_y = dy if dy <= 0 else rubberband(dy, 22.0, 0.45)
                 now = time.perf_counter()
-                self._history.append((now, dy))
+                self._history.append((now, self._drag_y))
                 if len(self._history) > 6:
                     self._history.pop(0)
                 self.drag_changed.emit()
@@ -358,11 +451,27 @@ class Toast(QWidget):
                 t1, y1 = self._history[-1]
                 vy = (y1 - y0) / max(1e-3, t1 - t0)
             projected = project_momentum(self._drag_y, vy, 0.994)
+            self._drag_spring.snap(self._drag_y, notify=False)
             if projected < -26.0 or self._drag_y < -28.0:
-                self.close()
+                self._dismissing = True
+                if self._auto_timer is not None:
+                    self._auto_timer.stop()
+                target_y = -float(max(64, self.height() + 36))
+                self._drag_spring.set_spec(SPRING_SNAPPY)
+                self._drag_spring.set_target(target_y, velocity=min(vy, -120.0))
+                if not self._drag_spring.is_running() and self._dismissing:
+                    self._dismissing = False
+                    self.close()
             else:
-                self._drag_y = 0.0
-                self.drag_changed.emit()
+                self._drag_spring.set_spec(SPRING_SNAPPY)
+                self._drag_spring.set_target(0.0, velocity=vy)
+                if (
+                    self._auto_timer is not None
+                    and self._remaining_ms > 0
+                    and not self.underMouse()
+                ):
+                    self._timer_started_at = time.monotonic()
+                    self._auto_timer.start(self._remaining_ms)
             event.accept()
             return
         super().mouseReleaseEvent(event)

@@ -91,7 +91,7 @@ def _lap_item(text, t=None, slow=False):
     if t is not None:
         item.setData(Qt.UserRole, t)
     if slow:
-        item.setForeground(QBrush(QColor(SLOW_COLOR)))
+        item.setForeground(QBrush(theme.color('warning')))
         font = item.font()
         font.setBold(True)
         item.setFont(font)
@@ -2258,6 +2258,7 @@ class AxisRecorderTab(QWidget):
         stage.setStretchFactor(0, 1)
         stage.setStretchFactor(1, 0)
         stage.setCollapsible(0, False)
+        stage.setCollapsible(1, False)
         stage.setSizes([880, 300])
 
         # 底下「进度」: 整局一条 + 时间线
@@ -2270,6 +2271,7 @@ class AxisRecorderTab(QWidget):
         whole = BodyLabel('整局', role='caption')
         whole.setFixedWidth(COMPACT_LABEL_W)
         whole.setContentsMargins(8, 0, 0, 0)
+        self.whole_label = whole
         strip_row.addWidget(whole)
         self.lap_strip = LapStrip()
         self.lap_strip.timePicked.connect(self._on_strip_picked)
@@ -2405,12 +2407,25 @@ class AxisRecorderTab(QWidget):
         self.vsplit.setStretchFactor(1, 0)
         layout.addWidget(self.vsplit, 1)
 
-        # 空格播放/暂停, ←/→ 上一帧/下一帧(焦点在过滤框里打字时不抢)
+        def _not_typing(fn):
+            def _wrapped():
+                from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QLineEdit, QPlainTextEdit, QTextEdit
+                fw = QApplication.focusWidget()
+                if not isinstance(fw, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox)):
+                    fn()
+            return _wrapped
+
+        # 空格播放/暂停, ←/→ 上一帧/下一帧, Home/End 首尾, Ctrl+F 聚焦过滤框
         for key, slot in ((Qt.Key_Space, self._toggle_play), (Qt.Key_Left, lambda: self.frame_panel.step(-1)),
-                          (Qt.Key_Right, lambda: self.frame_panel.step(1))):
+                          (Qt.Key_Right, lambda: self.frame_panel.step(1)),
+                          (Qt.Key_Home, _not_typing(lambda: self._set_time(0.0, 'key'))),
+                          (Qt.Key_End, _not_typing(lambda: self._set_time(self.run.duration, 'key') if self.run is not None else None))):
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.setContext(Qt.WidgetWithChildrenShortcut)
             shortcut.activated.connect(slot)
+        find_sc = QShortcut(QKeySequence.StandardKey.Find, self)
+        find_sc.setContext(Qt.WidgetWithChildrenShortcut)
+        find_sc.activated.connect(lambda: (self.drawer.isVisible() or self._toggle_drawer(True), self.switch.set_current('events'), self.filter.setFocus(), self.filter.selectAll()))
 
         self.play_timer = QTimer(self)
         self.play_timer.setInterval(PLAY_MS)
@@ -2444,6 +2459,12 @@ class AxisRecorderTab(QWidget):
 
     def _on_theme_changed(self):
         self._apply_local_qss()
+        self.frame_panel._update_zoom_label()
+        if self.run is not None:
+            self.moments = build_moments(self.run)
+            self.now_panel.show_time(self.t)
+        if self.pages.currentIndex() == 2:
+            self._update_compare(force=True)
         self.canvas.update()
         self.lap_strip.update()
         self.now_panel.crop_view.update()
@@ -2838,7 +2859,7 @@ QFrame#nowSectionCard {{
             diff_item = _lap_item(df_txt)
             if lower_better is not None and abs(diff) > 1e-6:
                 better = diff < 0 if lower_better else diff > 0
-                diff_item.setForeground(QBrush(QColor('#3DB37A' if better else SLOW_COLOR)))
+                diff_item.setForeground(QBrush(theme.color('success' if better else 'warning')))
                 font = diff_item.font()
                 font.setBold(True)
                 diff_item.setFont(font)
@@ -3049,6 +3070,10 @@ QFrame#nowSectionCard {{
     # ---------- 播放 ----------
 
     def _toggle_play(self):
+        from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QLineEdit, QPlainTextEdit, QTextEdit
+        focus = QApplication.focusWidget()
+        if isinstance(focus, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox)):
+            return
         if self.play_timer.isActive():
             self._stop_play()
             return
@@ -3088,21 +3113,35 @@ QFrame#nowSectionCard {{
         card = margins.top() + margins.bottom() + self.lap_strip.height() + spacing + height
         self.progress.setMaximumHeight(card)
 
-    def _animate_vsplit(self, target_sizes):
+    def _animate_vsplit(self, target_sizes, on_done=None):
         start_sizes = list(self.vsplit.sizes())
         target_sizes = [max(0, int(v)) for v in target_sizes]
+        self._vsplit_on_done = on_done
         if start_sizes == target_sizes or not self.isVisible():
             self.vsplit.setSizes(target_sizes)
+            self._vsplit_on_done = None
+            if on_done is not None:
+                on_done()
             return
         sp = getattr(self, '_vsplit_spring', None)
         if sp is None:
             from ok.ui.qt.kit.spring import SPRING_FLUID
-            sp = Spring(0.0, SPRING_FLUID, on_update=self._on_vsplit_step, owner=self)
+            sp = Spring(0.0, SPRING_FLUID, on_update=self._on_vsplit_step, on_rest=self._on_vsplit_rest, owner=self)
             self._vsplit_spring = sp
         self._vsplit_from = start_sizes
         self._vsplit_to = target_sizes
         sp.snap(0.0, notify=False)
         sp.set_target(1.0)
+        if not sp.is_running() and self._vsplit_on_done is not None:
+            cb = self._vsplit_on_done
+            self._vsplit_on_done = None
+            cb()
+
+    def _on_vsplit_rest(self):
+        cb = getattr(self, '_vsplit_on_done', None)
+        self._vsplit_on_done = None
+        if cb is not None:
+            cb()
 
     def _on_vsplit_step(self, p: float):
         a = getattr(self, '_vsplit_from', None)
@@ -3114,6 +3153,7 @@ QFrame#nowSectionCard {{
 
     def _toggle_lanes(self, on):
         self.canvas.set_full(on)
+        self.whole_label.setFixedWidth(self.canvas.label_w)
         self._fit_progress()
         sizes = self.vsplit.sizes()
         total = sum(sizes)
@@ -3136,9 +3176,14 @@ QFrame#nowSectionCard {{
             self._animate_vsplit(sizes)
             self._sync_table(self.t)
         else:
-            if hasattr(self, '_vsplit_spring'):
-                self._vsplit_spring.stop()
-            self.drawer.setVisible(False)
+            sizes = list(self.vsplit.sizes())
+            if sizes[2] <= 0 or not self.isVisible():
+                self.drawer.setVisible(False)
+                return
+            freed = sizes[2]
+            sizes[2] = 0
+            sizes[0] += freed
+            self._animate_vsplit(sizes, on_done=lambda: self.drawer.setVisible(False))
 
     def _open_folder(self):
         # 看的是导入的反馈包就打开那个包解出来的文件夹(反馈说明、日志都在里面)
@@ -3201,14 +3246,15 @@ QFrame#nowSectionCard {{
         self.clear_action.setToolTip(f'F8 导出的原图在 {os.path.join(self.out_dir, EXPORT_DIR)}\n'
                                      '平时自动只留最近 20 次; 这里一次删光(正在导出的那次不动)')
 
-    def _confirm(self, title, text):
-        return bool(confirm(self, title, text))
+    def _confirm(self, title, text, *, danger=False):
+        return bool(confirm(self, title, text, danger=danger))
 
     def _clear_exports(self):
         count, size = export_usage(self.out_dir)
         if not count or not self._confirm('清空导出原图',
                                           f'删掉 F8 导出的 {count} 次原图, 共 {size / 1e6:.0f}MB?\n'
-                                          '只删导出文件夹, 每局的记录和低清画面不动。'):
+                                          '只删导出文件夹, 每局的记录和低清画面不动。',
+                                          danger=True):
             return
         clear_exports(self.out_dir)
         self._update_export_button()

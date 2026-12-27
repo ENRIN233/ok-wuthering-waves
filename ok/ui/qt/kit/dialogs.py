@@ -45,12 +45,14 @@ class Dialog(QWidget):
     def __init__(self, parent: QWidget, title: str, message: str = None, ok_text: str = None,
                  cancel_text: str = None, danger: bool = False, width: int = 440, min_width: int = None,
                  *, scroll_message: bool = False):
-        window = parent.window()
+        window = parent.window() if parent is not None else None
         super().__init__(window)
         self._result = False
         self._loop = None
         self._width = width
         self._min_width = min_width
+        self._danger = bool(danger)
+        self._prev_focus = None
         self.choice = None
         self._progress = 1.0
         self._closing = False
@@ -104,7 +106,8 @@ class Dialog(QWidget):
             owner=self,
         )
 
-        window.installEventFilter(self)
+        if window is not None:
+            window.installEventFilter(self)
         theme.install(self)
         self.hide()
 
@@ -140,11 +143,13 @@ class Dialog(QWidget):
         self.update()
 
     def open(self) -> None:
+        was_closing = self._closing
         self._result = False
         self.choice = None
         self._closing = False
         self._pending_result = None
-        self._enter_spring.stop()
+        if self.parentWidget() is not None and not was_closing:
+            self._prev_focus = self.parentWidget().focusWidget()
         if self._min_width is None:
             fixed = self.panel.minimumWidth()
             if fixed == self.panel.maximumWidth() and fixed > self._width:
@@ -153,9 +158,13 @@ class Dialog(QWidget):
         self._target_panel_y = self.panel.y()
         self.show()
         self.raise_()
-        self.ok_button.setFocus()
-        self._enter_spring.snap(0.0, notify=False)
-        self._step_enter(0.0)
+        if self._danger and self.cancel_button.isVisible():
+            self.cancel_button.setFocus()
+        else:
+            self.ok_button.setFocus()
+        if not was_closing:
+            self._enter_spring.snap(0.0, notify=False)
+            self._step_enter(0.0)
         self._enter_spring.set_target(1.0)
 
     def exec(self) -> bool:
@@ -191,18 +200,28 @@ class Dialog(QWidget):
             self._finalize_close()
 
     def _finalize_close(self) -> None:
+        import shiboken6
         result = bool(self._pending_result)
         self._closing = False
         self._pending_result = None
         self.hide()
+        prev = self._prev_focus
+        self._prev_focus = None
+        if prev is not None and shiboken6.isValid(prev) and prev.isVisible() and prev.isEnabled():
+            prev.setFocus()
         (self.accepted if result else self.rejected).emit()
         if self._loop is not None:
             self._loop.quit()
 
     def _fit(self) -> None:
-        self.setGeometry(self.parentWidget().rect())
+        parent = self.parentWidget()
+        if parent is None:
+            self.panel.adjustSize()
+            self._target_panel_y = self.panel.y()
+            return
+        self.setGeometry(parent.rect())
         margin = 24
-        max_width = min(self._width, max(320, self.width() - 2 * margin))
+        max_width = min(self._width, max(240, self.width() - 2 * margin))
         if self._min_width is None:
             self.panel.setFixedWidth(max_width)
         else:
@@ -214,7 +233,8 @@ class Dialog(QWidget):
             if has_message:
                 self._message_scroll.setMaximumHeight(0)
                 self.panel.adjustSize()
-                self._message_scroll.setMaximumHeight(max(0, self.height() - 2 * margin - self.panel.height()))
+                avail = self.height() - 2 * margin - self.panel.height()
+                self._message_scroll.setMaximumHeight(max(min(80, max(0, self.height() - 2 * margin)), avail))
         self.panel.adjustSize()
         self.panel.move((self.width() - self.panel.width()) // 2, max(margin, (self.height() - self.panel.height()) // 2))
         self._target_panel_y = self.panel.y()

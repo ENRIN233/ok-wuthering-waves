@@ -147,8 +147,9 @@ class NumberEditor(ConfigEditor):
         self.spin_box.valueChanged.connect(self.update_config)
 
     def update_value(self):
+        val = self.config.get(self.key)
         with QSignalBlocker(self.spin_box.spin_box):
-            self.spin_box.setValue(self.config.get(self.key))
+            self.spin_box.setValue(0 if val is None else val)
 
 
 class DropDownEditor(ConfigEditor):
@@ -209,7 +210,7 @@ class LineEditEditor(ConfigEditor):
         options = options if isinstance(options, dict) else {}
         if options.get('keycap'):
             self.line_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.line_edit.setStyleSheet(f"font-family: {MONO_FONT_FAMILY}; font-weight: 600; font-size: 12.5px;")
+            self.line_edit.setObjectName("keycapEdit")
             width = options.get('minimum_width', 120)
         else:
             width = max(CONTROL_COLUMN, options.get('minimum_width', 0))
@@ -355,7 +356,10 @@ class ListEditor(ConfigEditor):
         dialog = ModifyListDialog(self.config.get(self.key), self.window(), options_available=self.options_available,
                                   allow_duplication=self.allow_duplication)
         dialog.list_modified.connect(self._list_modified)
-        dialog.exec()
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def _list_modified(self, items):
         if self.options_available is not None:

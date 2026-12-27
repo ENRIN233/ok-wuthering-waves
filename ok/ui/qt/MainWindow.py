@@ -2,8 +2,8 @@ import os
 import threading
 
 import pyappify
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QMenu, QSystemTrayIcon, QVBoxLayout
 
 _pyappify_stop_lock = threading.Lock()
@@ -90,6 +90,7 @@ class MainWindow(KitWindow):
         logger.info('main window __init__')
         self._sync_kit_theme()
         ui_config.theme_changed.connect(self._on_ui_theme_changed)
+        ui_config.motion_changed.connect(self._on_ui_motion_changed)
         self.app = app
         self.executor = executor
         self.handler = handler
@@ -309,7 +310,10 @@ class MainWindow(KitWindow):
         if isinstance(widget, LazyPage) and not defer_build:
             widget.page()
         self.stack.setCurrentWidget(widget)
-        self.navigation.set_current(widget.objectName())
+        key = widget.objectName()
+        self.navigation.set_current(key)
+        if self.navigation.has_item(key):
+            self.title_bar.set_page_title(self.navigation.item(key).text())
         if defer_build:
             # Building blocks the event loop, so let the selection highlight land first.
             QTimer.singleShot(NAV_INDICATOR_DURATION + 20, lambda: self._build_lazy_page(widget))
@@ -424,6 +428,10 @@ class MainWindow(KitWindow):
     def _on_ui_theme_changed(self):
         """Cross-dissolve user-initiated theme/backdrop changes smoothly without harsh brightness flash."""
         self.crossfade_theme_transition(self._sync_kit_theme)
+
+    def _on_ui_motion_changed(self):
+        """Toggle motion mode directly without rebuilding QSS or running a grab crossfade."""
+        kit_theme.set_motion_mode(ui_config.motion_mode)
 
     def _apply_system_theme_change(self):
         """Pick up a new Windows accent; the kit follows light/dark itself in system mode."""
@@ -645,17 +653,27 @@ class MainWindow(KitWindow):
         width, height, min_width, min_height = fit_window_size(
             width, height, min_width, min_height, screen.width(), screen.height())
         self.setMinimumSize(QSize(min_width, min_height))
-        if (self.ok_config['window_width'] > 0 and self.ok_config['window_height'] > 0 and
-                self.ok_config['window_y'] > 0 and self.ok_config['window_x'] > 0):
-            x, y = self.ok_config['window_x'], self.ok_config['window_y']
+        saved_w = self.ok_config['window_width']
+        saved_h = self.ok_config['window_height']
+        saved_x = self.ok_config['window_x']
+        saved_y = self.ok_config['window_y']
+        target_screen = None
+        if isinstance(saved_w, int) and isinstance(saved_h, int) and saved_w > 0 and saved_h > 0 \
+                and isinstance(saved_x, int) and isinstance(saved_y, int):
+            saved_rect = QRect(saved_x, saved_y, saved_w, saved_h)
+            for s in QGuiApplication.screens():
+                if s.availableGeometry().intersects(saved_rect):
+                    target_screen = s.availableGeometry()
+                    break
+        if target_screen is not None:
             saved_width, saved_height, _, _ = fit_window_size(
-                self.ok_config['window_width'], self.ok_config['window_height'], min_width, min_height,
-                screen.width(), screen.height())
+                saved_w, saved_h, min_width, min_height,
+                target_screen.width(), target_screen.height())
             if self.ok_config['window_maximized']:
                 self.setWindowState(Qt.WindowMaximized)
             else:
-                x = max(screen.left(), min(x, screen.right() - saved_width))
-                y = max(screen.top(), min(y, screen.bottom() - saved_height))
+                x = max(target_screen.left(), min(saved_x, target_screen.right() - saved_width))
+                y = max(target_screen.top(), min(saved_y, target_screen.bottom() - saved_height))
                 self.setGeometry(x, y, saved_width, saved_height)
         else:
             x = screen.left() + (screen.width() - width) // 2

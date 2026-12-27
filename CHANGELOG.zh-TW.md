@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 3.9.48-beta.5 (2026-12-27)
+- 4 批 Apple-design 全面評估最佳化、WCAG AA 對比度校準、鍵盤無障礙與非同步/響應佈局測試版（42 個程式碼檔案；不建置發行包，請在啟動器開啟「檢查測試版本」取得）：修復 `CollapsiblePane` 中途反轉、`Toast` 彈簧回彈與滑出關閉、`StatusDot`/`ProgressRing` 背景停錶、`Switch` 像素動量投射、`motion_changed` 解耦、`MainWindow` 多螢幕負座標、`child_session_tab` 引導展開與音訊輪詢、`RecorderTab` 148px 錯位/快捷鍵守衛/抽屜對稱收合、`EndgameTab` 表格主題重繪/角標對比度/`FlowLayout` 換行、`CharacterCodeTab` 移除 `hideEvent` 彈窗/補 14 處 `deleteLater()`/工坊非同步下載、`backup.py` 安全預設路徑與刪帳號/刪預設確認；全量校準 WCAG AA 對比度（≥4.5:1），補齊 `Button`/`OptionCard`/`TabStrip`/`NumberBox` 焦點環與方向鍵、`Popover` 自動翻轉、`Dialog` 危險預設取消、`smooth_scroll` 尊重 `reduced_motion`、`MessageWindow` 自適應、`RunBar` 同心 `30px`、`LogPage` 雙行工具列、`EditTaskTab`/`MarkUpWindow` `QSplitter`、`TemplateTab` 無匹配空態與 `shiboken6.isValid()` 守衛。
+
 ## 3.9.48-beta.4 (2026-12-26)
 - 彈窗重疊、用人面板黑閃與遊戲視窗彈窗高度回歸修復測試版（5 個程式碼檔案；不建置發行包，請在啟動器開啟「檢查測試版本」取得）：修復 `AxisPicker`/`TeamPicker` 頁腳與清單重疊（補齊 `hide() + setParent(None)`、新建立即 `.show()`、`Popover._activate_subtree()` 遞迴 `ensurePolished()` 及彈性清單高度，30 組測試零重疊）；`CollapsiblePane` 改用透明 `QPixmap` + `render(DrawChildren)` 徹底消除 `#1e1e1e` 黑閃；還原 `ConnectionPopover` 無 `QScrollArea` 完整高度（`520×624`）；加固 `OptionGroup.set_options()` 與預覽列動態更新。
 

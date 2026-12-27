@@ -6,7 +6,7 @@ from PySide6.QtCore import QFileSystemWatcher, QUrl, Signal, QCoreApplication
 from PySide6.QtCore import Qt, QSize, QRect
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence, QPainter, QTextCursor
 from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu,
-                               QPlainTextEdit, QScrollArea, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QPlainTextEdit, QScrollArea, QSplitter, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ok import og
 from ok.ui.qt.kit.buttons import Button
@@ -263,7 +263,8 @@ class EditTaskTab(QWidget):
 
         # Left: the template library, a searchable tree of insertable calls.
         library = Card(self)
-        library.setFixedWidth(LIBRARY_WIDTH)
+        library.setMinimumWidth(210)
+        library.setMaximumWidth(460)
         self.template_panel = QVBoxLayout(library)
         self.template_panel.setContentsMargins(12, 14, 12, 12)
         self.template_panel.setSpacing(10)
@@ -289,14 +290,15 @@ class EditTaskTab(QWidget):
         self.template_list.setFrameShape(QFrame.NoFrame)
         # Items act as buttons: a click inserts, nothing stays selected.
         self.template_list.setSelectionMode(QTreeWidget.NoSelection)
-        self.template_list.setFocusPolicy(Qt.NoFocus)
+        self.template_list.setFocusPolicy(Qt.StrongFocus)
         self._populate_template_list("")
         self.template_list.itemClicked.connect(self.on_template_clicked)
+        self.template_list.itemActivated.connect(self.on_template_clicked)
         self.template_list.itemExpanded.connect(self.on_item_expanded_collapsed)
         self.template_list.itemCollapsed.connect(self.on_item_expanded_collapsed)
         self._last_toggled_time = 0
         self.template_panel.addWidget(self.template_list, 1)
-        self.page_layout.addWidget(library)
+        self._library_card = library
 
         # Right: header, editor and error banner.
         self.editor_layout = QVBoxLayout()
@@ -386,7 +388,13 @@ class EditTaskTab(QWidget):
         self.empty_layout.setSpacing(8)
         empty_icon = QLabel(self.empty_widget)
         empty_icon.setAlignment(Qt.AlignCenter)
+        self._empty_icon = empty_icon
         empty_icon.setPixmap(icon("code").pixmap(QSize(40, 40), self.devicePixelRatioF()))
+        def _refresh_empty_icon():
+            import shiboken6
+            if shiboken6.isValid(self._empty_icon):
+                self._empty_icon.setPixmap(icon("code").pixmap(QSize(40, 40), self.devicePixelRatioF()))
+        theme.changed.connect(_refresh_empty_icon)
         self.empty_layout.addWidget(empty_icon)
         empty_title = Label(self.tr("No scripts yet"), "subtitle", self.empty_widget)
         empty_title.setAlignment(Qt.AlignCenter)
@@ -411,7 +419,18 @@ class EditTaskTab(QWidget):
         self.editor_layout.addWidget(self.right_container)
         self.editor_layout.addWidget(self.empty_widget)
 
-        self.page_layout.addLayout(self.editor_layout, 1)
+        right_host = QWidget(self)
+        right_host.setLayout(self.editor_layout)
+        self.editor_layout.setContentsMargins(0, 0, 0, 0)
+        self.splitter = QSplitter(Qt.Orientation.Horizontal, self)
+        self.splitter.setHandleWidth(12)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.addWidget(self._library_card)
+        self.splitter.addWidget(right_host)
+        self.splitter.setStretchFactor(0, 0)
+        self.splitter.setStretchFactor(1, 1)
+        self.splitter.setSizes([LIBRARY_WIDTH, 760])
+        self.page_layout.addWidget(self.splitter, 1)
         theme.install(self)
 
         self.refresh_dropdown()
@@ -612,7 +631,8 @@ class EditTaskTab(QWidget):
 
     def _set_recording(self, recording):
         self.run_button.setText(self.tr("Stop") if recording else self.tr("Run"))
-        self.run_button.set_icon("pause" if recording else "play")
+        self.run_button.set_icon("stop" if recording else "play")
+        self.run_button.set_variant("danger" if recording else "primary")
         self.run_button.clicked.disconnect()
         self.run_button.clicked.connect(self.toggle_record if recording else self.run_task)
         self.record_button.setVisible(not recording)
@@ -834,8 +854,8 @@ class EditTaskTab(QWidget):
 class {class_name}({base_class}):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.name = "{task_name}"
-        self.description = "{task_desc}"
+        self.name = {task_name!r}
+        self.description = {task_desc!r}
         self.instructions = \"\"\"<a href="https://github.com/ok-oldking/ok-py">ok-py</a>\"\"\"
 
     def run(self):

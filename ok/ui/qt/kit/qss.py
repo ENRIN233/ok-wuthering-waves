@@ -3,7 +3,7 @@
 from PySide6.QtGui import QColor
 
 from ok.ui.qt.kit.icons import icon_file
-from ok.ui.qt.kit.theme import FONT_FAMILY, MONO_FONT_FAMILY, Backdrop, rgba
+from ok.ui.qt.kit.theme import FONT_FAMILY, MONO_FONT_FAMILY, Backdrop, readable_accent, rgba
 
 _TEMPLATE = """
 QWidget {{
@@ -31,6 +31,7 @@ QLabel[role="section"] {{ color: {text_tertiary}; font-size: 11.5px; font-weight
 QLabel[tone="danger"] {{ color: {danger}; }}
 QLabel[tone="warning"] {{ color: {warning}; }}
 QLabel[tone="success"] {{ color: {success}; }}
+QLabel[tone="accent"] {{ color: {accent}; }}
 QLabel[role="mono"] {{ font-family: {mono}; font-size: 12px; }}
 QLabel[role="kbd"] {{
     font-family: {mono}; font-size: 11px; font-weight: 500; color: {text_secondary};
@@ -59,21 +60,22 @@ Button {{
     border-radius: 9px;
     padding: 0;
 }}
-Button:hover {{ background: {control_hover}; border-color: {border_strong}; }}
+Button:hover {{ background: {control_hover}; border-color: {border_strong}; border-top-color: {button_specular}; }}
 Button:pressed {{ background: {control_pressed}; }}
 Button:disabled {{ background: transparent; border-color: {border}; }}
 Button QLabel#buttonText {{ font-weight: 500; }}
 Button QLabel#buttonText:disabled {{ color: {text_disabled}; }}
 Button[variant="primary"] {{
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {accent_top}, stop:1 {accent});
-    border-color: {accent};
-    border-top-color: {accent_specular};
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {primary_top}, stop:1 {primary_bg});
+    border-color: {primary_bg};
+    border-top-color: {primary_specular};
 }}
 Button[variant="primary"]:hover {{
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {accent_hover_top}, stop:1 {accent_hover});
-    border-color: {accent_hover};
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {primary_hover_top}, stop:1 {primary_hover});
+    border-color: {primary_hover};
+    border-top-color: {primary_specular};
 }}
-Button[variant="primary"]:pressed {{ background: {accent_pressed}; border-color: {accent_pressed}; }}
+Button[variant="primary"]:pressed {{ background: {primary_pressed}; border-color: {primary_pressed}; }}
 Button[variant="primary"]:disabled {{ background: {control_hover}; border-color: {control_hover}; }}
 Button[variant="primary"] QLabel#buttonText {{ color: #FFFFFF; font-weight: 600; }}
 Button[variant="primary"] QLabel#buttonText:disabled {{ color: {text_disabled}; }}
@@ -155,6 +157,7 @@ NumberBox {{
     border: 1px solid {border_strong};
     border-radius: 8px;
 }}
+NumberBox[focused="true"] {{ border-color: {accent}; }}
 NumberBox QAbstractSpinBox {{ border: 0; background: transparent; min-height: 32px; padding: 0 4px; }}
 NumberBox Button {{ border: 0; border-radius: 0; background: transparent; }}
 NumberBox Button:hover {{ background: {control_hover}; }}
@@ -215,6 +218,15 @@ QToolButton#optionChip:checked {{
     color: {text};
     font-weight: 600;
 }}
+QLineEdit#keycapEdit {{
+    font-family: {mono};
+    font-weight: 600;
+    font-size: 12.5px;
+}}
+QSplitter::handle {{ background: transparent; }}
+QToolButton#optionChip:focus {{
+    border-color: {accent};
+}}
 QToolButton#optionChip:disabled {{
     background: transparent;
     border-color: {border};
@@ -231,6 +243,7 @@ QCheckBox::indicator, QRadioButton::indicator {{
 QCheckBox::indicator {{ border-radius: 5px; }}
 QRadioButton::indicator {{ border-radius: 9px; }}
 QCheckBox::indicator:hover, QRadioButton::indicator:hover {{ border-color: {accent}; }}
+QCheckBox::indicator:focus, QRadioButton::indicator:focus {{ border-color: {accent}; }}
 QCheckBox::indicator:checked {{ background: {accent}; border-color: {accent}; image: url("{check_white}"); }}
 QRadioButton::indicator:checked {{ border: 5px solid {accent}; background: #FFFFFF; width: 8px; height: 8px; }}
 QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {{ border-color: {border}; background: transparent; }}
@@ -516,6 +529,8 @@ def build_stylesheet(manager) -> str:
     elevated_c = QColor(tokens.get("elevated", tokens["surface_alt"]))
     control_c = QColor(tokens["control"])
     accent_hover_hex = _shift(accent, 0.06 if dark else -0.05)
+    primary_c = readable_accent(accent, 4.5)
+    primary_hover_c = QColor(_shift(primary_c, -0.03 if dark else -0.05))
     return _TEMPLATE.format(
         combo_selection="rgba(255, 255, 255, 0.08)" if dark else "rgba(0, 0, 0, 0.045)",
         window_bg=rgba(window_bg, window_bg.alphaF()),
@@ -535,6 +550,12 @@ def build_stylesheet(manager) -> str:
         island_bg="rgba(24, 27, 38, 224)" if dark else "rgba(246, 247, 252, 236)",
         island_border="rgba(255, 255, 255, 26)" if dark else tokens["border_strong"],
         accent=accent.name(),
+        primary_bg=primary_c.name(),
+        primary_top=_shift(primary_c, 0.025 if dark else 0.03),
+        primary_specular=_shift(primary_c, 0.14 if dark else 0.12),
+        primary_hover=primary_hover_c.name(),
+        primary_hover_top=_shift(primary_hover_c, 0.025),
+        primary_pressed=_shift(primary_c, -0.06 if dark else -0.08),
         accent_top=_shift(accent, 0.055 if dark else 0.045),
         accent_specular=_shift(accent, 0.16 if dark else 0.12),
         accent_hover=accent_hover_hex,

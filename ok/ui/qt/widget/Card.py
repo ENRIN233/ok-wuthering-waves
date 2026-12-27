@@ -47,4 +47,8 @@ class Card(QWidget):
             self.cardLayout.setAlignment(Qt.AlignTop)
 
     def add_top_widget(self, widget):
+        if self.title_layout is None:
+            self.title_layout = QHBoxLayout()
+            self.title_layout.addStretch(1)
+            self.vBoxLayout.insertLayout(0, self.title_layout)
         self.title_layout.addWidget(widget)

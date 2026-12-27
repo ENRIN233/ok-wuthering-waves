@@ -165,6 +165,12 @@ class SmoothScrollFilter(QObject):
         if not shiboken6.isValid(viewport) or watched is not viewport:
             return False
 
+        # Respect reduced motion and background automation governor immediately.
+        if should_skip_motion(self._area):
+            if self._queue:
+                self.stop()
+            return False
+
         # Keep native precision touchpad & trackpad pixel-level scrolling intact.
         if event.source() != Qt.MouseEventSource.MouseEventNotSynthesized or not event.pixelDelta().isNull():
             return False
@@ -206,6 +212,11 @@ class SmoothScrollFilter(QObject):
 
         pressure = min(len(self._queue) / 3.0, 1.0)
         effective_ms = max(float(self._min_duration_ms), self._duration_ms * (1.0 - 0.55 * pressure))
+
+        # Reversing wheel direction drops stale opposite-sign inertia so response is instant.
+        if self._queue and self._queue[-1][0] * scroll_px < 0:
+            self._queue.clear()
+            self._remainder = 0.0
 
         if len(self._queue) >= 3:
             last = self._queue[-1]

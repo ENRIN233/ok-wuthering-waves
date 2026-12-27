@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt, QRect, QPoint, Signal, QRectF
 from PySide6.QtGui import (QPainter, QPen, QColor, QPixmap, QMouseEvent,
                            QKeyEvent, QBrush, QFont, QWheelEvent)
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLineEdit, QListWidget,
-                               QListWidgetItem, QLabel, QMenu, QSizePolicy, QApplication)
+                               QListWidgetItem, QLabel, QMenu, QSizePolicy, QSplitter, QApplication)
 
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.cards import Card
@@ -1001,6 +1001,8 @@ class MarkUpWindow(KitWindow):
         self.right_btn.clicked.connect(self.next_image)
         self.image_name_label = Label("", "strong")
         self.image_name_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.image_name_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.image_name_label.setMaximumWidth(280)
         self.position_label = Label("", "caption", tabular=True)
 
         toolbar = QHBoxLayout()
@@ -1027,7 +1029,8 @@ class MarkUpWindow(KitWindow):
         canvas_layout.addWidget(self.canvas)
 
         side = Card()
-        side.setFixedWidth(260)
+        side.setMinimumWidth(210)
+        side.setMaximumWidth(420)
         side_layout = QVBoxLayout(side)
         side_layout.setContentsMargins(12, 12, 12, 12)
         side_layout.setSpacing(8)
@@ -1048,19 +1051,24 @@ class MarkUpWindow(KitWindow):
                                           "caption", word_wrap=True)
         side_layout.addWidget(self.empty_features_label)
 
-        content = QHBoxLayout()
-        content.setSpacing(12)
-        content.addWidget(canvas_card, 1)
+        content = QSplitter(Qt.Orientation.Horizontal, self.body)
+        content.setHandleWidth(10)
+        content.setChildrenCollapsible(False)
+        content.addWidget(canvas_card)
         content.addWidget(side)
+        content.setStretchFactor(0, 1)
+        content.setStretchFactor(1, 0)
+        content.setSizes([720, 260])
 
         hint = Label(self.tr("Scroll to zoom  ·  Drag empty space to pan  ·  Drag a box to move it, its edges to "
-                             "resize  ·  Right click to copy the color  ·  Changes save automatically"), "caption")
+                             "resize  ·  Right click to copy the color  ·  Changes save automatically"), "caption",
+                     word_wrap=True)
 
         body_layout = QVBoxLayout(self.body)
         body_layout.setContentsMargins(16, 8, 16, 12)
         body_layout.setSpacing(10)
         body_layout.addLayout(toolbar)
-        body_layout.addLayout(content, 1)
+        body_layout.addWidget(content, 1)
         body_layout.addWidget(hint)
         theme.install(self)
         self.update_color_label("")
@@ -1088,7 +1096,9 @@ class MarkUpWindow(KitWindow):
         if self.canvas.pixmap and not self.canvas.pixmap.isNull():
             resolution_str = f"  {self.canvas.pixmap.width()}×{self.canvas.pixmap.height()}"
         filename = os.path.basename(image_path)
-        self.image_name_label.setText(filename)
+        elided = self.image_name_label.fontMetrics().elidedText(filename, Qt.TextElideMode.ElideMiddle, 260)
+        self.image_name_label.setText(elided)
+        self.image_name_label.setToolTip(filename)
         self.position_label.setText(f"{resolution_str}  ·  {self.current_index + 1} / {len(self.image_list)}")
 
         # Reuse the annotation data loaded when the editor opened.

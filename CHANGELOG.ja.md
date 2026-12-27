@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 3.9.48-beta.5 (2026-12-27)
+- Apple-design 4バッチ全面改善・WCAG AA コントラスト調整・キーボード操作性・非同期/レスポンシブ修正ベータ版（42ファイル；リリースビルドなし、ランチャーのテスト版チェックで表示）：`CollapsiblePane` 途中反転、`Toast` スプリング復帰＆スワイプ退場、`StatusDot`/`ProgressRing` 背景停止、`Switch` ピクセル慣性、`motion_changed` 分離、`MainWindow` マルチモニタ負座標、`child_session_tab` 展開修正＆未接続時 COM 停止、`RecorderTab` 148px ずれ/キーガード/対称ドロワー、`EndgameTab` テーマ再着色/バッジ視認性/`FlowLayout`、`CharacterCodeTab` `hideEvent` 削除/14箇所 `deleteLater()`/ワークショップ非同期化、`backup.py` 安全デフォルトパス＆削除確認；WCAG AA（≥4.5:1）調整、フォーカスリング＆矢印キー、`Popover` 自動反転、`Dialog` 危険時キャンセル既定、`smooth_scroll` `reduced_motion` 対応、`MessageWindow` 可変化、`RunBar` 同心 `30px`、`LogPage` 2行化、`EditTaskTab`/`MarkUpWindow` `QSplitter`、`TemplateTab` 空状態と `shiboken6.isValid()` ガードを適用。
+
 ## 3.9.48-beta.4 (2026-12-26)
 - ポップオーバー重なり・展開時黒フラッシュ・接続ポップオーバー高さ修正ベータ版（5ファイル；リリースビルドなし、ランチャーのテスト版チェックで表示）：`AxisPicker`/`TeamPicker` のフッター重なりを修正（`hide() + setParent(None)`・新規チップ即時 `.show()`・`Popover._activate_subtree()`・弾性リスト、30通り重なりゼロ）；`CollapsiblePane` の `grab()` を透過 `QPixmap` + `render(DrawChildren)` へ置き換え `#1e1e1e` 黒フラッシュを解消；`ConnectionPopover` の `QScrollArea` を撤回し `3.9.48-beta.2` のフル高さ（`520×624`）へ復元；`OptionGroup.set_options()` とプレビュー列の動的更新を補強。
 

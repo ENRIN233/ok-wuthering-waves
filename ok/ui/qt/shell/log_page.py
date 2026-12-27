@@ -14,7 +14,7 @@ from collections import deque
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QTimer, Qt
-from PySide6.QtGui import QFont, QSyntaxHighlighter, QTextCharFormat
+from PySide6.QtGui import QFont, QKeySequence, QShortcut, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPlainTextEdit, QVBoxLayout, QWidget
 
 from ok.ui.qt.kit.buttons import Button
@@ -193,15 +193,25 @@ class LogPage(QWidget):
         self.tail_button.clicked.connect(lambda: self.scroll_to_tail(animate=True))
         self.tail_button.hide()
 
-        toolbar = QHBoxLayout()
-        toolbar.setSpacing(10)
-        toolbar.addWidget(Label(QCoreApplication.translate("MainWindow", "Log"), "display", self))
-        toolbar.addSpacing(6)
-        toolbar.addWidget(self.level_tabs)
-        toolbar.addWidget(self.filter_edit, 1)
-        toolbar.addWidget(self.pause_button)
-        toolbar.addWidget(self.clear_button)
-        toolbar.addWidget(self.export_button)
+        header_row = QHBoxLayout()
+        header_row.setSpacing(10)
+        header_row.addWidget(Label(QCoreApplication.translate("MainWindow", "Log"), "display", self))
+        header_row.addStretch(1)
+        header_row.addWidget(self.pause_button)
+        header_row.addWidget(self.clear_button)
+        header_row.addWidget(self.export_button)
+
+        filter_row = QHBoxLayout()
+        filter_row.setSpacing(10)
+        filter_row.addWidget(self.level_tabs)
+        filter_row.addWidget(self.filter_edit, 1)
+
+        self._find_shortcut = QShortcut(QKeySequence.StandardKey.Find, self)
+        self._find_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._find_shortcut.activated.connect(self._focus_filter)
+        self._esc_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Escape), self.filter_edit)
+        self._esc_shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+        self._esc_shortcut.activated.connect(self.filter_edit.clear)
 
         self.view = QPlainTextEdit()
         self.view.setObjectName("logView")
@@ -216,10 +226,16 @@ class LogPage(QWidget):
         from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
         install_smooth_scroll(self.view)
 
-        self.lines_pill = Pill("0", "neutral", self)
-        self.warn_pill = Pill("", "warning", self)
+        self.lines_pill = Pill("0", "neutral", self, tabular=True)
+        self.warn_pill = Pill("", "warning", self, tabular=True)
+        self.warn_pill.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.warn_pill.setToolTip(_t("WARN+"))
+        self.warn_pill.mousePressEvent = lambda _e: self.level_tabs.set_current("WARNING")
         self.warn_pill.hide()
-        self.error_pill = Pill("", "danger", self)
+        self.error_pill = Pill("", "danger", self, tabular=True)
+        self.error_pill.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.error_pill.setToolTip(_t("ERROR+"))
+        self.error_pill.mousePressEvent = lambda _e: self.level_tabs.set_current("ERROR")
         self.error_pill.hide()
         self.status_label = Label("", "caption", self)
         self.status_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -235,7 +251,8 @@ class LogPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 14)
         layout.setSpacing(12)
-        layout.addLayout(toolbar)
+        layout.addLayout(header_row)
+        layout.addLayout(filter_row)
         layout.addWidget(self.view, 1)
         layout.addLayout(footer)
         theme.install(self)
@@ -286,6 +303,10 @@ class LogPage(QWidget):
 
     def is_filtered(self) -> bool:
         return self.min_level() > 0 or bool(self.filter_text())
+
+    def _focus_filter(self) -> None:
+        self.filter_edit.setFocus()
+        self.filter_edit.selectAll()
 
     def _on_level_tab_changed(self, key: str) -> None:
         self._level_key = key if key in LEVELS else "ALL"

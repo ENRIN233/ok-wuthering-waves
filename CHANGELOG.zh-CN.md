@@ -4,6 +4,13 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 3.9.48-beta.5 (2026-12-27)
+- 4 批 Apple-design 全面评估优化、WCAG AA 对比度校准、键盘无障碍与异步/响应布局测试版（共 42 个代码文件，`+1061 / -307`；不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **第一批 · 真 Bug 清零、后台止转与安全防护**：`CollapsiblePane` 展开途中反转复用活快照并保留速度；`Toast` 新增 `_drag_spring` 弹簧回弹、甩出滑出动画与拖离计时恢复；`StatusDot`/`ProgressRing` 最小化/失焦彻底移出 `frame_clock` 停转；`Switch` 修复像素动量投射、保留微回弹、实例焦点隔离并内缩焦点环；`UiConfig` 拆分 `motion_changed`（切动效不再重算 QSS/抓图淡入）；`MainWindow` 支持多屏负坐标；`child_session_tab` 修复引导面板展开及 `enabled` 矛盾文案；`RecorderTab` 修复「全部泳道」148px 错位、补齐打字快捷键守卫、对称收起抽屉、刷新主题色并给清空原图加 `danger=True`；`EndgameTab` 修复已排除表文案、`plan_table` 主题重绘、`special_icon` 按主题缓存及亮色漂泊者角标深字；`CharacterCodeTab` 移除 `hideEvent` 忽略弹窗、补 14 处 `dialog.deleteLater()`、删除/重置改 `danger=True` 并重跑差异高亮；`character_code/tab.py` 弹窗文本框联动主题、矮屏防裁切、删预设加危险确认；`MultiAccountConfigTab` 删账号加确认；`backup.py` 替换硬编码本机路径并捕获 `OSError`；补齐 `cards.py`/`inputs.py`/`Card.py`/`icons.py`/`config_editors.py`/`TemplateFactory.py`/`EditTaskTab.py`/`dialogs.py` 空值、禁用态、转义与 `parent=None` 防护。
+  - **第二批 · WCAG AA 对比度、键盘导航与壳层质感**：校准暗色主按钮（`readable_accent(..., 4.5)`）、深浅 `text_tertiary`、亮色 `success`/`warning`、暗色关闭按钮（`#DC2626`）与 `RecorderTab` 对比度（全部 `>= 4.5:1`）；补齐 `Button`/`OptionCard`/`TabStrip`/`NumberBox`/`qss.py`/`Pill` 键盘焦点环、方向键、`accessibleName` 与 `tnum` 等宽数字；`ImportWarningDialog` 改为 `open()` 启表；`Popover` 边缘自动翻转、跟随缩放、失焦收起；`Dialog` 危险默认聚焦取消、关闭恢复焦点、途中重开平滑反转；`smooth_scroll.py` 遵守 `reduced_motion` 并清反向惯性；`table.py` 滚动条跟主题 + `install_scroll_edge`；`MessageWindow` 自适应滚动并隐藏最大化按钮；`MainWindow` 联动顶栏页标题；`RunBar` 同心 `30px` 高度、读取真实侧栏宽与省略号；`ConnectionPopover` 补运行中说明与状态语义统一（保持全高无 `QScrollArea`）；`LogPage` 双行工具栏、`Ctrl+F`/`Esc` 与可点击 `WARN`/`ERROR` 胶囊。
+  - **第三批 · 异步 I/O、响应布局与空态**：`CharacterCodeTab` 工坊拉取/下载移至后台线程；`child_session_tab` 未连接跳过 COM 音频轮询；`EndgameTab` 筛选栏/海墟芯片栏改 `FlowLayout`（实测 `720px` 自动换行零重叠）；`EditTaskTab` 升级 `QSplitter`、模板树焦点与红底 `stop`；`TemplateTab` 双行头部与无匹配空态；`tasks_page` 详情头双层排版；`MarkUpWindow` 升级 `QSplitter`、提示换行与文件名省略；`RecorderTab` 防拖塌此刻栏并补 `Ctrl+F`/`Home`/`End`。
+  - **第四批 · 一致性与生命周期加固**：下沉错误 `tone` 与 `QSplitter::handle` 至 `qss.py`，补 `tabular=True` 与 `Ctrl+S`，所有动态 `theme.changed` 图标刷新均加 `shiboken6.isValid()` 防析构报错守卫。
+
 ## 3.9.48-beta.4 (2026-12-26)
 - 选轴/选人弹窗重叠、用人面板展开黑闪与游戏窗口弹窗高度回退修复测试版（共 5 个代码文件；不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **修复选轴/选人弹窗页脚与列表重叠**（`src/gui/EndgameTab.py`、`ok/ui/qt/kit/popover.py`）：清理旧筛选芯片/头像/预览头像时补齐 `hide() + setParent(None) + deleteLater()`，新建按钮/芯片立即 `.show()`；`Popover._activate_subtree()` 递归执行 `ensurePolished() + invalidate() + activate()`；列表改为弹性 `stretch=1` + `min/max` 限高（实测 `540/720/900` 共 `30` 组零重叠、页脚高度 `<=28px`）。

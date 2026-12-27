@@ -1,4 +1,5 @@
 from PySide6.QtCore import QTimer
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QCheckBox
 
 from ok.ui.qt.kit.dialogs import Dialog
@@ -24,14 +25,23 @@ class ImportWarningDialog(Dialog):
         self.cancelButton = self.cancel_button
         self.cancelButton.setText(self.tr('Cancel'))
         self.countdown = 15
+        if hasattr(QFont, "Tag") and hasattr(self.yesButton._text_label.font(), "setFeature"):
+            bf = QFont(self.yesButton._text_label.font())
+            bf.setFeature(QFont.Tag("tnum"), 1)
+            self.yesButton._text_label.setFont(bf)
         self.yesButton.setText(self.tr('Confirm') + f' ({self.countdown})')
         self.yesButton.setEnabled(False)
         self.timer = QTimer(self)
+        self.timer.setInterval(1000)
         self.timer.timeout.connect(self.update_countdown)
-        self.timer.start(1000)
         self.accepted.connect(self.timer.stop)
         self.rejected.connect(self.timer.stop)
         self.check_box.toggled.connect(self.check_state_changed)
+
+    def open(self) -> None:
+        if self.countdown > 0 and not self.timer.isActive():
+            self.timer.start()
+        super().open()
 
     def update_countdown(self):
         self.countdown -= 1

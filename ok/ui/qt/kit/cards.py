@@ -65,11 +65,15 @@ class SettingRow(QWidget):
         cap = max(120, int(self.width() * 0.48))
         return min(self._control_width, cap)
 
-    def set_control(self, control: QWidget) -> None:
+    def set_control(self, control: QWidget | None) -> None:
         if self.control is not None:
             self._control_box.removeWidget(self.control)
             self.control.setParent(None)
         self.control = control
+        if control is None:
+            self._control_expands = False
+            self._last_ctrl_w = None
+            return
         expands = control.sizePolicy().horizontalPolicy() not in (
             control.sizePolicy().Policy.Fixed, control.sizePolicy().Policy.Maximum)
         self._control_expands = expands

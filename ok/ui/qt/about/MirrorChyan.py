@@ -134,8 +134,9 @@ def _valid_text(widget, result):
 
 
 def _show_message(label, text, error):
+    from ok.ui.qt.kit.theme import set_style_property
     label.setText(text)
-    label.setStyleSheet(f"color: {theme.color('danger').name()};" if error else "")
+    set_style_property(label, "tone", "danger" if error else "")
     label.setVisible(bool(text))
 
 

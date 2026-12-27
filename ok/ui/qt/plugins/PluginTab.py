@@ -125,7 +125,9 @@ class PluginTab(QWidget):
         self.restart_label = QFrame(self)
         self.restart_label.setObjectName("noticeBanner")
         banner_icon = QLabel(self.restart_label)
+        self._banner_icon = banner_icon
         banner_icon.setPixmap(icon("alert").pixmap(QSize(18, 18), self.devicePixelRatioF()))
+        theme.changed.connect(self._refresh_banner_icon)
         banner_text = Label(self.tr('Restart the application to apply plugin changes.'), "body", self.restart_label,
                             word_wrap=True)
         banner = QHBoxLayout(self.restart_label)
@@ -165,6 +167,11 @@ class PluginTab(QWidget):
         ))
         self.refresh()
 
+    def _refresh_banner_icon(self):
+        import shiboken6
+        if shiboken6.isValid(self._banner_icon):
+            self._banner_icon.setPixmap(icon("alert").pixmap(QSize(18, 18), self.devicePixelRatioF()))
+
     def showEvent(self, event):
         self.refresh()
         super().showEvent(event)
@@ -175,6 +182,11 @@ class PluginTab(QWidget):
         glyph = QLabel(card)
         glyph.setAlignment(Qt.AlignmentFlag.AlignCenter)
         glyph.setPixmap(icon("grid").pixmap(QSize(32, 32), self.devicePixelRatioF()))
+        def _refresh_glyph(g=glyph, c=card):
+            import shiboken6
+            if shiboken6.isValid(g) and shiboken6.isValid(c):
+                g.setPixmap(icon("grid").pixmap(QSize(32, 32), c.devicePixelRatioF()))
+        theme.changed.connect(_refresh_glyph)
         title = Label(self.tr('No plugins installed.'), "strong", card)
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         hint = Label(self.tr('Add a plugin from a ZIP file or a GitHub release.'), "secondary", card)

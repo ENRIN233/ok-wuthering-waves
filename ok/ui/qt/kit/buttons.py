@@ -1,5 +1,5 @@
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy
 
 from ok.ui.qt.kit.icons import icon as kit_icon
@@ -32,6 +32,7 @@ class Button(QPushButton):
         self._press_p = 0.0
         self._hover_p = 0.0
         self._last_margin_sig = None
+        self._keyboard_focus = False
         self.setProperty("variant", variant)
         self.setProperty("size", size)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -99,26 +100,52 @@ class Button(QPushButton):
         if not self.isDown():
             self._press_spring.set_target(0.0)
 
+    def mouseMoveEvent(self, event) -> None:
+        super().mouseMoveEvent(event)
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            self._press_spring.set_target(1.0 if self.hitButton(event.position().toPoint()) else 0.0)
+
+    def focusInEvent(self, event) -> None:
+        self._keyboard_focus = event.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason)
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event) -> None:
+        self._keyboard_focus = False
+        super().focusOutEvent(event)
+        self.update()
+
+    def setToolTip(self, text: str) -> None:
+        super().setToolTip(text)
+        if not self._text_label.text() and text and not self.accessibleName():
+            self.setAccessibleName(text)
+
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
-        if not self.isEnabled() or (self._hover_p <= 0.01 and self._press_p <= 0.01):
+        show_focus = self.hasFocus() and self.focusPolicy() != Qt.FocusPolicy.NoFocus and self._keyboard_focus
+        if (not self.isEnabled() or (self._hover_p <= 0.01 and self._press_p <= 0.01)) and not show_focus:
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         dark = theme.is_dark()
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         radius = min(15.0, rect.height() / 2.0) if self.property("capsule") else 8.5
-        if self._press_p > 0.01:
-            # Tactile inward compression darkening + crisp inset rim
-            shade = QColor(0, 0, 0, round((42 if dark else 22) * self._press_p))
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(shade)
-            painter.drawRoundedRect(rect, radius, radius)
-        elif self._hover_p > 0.01:
-            sheen = QColor(255, 255, 255, round((16 if dark else 26) * self._hover_p))
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(sheen)
-            painter.drawRoundedRect(rect, radius, radius)
+        if self.isEnabled():
+            hover_mix = self._hover_p * max(0.0, 1.0 - self._press_p)
+            if hover_mix > 0.01:
+                sheen = QColor(255, 255, 255, round((16 if dark else 26) * hover_mix))
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(sheen)
+                painter.drawRoundedRect(rect, radius, radius)
+            if self._press_p > 0.01:
+                shade = QColor(0, 0, 0, round((42 if dark else 22) * self._press_p))
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(shade)
+                painter.drawRoundedRect(rect, radius, radius)
+        if show_focus:
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(theme.accent(), 1.5))
+            painter.drawRoundedRect(rect.adjusted(0.75, 0.75, -0.75, -0.75), max(0.0, radius - 0.75), max(0.0, radius - 0.75))
 
     @property
     def variant(self) -> str:
@@ -208,6 +235,8 @@ class Button(QPushButton):
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
         if event.type() in (event.Type.EnabledChange, event.Type.DevicePixelRatioChange):
+            if event.type() == event.Type.EnabledChange:
+                self.setCursor(Qt.CursorShape.PointingHandCursor if self.isEnabled() else Qt.CursorShape.ArrowCursor)
             if not self.isEnabled():
                 self._hover_spring.snap(0.0)
                 self._press_spring.snap(0.0)

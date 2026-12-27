@@ -198,7 +198,7 @@ class AboutTab(QWidget):
         from PySide6.QtCore import QCoreApplication
         build = QCoreApplication.translate("VersionCard", 'Debug' if config.get('debug') else 'Release')
         version = display_version(config.get('version'), pyappify_module)
-        self.version_label = Pill(f"{version} · {build}", "accent", header)
+        self.version_label = Pill(f"{version} · {build}", "accent", header, tabular=True)
 
         title_row = QHBoxLayout()
         title_row.setSpacing(10)

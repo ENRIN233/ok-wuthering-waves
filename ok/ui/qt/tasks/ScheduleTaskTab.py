@@ -134,6 +134,11 @@ class ScheduleRow(QFrame):
         self.tile.setFixedSize(36, 36)
         self.tile.setAlignment(Qt.AlignCenter)
         self.tile.setPixmap(icon("calendar").pixmap(QSize(18, 18), self.devicePixelRatioF()))
+        def _refresh_tile(tile=self.tile, row=self):
+            import shiboken6
+            if shiboken6.isValid(row) and shiboken6.isValid(tile):
+                tile.setPixmap(icon("calendar").pixmap(QSize(18, 18), row.devicePixelRatioF()))
+        theme.changed.connect(_refresh_tile)
         self.name_label = Label("", "strong", self)
         self.status_pill = Pill("", "neutral", self)
         self.detail_label = Label("", "secondary", self, tabular=True)
@@ -207,7 +212,7 @@ class ScheduleGroup(QWidget):
         super().__init__(parent)
         self.app_name = app_name
         self.rows: dict[str, ScheduleRow] = {}
-        self.count_label = Label("", "caption", self)
+        self.count_label = Label("", "caption", self, tabular=True)
         heading = QHBoxLayout()
         heading.setSpacing(8)
         heading.addWidget(Label(app_name, "section", self))

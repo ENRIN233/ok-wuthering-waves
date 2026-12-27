@@ -135,7 +135,8 @@ class WindowButton(QAbstractButton):
         hovered = self.underMouse() or self._native_hover
         hp = 1.0 if self.isDown() else max(self._hover_p, 1.0 if hovered else 0.0)
         if self.kind == "close" and hp > 0.02:
-            bg = QColor("#E11D48" if self.isDown() else theme.color("danger"))
+            base = QColor("#DC2626") if theme.is_dark() else theme.color("danger")
+            bg = base.darker(118) if self.isDown() else base
             bg.setAlphaF(min(1.0, hp))
             painter.fillRect(self.rect(), bg)
             color = "#FFFFFF" if hp > 0.45 else "text_secondary"

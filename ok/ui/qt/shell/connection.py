@@ -126,6 +126,7 @@ class ConnectionPopover(Popover):
 
         self.status_pill = Pill("", "neutral")
         close_button = Button(icon="x", variant="subtle", size="small")
+        close_button.setToolTip(self.tr("Close") + " (Esc)")
         close_button.clicked.connect(self.close_popover)
         header = QHBoxLayout()
         header.setSpacing(10)
@@ -143,7 +144,7 @@ class ConnectionPopover(Popover):
         pick_row.setSpacing(8)
         pick_row.addWidget(self.window_combo, 1)
         pick_row.addWidget(self.refresh_button)
-        self.details_label = Label("", "caption")
+        self.details_label = Label("", "caption", tabular=True)
         self.screenshot_button = Button(_t("StartCard", "Capture"), "camera", size="small")
         self.screenshot_button.clicked.connect(self._capture)
         self.capture_finished.connect(self._on_capture_finished)
@@ -155,7 +156,7 @@ class ConnectionPopover(Popover):
 
         export_button = Button(_t("StartTab", "Export Logs"), "export", "subtle", "small")
         export_button.clicked.connect(diagnostics.export_logs)
-        folders_button = Button(self.tr("Open folder"), "folder", "subtle", "small")
+        folders_button = Button(self.tr("Open folder") + " ▾", "folder", "subtle", "small")
         folders_menu = QMenu(folders_button)
         folders_menu.addAction(_t("StartTab", "Install Folder"), diagnostics.open_install_folder)
         folders_menu.addAction(_t("StartTab", "Screenshot Folder"), diagnostics.open_screenshot_folder)
@@ -179,11 +180,16 @@ class ConnectionPopover(Popover):
         boxes_row.addStretch(1)
         boxes_row.addWidget(self.boxes_switch)
 
+        self.running_hint = Label(self.tr("Pause to switch window or capture method."), "caption")
+        self.running_hint.setWordWrap(True)
+        self.running_hint.hide()
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 14)
         layout.setSpacing(10)
         layout.addLayout(header)
         layout.addLayout(pick_row)
+        layout.addWidget(self.running_hint)
         detail_row = QHBoxLayout()
         detail_row.addWidget(self.details_label, 1)
         detail_row.addWidget(self.screenshot_button)
@@ -230,6 +236,7 @@ class ConnectionPopover(Popover):
         editable = og.executor.paused
         for widget in (self.window_combo, self.capture_group, self.interaction_group):
             widget.setEnabled(editable)
+        self.running_hint.setVisible(not editable)
         if device is None:
             self.status_pill.setText(_t("StartTab", "Disconnected"))
             self.status_pill.set_tone("neutral")
@@ -239,7 +246,7 @@ class ConnectionPopover(Popover):
             return
         connected = bool(device.get('connected'))
         self.status_pill.setText(_t("StartTab", "Connected") if connected else _t("StartTab", "Disconnected"))
-        self.status_pill.set_tone("success" if connected else "warning")
+        self.status_pill.set_tone("success" if connected else "neutral")
         self.details_label.setText(device_details(device))
         options, index, self._capture_names = capture_options(device_manager, device)
         self.capture_group.set_options(options, index)

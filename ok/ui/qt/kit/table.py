@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from ok.ui.qt.kit.spring import SPRING_MICRO, Spring
-from ok.ui.qt.kit.surface import lerp_color
+from ok.ui.qt.kit.surface import install_scroll_edge, lerp_color
 from ok.ui.qt.kit.theme import theme
 
 FRAME_WIDTH = 1
@@ -76,6 +76,7 @@ class Table(QTableWidget):
         self.setItemDelegate(_TableItemDelegate(self))
         # The stylesheet would paint selections unclipped; the delegate draws them inside the frame.
         self.setStyleSheet("QTableWidget { selection-background-color: transparent; }")
+        install_scroll_edge(self)
 
     def viewportEvent(self, event):
         if event.type() in (QEvent.Type.Enter, QEvent.Type.MouseMove):
@@ -206,6 +207,7 @@ class _TableScrollBar(QScrollBar):
         self._expand_p = 0.0
         self._expand_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_expand_step, owner=self)
         self.sliderReleased.connect(self._sync_expand)
+        theme.changed.connect(self.update)
 
     def _on_expand_step(self, value: float):
         self._expand_p = max(0.0, min(1.0, float(value)))
@@ -361,3 +363,4 @@ def style_item_view(view: QAbstractItemView) -> None:
         header.setHighlightSections(old.highlightSections())
         header.setStretchLastSection(old.stretchLastSection())
         view.setHorizontalHeader(header)
+    install_scroll_edge(view)

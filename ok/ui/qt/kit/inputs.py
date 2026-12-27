@@ -6,7 +6,7 @@ inputs that need structure beyond a stylesheet.
 """
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QPainter, QPalette
+from PySide6.QtGui import QFont, QPainter, QPalette
 from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QListView, QSpinBox,
                                QStyle, QStyledItemDelegate, QStyleOptionComboBox,
                                QStyleOptionViewItem, QStylePainter, QWidget)
@@ -159,7 +159,10 @@ class ComboBox(QComboBox):
                 popup.setWindowOpacity(1.0)
 
     def _adjust_popup_geometry(self, view, popup) -> None:
-        screen = self.screen().availableGeometry()
+        scr = self.screen() or QApplication.primaryScreen()
+        if scr is None:
+            return
+        screen = scr.availableGeometry()
         margins = popup.width() - view.viewport().width()
         content_width = view.sizeHintForColumn(self.modelColumn())
         width_limit = max(1, screen.width() - POPUP_SCREEN_WIDTH_INSET)
@@ -219,7 +222,8 @@ class ComboBox(QComboBox):
         start = rest + QPoint(0, offset)
         self._popup_rest_position = rest
         self._popup_start_offset = float(offset)
-        popup.layout().setEnabled(False)
+        if popup.layout() is not None:
+            popup.layout().setEnabled(False)
         view.move(start)
         self._reveal_pending = True
         popup.setWindowOpacity(0.004)
@@ -250,7 +254,8 @@ class ComboBox(QComboBox):
         view = self.view()
         popup = view.window()
         view.move(rest)
-        popup.layout().setEnabled(True)
+        if popup.layout() is not None:
+            popup.layout().setEnabled(True)
         popup.setWindowOpacity(1.0)
 
     def eventFilter(self, obj, event) -> bool:
@@ -285,12 +290,19 @@ class NumberBox(QFrame):
         self._spin.setSingleStep(step)
         self._spin.setValue(value)
         self._spin.setKeyboardTracking(False)
+        if hasattr(QFont, "Tag") and hasattr(self._spin.font(), "setFeature"):
+            sf = QFont(self._spin.font())
+            sf.setFeature(QFont.Tag("tnum"), 1)
+            self._spin.setFont(sf)
+        self._spin.installEventFilter(self)
         require_focus_for_wheel(self._spin)
 
         self.minus_button = Button(icon="minus", variant="subtle")
         self.minus_button.setObjectName("numberMinus")
+        self.minus_button.setAccessibleName(self.tr("Decrease"))
         self.plus_button = Button(icon="plus", variant="subtle")
         self.plus_button.setObjectName("numberPlus")
+        self.plus_button.setAccessibleName(self.tr("Increase"))
         for button in (self.minus_button, self.plus_button):
             button.setFixedSize(38, 34)
             button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -331,6 +343,12 @@ class NumberBox(QFrame):
         value = self._spin.value()
         self.minus_button.setEnabled(self.isEnabled() and value > self._spin.minimum())
         self.plus_button.setEnabled(self.isEnabled() and value < self._spin.maximum())
+
+    def eventFilter(self, obj, event) -> bool:
+        if obj is self._spin and event.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
+            from ok.ui.qt.kit.theme import set_style_property
+            set_style_property(self, "focused", event.type() == QEvent.Type.FocusIn)
+        return super().eventFilter(obj, event)
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)

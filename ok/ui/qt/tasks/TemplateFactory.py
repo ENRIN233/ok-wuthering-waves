@@ -46,8 +46,12 @@ class TemplateInputDialog(Dialog):
         scroll.setWidget(form)
         from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
         install_smooth_scroll(scroll)
-        available = max(160, self.parentWidget().height() - 300)
-        scroll.setFixedHeight(min(form.sizeHint().height() + 4, available))
+        parent = self.parentWidget()
+        parent_h = parent.height() if parent is not None and parent.height() > 0 else 720
+        available = max(160, parent_h - 300)
+        want_h = form.sizeHint().height() + 4
+        scroll.setMinimumHeight(min(want_h, min(220, available)))
+        scroll.setMaximumHeight(min(want_h, available) if want_h <= available else available)
         self.body.addWidget(scroll)
         if self.inputs:
             first = next(iter(self.inputs.values()))[0]

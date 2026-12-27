@@ -406,6 +406,9 @@ class ImageCard(QFrame):
         self._features_text_full = features_text
         self.features_label.setText(features_text)
         self.set_card_width(self.width())
+        parent = self.parentWidget()
+        if parent is not None and hasattr(parent, "layout_timer"):
+            parent.layout_timer.start(20)
 
     def _apply_style(self):
         set_style_property(self, "selected", self.selected)
@@ -574,7 +577,6 @@ class TemplateTab(QWidget):
         self.search_box.setPlaceholderText(self.tr("Search by name or category..."))
         self.search_box.setClearButtonEnabled(True)
         self.search_box.addAction(icon("search"), QLineEdit.LeadingPosition)
-        self.search_box.setFixedWidth(300)
         self.search_box.textChanged.connect(self.on_search_changed)
 
         self.markup_btn = Button(self.tr("Markup"), "pen")
@@ -589,17 +591,16 @@ class TemplateTab(QWidget):
         self.screenshot_btn = Button(self.tr("Screenshot"), "camera", "primary")
         self.screenshot_btn.clicked.connect(self.take_screenshot)
 
-        toolbar = QHBoxLayout()
-        toolbar.setSpacing(8)
-        toolbar.addLayout(title)
-        toolbar.addStretch(1)
-        toolbar.addWidget(self.search_box)
-        toolbar.addSpacing(8)
-        toolbar.addWidget(self.delete_btn)
-        toolbar.addWidget(self.markup_btn)
-        toolbar.addWidget(self.save_btn)
-        toolbar.addWidget(self.screenshot_btn)
-        main_layout.addLayout(toolbar)
+        header_row = QHBoxLayout()
+        header_row.setSpacing(8)
+        header_row.addLayout(title)
+        header_row.addStretch(1)
+        header_row.addWidget(self.delete_btn)
+        header_row.addWidget(self.markup_btn)
+        header_row.addWidget(self.save_btn)
+        header_row.addWidget(self.screenshot_btn)
+        main_layout.addLayout(header_row)
+        main_layout.addWidget(self.search_box)
 
         # Scroll area for the flow grid
         self.scroll_area = QScrollArea()
@@ -621,19 +622,29 @@ class TemplateTab(QWidget):
         empty_layout.setSpacing(8)
         empty_icon = QLabel(self.empty_widget)
         empty_icon.setAlignment(Qt.AlignCenter)
+        self._empty_icon = empty_icon
         empty_icon.setPixmap(icon("image").pixmap(QSize(40, 40), self.devicePixelRatioF()))
+        def _refresh_empty_icon():
+            import shiboken6
+            if shiboken6.isValid(self._empty_icon):
+                self._empty_icon.setPixmap(icon("image").pixmap(QSize(40, 40), self.devicePixelRatioF()))
+        theme.changed.connect(_refresh_empty_icon)
         empty_layout.addWidget(empty_icon)
         self.empty_label = Label(self.tr("No templates yet"), "subtitle", self.empty_widget)
         self.empty_label.setAlignment(Qt.AlignCenter)
         empty_layout.addWidget(self.empty_label)
-        empty_hint = Label(self.tr("Take a screenshot of the game, then mark up the features tasks should find."),
-                           "secondary", self.empty_widget)
-        empty_hint.setAlignment(Qt.AlignCenter)
-        empty_layout.addWidget(empty_hint)
+        self.empty_hint = Label(self.tr("Take a screenshot of the game, then mark up the features tasks should find."),
+                                "secondary", self.empty_widget)
+        self.empty_hint.setAlignment(Qt.AlignCenter)
+        empty_layout.addWidget(self.empty_hint)
         empty_layout.addSpacing(8)
         self.center_screenshot_btn = Button(self.tr("Take Screenshot"), "camera", "primary")
         self.center_screenshot_btn.clicked.connect(self.take_screenshot)
         empty_layout.addWidget(self.center_screenshot_btn, alignment=Qt.AlignCenter)
+        self.center_clear_search_btn = Button(self.tr("Clear search"), "x", "tonal")
+        self.center_clear_search_btn.clicked.connect(self.search_box.clear)
+        self.center_clear_search_btn.hide()
+        empty_layout.addWidget(self.center_clear_search_btn, alignment=Qt.AlignCenter)
         main_layout.addWidget(self.empty_widget, 1)
         self.empty_widget.setVisible(False)
 
@@ -788,6 +799,17 @@ class TemplateTab(QWidget):
 
         has_items = bool(visible_cards)
         total = len(self._image_items)
+        no_match = not has_items and total > 0 and bool(self.search_box.text().strip())
+        if no_match:
+            self.empty_label.setText(self.tr("No matching templates"))
+            self.empty_hint.setText(self.tr("Try a different name or category, or clear the search filter."))
+            self.center_screenshot_btn.hide()
+            self.center_clear_search_btn.show()
+        else:
+            self.empty_label.setText(self.tr("No templates yet"))
+            self.empty_hint.setText(self.tr("Take a screenshot of the game, then mark up the features tasks should find."))
+            self.center_screenshot_btn.show()
+            self.center_clear_search_btn.hide()
         self.count_label.setText(str(total) if len(visible_cards) == total else f"{len(visible_cards)} / {total}")
         self.scroll_area.setVisible(has_items)
         self.empty_widget.setVisible(not has_items)

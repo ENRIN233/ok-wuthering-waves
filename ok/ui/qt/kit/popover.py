@@ -73,6 +73,7 @@ class Popover(QFrame):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._anchor = None
         self._above = True
+        self._active_above = True
         self._gap = 8
         self._target_y = 0
         self._closing = False
@@ -89,7 +90,7 @@ class Popover(QFrame):
 
     def _on_spring_step(self, value: float) -> None:
         progress = max(0.0, min(1.15, float(value)))
-        direction = 1 if self._above else -1
+        direction = 1 if self._active_above else -1
         self.move(self.x(), round(self._target_y + direction * (1.0 - progress) * 10.0))
         self._shadow.sync(progress)
 
@@ -139,7 +140,15 @@ class Popover(QFrame):
             self.adjustSize()
         top_left = self._anchor.mapTo(window, QPoint(0, 0))
         x = max(8, min(top_left.x(), window.width() - self.width() - 8))
-        if self._above:
+        space_above = max(0, top_left.y() - self._gap - 8)
+        space_below = max(0, window.height() - (top_left.y() + self._anchor.height() + self._gap) - 8)
+        use_above = self._above
+        if use_above and self.height() > space_above and space_below > space_above:
+            use_above = False
+        elif not use_above and self.height() > space_below and space_above > space_below:
+            use_above = True
+        self._active_above = use_above
+        if use_above:
             y = top_left.y() - self.height() - self._gap
         else:
             y = top_left.y() + self._anchor.height() + self._gap
@@ -206,8 +215,17 @@ class Popover(QFrame):
             self._shadow.hide()
 
     def eventFilter(self, watched, event) -> bool:
-        if event.type() == QEvent.Type.MouseButtonPress and isinstance(watched, QWidget) and watched.isWindow() \
-                is False and self.isVisible() and not self._closing:
+        if not self.isVisible() or self._closing:
+            return False
+        etype = event.type()
+        if watched is self.parentWidget() and etype == QEvent.Type.Resize:
+            self.reposition()
+            return False
+        if etype in (QEvent.Type.WindowDeactivate, QEvent.Type.ApplicationDeactivate):
+            if watched is self.parentWidget() or etype == QEvent.Type.ApplicationDeactivate:
+                self.dismiss()
+            return False
+        if etype == QEvent.Type.MouseButtonPress and isinstance(watched, QWidget) and watched.isWindow() is False:
             if not self._contains(watched) and not self._is_anchor(watched) and not self._is_own_popup(watched):
                 self.dismiss()
         return False

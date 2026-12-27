@@ -92,6 +92,10 @@ class TabItem(QPushButton):
         self.text_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.count_label = QLabel(self)
         self.count_label.setObjectName("tabCount")
+        if hasattr(QFont, "Tag") and hasattr(self.count_label.font(), "setFeature"):
+            cf = QFont(self.count_label.font())
+            cf.setFeature(QFont.Tag("tnum"), 1)
+            self.count_label.setFont(cf)
         for label in (self.icon_label, self.text_label, self.count_label):
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
@@ -124,6 +128,21 @@ class TabItem(QPushButton):
         self.icon_label.setPixmap(icon.pixmap(QSize(size, size), self.devicePixelRatioF()))
         self.icon_label.setFixedSize(size, size)
         self.icon_label.show()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.DevicePixelRatioChange:
+            self._refresh_icon()
+
+    def keyPressEvent(self, event) -> None:
+        parent = self.parentWidget()
+        if isinstance(parent, TabStrip) and event.key() in (
+            Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Home, Qt.Key.Key_End
+        ):
+            parent._handle_key_nav(self, event.key())
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def _on_toggled(self, checked: bool) -> None:
         set_style_property(self.text_label, "selected", checked)
@@ -330,6 +349,20 @@ class TabStrip(QFrame):
 
     def set_current(self, key: str) -> None:
         self._items[key].setChecked(True)
+
+    def _handle_key_nav(self, current: TabItem, key) -> None:
+        visible = [item for item in self._items.values() if not item.isHidden() and item.isEnabled()]
+        if not visible or current not in visible:
+            return
+        if key == Qt.Key.Key_Home:
+            target = visible[0]
+        elif key == Qt.Key.Key_End:
+            target = visible[-1]
+        else:
+            step = -1 if key == Qt.Key.Key_Left else 1
+            target = visible[(visible.index(current) + step) % len(visible)]
+        target.setChecked(True)
+        target.setFocus(Qt.FocusReason.TabFocusReason)
 
     def _on_toggled(self, button, checked: bool) -> None:
         if checked:

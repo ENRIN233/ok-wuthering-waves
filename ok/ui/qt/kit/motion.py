@@ -401,32 +401,39 @@ class CollapsiblePane(QWidget):
             self.show()
             self._content.show()
         if self._use_snapshot and target_h > 0:
-            w = max(1, self.width() or (self.parentWidget().width() if self.parentWidget() else 320))
-            self._content.resize(w, target_h)
-            if self._content.layout() is not None:
-                self._content.layout().activate()
-            dpr = max(1.0, float(self.devicePixelRatioF()))
-            pix = QPixmap(max(1, round(w * dpr)), max(1, round(target_h * dpr)))
-            pix.setDevicePixelRatio(dpr)
-            pix.fill(Qt.GlobalColor.transparent)
-            # Plain transparent containers (e.g. roster_body, settings_group) leak OS dark
-            # QPalette.Window (#1e1e1e) under QWidget.grab() / DrawWindowBackground.
-            has_own_bg = (
-                isinstance(self._content, (QFrame, QAbstractScrollArea))
-                or self._content.autoFillBackground()
-                or self._content.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-            )
-            flags = (
-                QWidget.RenderFlag.DrawWindowBackground | QWidget.RenderFlag.DrawChildren
-                if has_own_bg
-                else QWidget.RenderFlag.DrawChildren
-            )
-            self._content.render(pix, QPoint(0, 0), QRegion(0, 0, w, target_h), flags)
-            self._snapshot = pix
-            self._content.hide()
+            if self._spring.is_running() and self._snapshot is not None and not self._snapshot.isNull():
+                # Mid-flight reversal: reuse live snapshot instead of rendering hidden _content.
+                pass
+            else:
+                w = max(1, self.width() or (self.parentWidget().width() if self.parentWidget() else 320))
+                if not self._content.isVisible():
+                    self._content.show()
+                self._content.resize(w, target_h)
+                if self._content.layout() is not None:
+                    self._content.layout().activate()
+                dpr = max(1.0, float(self.devicePixelRatioF()))
+                pix = QPixmap(max(1, round(w * dpr)), max(1, round(target_h * dpr)))
+                pix.setDevicePixelRatio(dpr)
+                pix.fill(Qt.GlobalColor.transparent)
+                # Plain transparent containers (e.g. roster_body, settings_group) leak OS dark
+                # QPalette.Window (#1e1e1e) under QWidget.grab() / DrawWindowBackground.
+                has_own_bg = (
+                    isinstance(self._content, (QFrame, QAbstractScrollArea))
+                    or self._content.autoFillBackground()
+                    or self._content.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+                )
+                flags = (
+                    QWidget.RenderFlag.DrawWindowBackground | QWidget.RenderFlag.DrawChildren
+                    if has_own_bg
+                    else QWidget.RenderFlag.DrawChildren
+                )
+                self._content.render(pix, QPoint(0, 0), QRegion(0, 0, w, target_h), flags)
+                self._snapshot = pix
+                self._content.hide()
 
+        prev_vel = self._spring.velocity if self._spring.is_running() else 0.0
         self._spring.snap(current_h, notify=False)
-        self._spring.set_target(float(target_h if expanded else 0))
+        self._spring.set_target(float(target_h if expanded else 0), velocity=prev_vel)
 
     def _on_height(self, value: float) -> None:
         h = max(0, round(value))

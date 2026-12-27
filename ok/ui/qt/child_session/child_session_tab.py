@@ -144,7 +144,7 @@ class ChildSessionTab(QWidget):
         root.addWidget(Label(_tr('Runs the game in a separate Windows session, so tasks never use your mouse and '
                                  'keyboard. Select the ChildSession capture to use it. The session stops when '
                                  'ok-script exits.'), 'secondary', self, word_wrap=True))
-        self.info_label = Label('', 'body', self, word_wrap=True)
+        self.info_label = Label('', 'body', self, word_wrap=True, tabular=True)
         root.addWidget(self.info_label)
 
         self.view = RdpView()
@@ -262,8 +262,10 @@ class ChildSessionTab(QWidget):
         return shown
 
     def _update_audio(self):
-        # Without a connected session nothing of the child session plays: stay unmuted.
-        _ensure_own_audio_muted(self.view.is_connected and not self._audible())
+        # Without a connected session nothing of the child session plays: skip COM polling.
+        if not self.view.is_connected:
+            return
+        _ensure_own_audio_muted(not self._audible())
 
     def _release_audio(self):
         """Leave ok-script unmuted; Windows would otherwise remember the mute for this
@@ -355,13 +357,20 @@ class ChildSessionTab(QWidget):
                 parts.append(_tr('game: not started'))
         elif session is not None:
             parts.append(_tr('agent: starting...'))
-        if not status.get('enabled', True):
+        enabled = status.get('enabled')
+        if enabled is False:
             parts.append(_tr('Child sessions are off in Windows. Enable them in Settings.'))
+        elif enabled is None:
+            parts.append(_tr('Failed to read child session status.'))
         self.info_label.setText(' · '.join(parts) or _tr('Press Start to sign in the child session.'))
 
-        enabled = status.get('enabled')
-        self.windows_row.description_label.setText(_tr('Enabled') if enabled else _tr('Off. Needs admin once.'))
-        self.enable_button.setVisible(not enabled)
+        if enabled is True:
+            self.windows_row.description_label.setText(_tr('Enabled'))
+        elif enabled is False:
+            self.windows_row.description_label.setText(_tr('Off. Needs admin once.'))
+        else:
+            self.windows_row.description_label.setText(_tr('Unknown'))
+        self.enable_button.setVisible(enabled is False)
         saved_user = status.get('saved_user')
         self.password_row.description_label.setText(
             _tr('Saved for {user}').format(user=saved_user) if saved_user else _tr('Not saved (automatic sign-in)'))
@@ -499,7 +508,7 @@ class ChildSessionTab(QWidget):
             return
         if not win_api.is_enabled():
             show_toast(self, _tr('Child sessions are off in Windows. Enable them in Settings.'), tone='warning')
-            self.settings_group.setVisible(True)
+            self.settings_pane.set_expanded(True)
             return
         self._clear_error_toast()
         host.sync_agent_config(self.windows_config)

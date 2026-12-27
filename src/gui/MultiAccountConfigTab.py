@@ -514,9 +514,20 @@ class MultiAccountConfigTab(CustomTab):
         other.animate_from_y(old_y_other)
 
     def remove_account(self, card):
+        if card not in self.cards:
+            return
+        name = ''
+        if hasattr(card, 'title_label'):
+            name = card.title_label.text()
+        title = self.tr('Delete account')
+        msg = self.tr('Remove this account configuration?') if not name else self.tr('Remove account "{name}"?').format(name=name)
+        from ok.ui.qt.kit.dialogs import confirm
+        if not confirm(self.window(), title, msg, ok_text=self.tr('Delete'), danger=True):
+            return
         self.cards.remove(card)
         self.accounts_layout.removeWidget(card)
         card.hide()
+        card.setParent(None)
         card.deleteLater()
         self._sync_card_orders()
 

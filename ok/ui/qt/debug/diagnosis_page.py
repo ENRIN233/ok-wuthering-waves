@@ -402,7 +402,6 @@ class DiagnosisPage(QWidget):
         body = QSplitter(Qt.Orientation.Horizontal)
         body.setChildrenCollapsible(False)
         body.setHandleWidth(10)
-        body.setStyleSheet("QSplitter::handle { background: transparent; }")
         body.addWidget(viewer)
         body.addWidget(side)
         body.setStretchFactor(0, 1)

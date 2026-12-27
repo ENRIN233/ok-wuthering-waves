@@ -104,10 +104,15 @@ def svg_markup(name: str, color, stroke_width: float = 1.75) -> str:
         body = _PATHS[name]
     except KeyError:
         raise KeyError(f"unknown kit icon: {name!r}") from None
-    color = QColor(color).name()
+    qcolor = QColor(color)
+    color_hex = qcolor.name()
+    alpha_attr = ""
+    if qcolor.alpha() < 255:
+        alpha_s = f"{qcolor.alphaF():.3f}"
+        alpha_attr = f' stroke-opacity="{alpha_s}" fill-opacity="{alpha_s}"'
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
-            f'stroke="{color}" stroke-width="{stroke_width}" stroke-linecap="round" stroke-linejoin="round" '
-            f'color="{color}">{body.replace("currentColor", color)}</svg>')
+            f'stroke="{color_hex}"{alpha_attr} stroke-width="{stroke_width}" stroke-linecap="round" stroke-linejoin="round" '
+            f'color="{color_hex}">{body.replace("currentColor", color_hex)}</svg>')
 
 
 @lru_cache(maxsize=64)
@@ -223,12 +228,18 @@ class _SvgFileIconEngine(QIconEngine):
         self._pixmap_cache = {}
 
     def paint(self, painter, rect, mode, state):
+        painter.save()
+        if mode == QIcon.Mode.Disabled:
+            painter.setOpacity(painter.opacity() * 0.4)
         self.renderer.render(painter, _fit(self.renderer, QRectF(rect)))
+        painter.restore()
 
     def pixmap(self, size, mode, state):
         return self.scaledPixmap(size, mode, state, 1.0)
 
     def scaledPixmap(self, size, mode, state, scale):
+        if size.width() <= 0 or size.height() <= 0 or scale <= 0:
+            return QPixmap()
         key = (size.width(), size.height(), max(1, round(scale * 100)), getattr(mode, "value", mode))
         cached = self._pixmap_cache.get(key)
         if cached is not None:
@@ -264,6 +275,8 @@ class _RasterFileIconEngine(QIconEngine):
         self.image = image
 
     def paint(self, painter, rect, mode, state):
+        if self.image.isNull() or self.image.width() <= 0 or self.image.height() <= 0:
+            return
         scale = min(rect.width() / self.image.width(), rect.height() / self.image.height())
         width, height = self.image.width() * scale, self.image.height() * scale
         target = QRectF(rect.x() + (rect.width() - width) / 2,
@@ -279,7 +292,9 @@ class _RasterFileIconEngine(QIconEngine):
         return self.scaledPixmap(size, mode, state, 1.0)
 
     def scaledPixmap(self, size, mode, state, scale):
-        image = QImage(round(size.width() * scale), round(size.height() * scale),
+        if size.width() <= 0 or size.height() <= 0 or scale <= 0:
+            return QPixmap()
+        image = QImage(max(1, round(size.width() * scale)), max(1, round(size.height() * scale)),
                        QImage.Format.Format_ARGB32_Premultiplied)
         image.fill(Qt.GlobalColor.transparent)
         painter = QPainter(image)
@@ -303,7 +318,9 @@ class _ColorizedIconEngine(QIconEngine):
 
     def paint(self, painter, rect, mode, state):
         size = QSize(max(1, round(rect.width())), max(1, round(rect.height())))
-        pixmap = self.scaledPixmap(size, mode, state, painter.device().devicePixelRatioF())
+        device = painter.device()
+        dpr = device.devicePixelRatioF() if device is not None else 1.0
+        pixmap = self.scaledPixmap(size, mode, state, dpr)
         painter.drawPixmap(rect, pixmap)
 
     def pixmap(self, size, mode, state):

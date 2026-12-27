@@ -106,8 +106,10 @@ class ConnectionPill(QPushButton):
         self._last_device_state = None
         self._state_applied = False
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedHeight(32)
+        self.setFixedHeight(30)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self._raw_name = ""
+        self._pressed = False
         self.dot = StatusDot("neutral", self)
         self.name_label = Label("", "strong", self)
         self.resolution_label = Label("", "caption", self, tabular=True)
@@ -130,6 +132,28 @@ class ConnectionPill(QPushButton):
     def set_open(self, open_: bool) -> None:
         set_style_property(self, "open", open_)
         self.chevron.set_expanded(open_)
+
+    def _sync_name_elide(self) -> None:
+        if not self._raw_name:
+            self.name_label.setText("")
+            self.setToolTip("")
+            return
+        max_w = 220
+        elided = self.name_label.fontMetrics().elidedText(self._raw_name, Qt.TextElideMode.ElideRight, max_w)
+        self.name_label.setText(elided)
+        self.setToolTip(self._raw_name if elided != self._raw_name else "")
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._pressed = True
+            self.update()
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if self._pressed:
+            self._pressed = False
+            self.update()
+        super().mouseReleaseEvent(event)
 
     def sizeHint(self) -> QSize:
         return QSize(self.layout().sizeHint().width(), self.height())
@@ -161,13 +185,15 @@ class ConnectionPill(QPushButton):
         self._last_device_state = state_key
         if state_key is None:
             self.dot.set_tone("neutral")
-            self.name_label.setText(_t("RunBar", "No game selected"))
+            self._raw_name = _t("RunBar", "No game selected")
+            self._sync_name_elide()
             for label in (self.resolution_label, self.capture_chip, self.interaction_chip):
                 label.hide()
             return
         connected, name, resolution, capture, interaction = state_key
         self.dot.set_tone("success" if connected else "neutral")
-        self.name_label.setText(name)
+        self._raw_name = name
+        self._sync_name_elide()
         self.resolution_label.setText(resolution)
         self.resolution_label.setVisible(bool(resolution))
         self.capture_chip.setText(capture)
@@ -192,6 +218,8 @@ class RunBar(QFrame):
         self._launch_deadline = 0.0
         self._state = None
         self._has_telemetry = False
+        self._raw_message = ""
+        self._raw_task_name = ""
         self._last_render_sig = None
         self._last_message_tone = object()
 
@@ -243,7 +271,7 @@ class RunBar(QFrame):
         self.toggle_requested.connect(self.toggle_executor)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 3, 4, 3)
+        layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(6)
         layout.addWidget(self.connection_pill, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self._divider, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -275,7 +303,9 @@ class RunBar(QFrame):
         win = self.window()
         if win is None or win is self or win.width() < 600:
             return 420
-        avail = win.width() - 220 - 160 - self.connection_pill.sizeHint().width() - self.executor_button.sizeHint().width() - 48
+        nav = getattr(win, "navigation", None)
+        nav_w = nav.width() if nav is not None and nav.isVisible() else 220
+        avail = win.width() - nav_w - 160 - self.connection_pill.sizeHint().width() - self.executor_button.sizeHint().width() - 48
         return max(160, min(420, avail))
 
     def _on_telemetry_width(self, value: float) -> None:
@@ -283,7 +313,7 @@ class RunBar(QFrame):
         self._telemetry_clip.setFixedWidth(w)
         self._telemetry_clip.setVisible(w > 1)
         inner_w = max(w, self._telemetry_inner.layout().sizeHint().width())
-        self._telemetry_inner.setGeometry(0, 0, inner_w, self.HEIGHT - 6)
+        self._telemetry_inner.setGeometry(0, 0, inner_w, self.HEIGHT - 8)
         self.updateGeometry()
 
     def _morph_telemetry(self, has_telemetry: bool) -> None:
@@ -291,27 +321,30 @@ class RunBar(QFrame):
         if not has_telemetry:
             self._telemetry_spring.set_target(0.0)
             return
+        self.message_label.setText(self._raw_message)
+        self.task_label.setText(self._raw_task_name)
         self._telemetry_inner.layout().activate()
         max_tele = self._compute_max_telemetry()
         natural_w = self._telemetry_inner.layout().sizeHint().width()
-        want_w = max(0, min(max_tele, natural_w))
         if natural_w > max_tele:
             overflow = natural_w - max_tele
-            for lbl in (self.message_label, self.task_label):
-                if lbl.isVisible() and overflow > 0:
-                    lw = max(60, lbl.sizeHint().width() - overflow)
-                    lbl.setMaximumWidth(lw)
-                    overflow = max(0, natural_w - max_tele - (lbl.sizeHint().width() - lw))
+            for lbl, raw in ((self.message_label, self._raw_message), (self.task_label, self._raw_task_name)):
+                if lbl.isVisible() and raw and overflow > 0:
+                    full_w = lbl.fontMetrics().horizontalAdvance(raw)
+                    target_w = max(60, full_w - overflow)
+                    lbl.setText(lbl.fontMetrics().elidedText(raw, Qt.TextElideMode.ElideRight, target_w))
+                    lbl.setToolTip(raw if target_w < full_w else "")
+                    overflow = max(0, overflow - max(0, full_w - target_w))
             self._telemetry_inner.layout().activate()
             want_w = max(0, min(max_tele, self._telemetry_inner.layout().sizeHint().width()))
         else:
             for lbl in (self.message_label, self.task_label):
-                if lbl.maximumWidth() != 16777215:
-                    lbl.setMaximumWidth(16777215)
+                lbl.setToolTip("")
+            want_w = max(0, min(max_tele, natural_w))
         if want_w > 0 and not self._telemetry_clip.isVisible():
-            self._telemetry_clip.setFixedHeight(self.HEIGHT - 6)
+            self._telemetry_clip.setFixedHeight(self.HEIGHT - 8)
             self._telemetry_clip.show()
-        self._telemetry_inner.setGeometry(0, 0, want_w, self.HEIGHT - 6)
+        self._telemetry_inner.setGeometry(0, 0, want_w, self.HEIGHT - 8)
         self._telemetry_spring.set_target(float(want_w))
 
     def showEvent(self, event) -> None:
@@ -364,14 +397,15 @@ class RunBar(QFrame):
         self.cancel_task_button.setVisible(running_task)
         self.queue_pill.setVisible(running_task and state.queued > 0)
         self.message_label.setVisible(bool(state.message))
-        self.message_label.setText(state.message)
+        self._raw_message = state.message or ""
+        self.message_label.setText(self._raw_message)
         if state.tone != self._last_message_tone:
             self._last_message_tone = state.tone
-            self.message_label.setStyleSheet(
-                "" if state.tone == "neutral" else f"color: {theme.color(state.tone).name()};")
+            set_style_property(self.message_label, "tone", "" if state.tone == "neutral" else state.tone)
 
+        self._raw_task_name = task_name if running_task else ""
         if running_task:
-            self.task_label.setText(task_name)
+            self.task_label.setText(self._raw_task_name)
             self.elapsed_label.setText(elapsed_str)
             if state.queued > 0:
                 self.queue_pill.setText(_t("RunBar", "+{count} queued").format(count=state.queued))

@@ -579,11 +579,6 @@ class TaskDetail(QWidget):
         status_layout.addWidget(self.status_dot)
         status_layout.addWidget(self.status_label, 1)
         self.status_row.hide()
-        text = QVBoxLayout()
-        text.setSpacing(6)
-        text.addWidget(self.title_label)
-        text.addWidget(self.description_label)
-        text.addWidget(self.status_row)
 
         self.instructions_button = Button(_t("TaskCard", "Instructions"), "info")
         self.instructions_button.clicked.connect(self.show_instructions)
@@ -614,10 +609,15 @@ class TaskDetail(QWidget):
                        self.trigger_switch):
             actions.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
 
-        header = QHBoxLayout()
-        header.setSpacing(16)
-        header.addLayout(text, 1)
-        header.addLayout(actions)
+        header = QVBoxLayout()
+        header.setSpacing(10)
+        top_line = QHBoxLayout()
+        top_line.setSpacing(12)
+        top_line.addWidget(self.title_label, 1)
+        top_line.addLayout(actions)
+        header.addLayout(top_line)
+        header.addWidget(self.description_label)
+        header.addWidget(self.status_row)
 
         self.tabs = TabStrip("underline")
         self.tabs.add_tab("settings", _t("TasksPage", "Settings"), icon="gear")
@@ -762,7 +762,7 @@ class TaskDetail(QWidget):
         self.status_label.setText(text)
         if tone != self._last_status_tone:
             self._last_status_tone = tone
-            self.status_label.setStyleSheet(f"color: {theme.color(tone).name()};")
+            set_style_property(self.status_label, "tone", "" if tone == "neutral" else tone)
         self.status_row.show()
 
     def _show_tab(self, key: str) -> None:
@@ -885,7 +885,6 @@ class TasksPage(QWidget):
         self.body_splitter = QSplitter(Qt.Orientation.Horizontal)
         self.body_splitter.setChildrenCollapsible(False)
         self.body_splitter.setHandleWidth(10)
-        self.body_splitter.setStyleSheet("QSplitter::handle { background: transparent; }")
         self.body_splitter.addWidget(list_holder)
         self.body_splitter.addWidget(self.detail)
         self.body_splitter.setStretchFactor(0, 0)

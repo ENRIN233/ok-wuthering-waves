@@ -34,7 +34,7 @@ from src.char.CustomCharLoader import (
 from .common import ChineseText, human_size, now_stamp, sha256_file
 from .permissions import is_elevated, repair, scan_roots
 
-DEFAULT_DEST = r"E:\保存SAVE\okww角色代码"
+DEFAULT_DEST = str(Path.home() / "Documents" / "okww_character_code_backup")
 IGNORED = shutil.ignore_patterns("__pycache__")
 
 STATE_TEXT = {"import": "导入代码", "builtin": "内置代码", "none": "未导入"}
@@ -411,9 +411,18 @@ class BackupTab(ChineseText, CustomTab):
             self.dest_edit.setText(folder)
 
     def _open_dest(self):
-        path = Path(self.dest_edit.text().strip())
-        if not path.exists():
-            path.mkdir(parents=True, exist_ok=True)
+        raw = self.dest_edit.text().strip()
+        if not raw:
+            show_toast(self.window(), self.t("Please choose a backup folder first."),
+                       title=self.t("Team Backup"), tone="warning")
+            return
+        path = Path(raw)
+        try:
+            if not path.exists():
+                path.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            show_toast(self.window(), str(error), title=self.t("Team Backup"), tone="danger")
+            return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     def _source_signature(self, rows=None) -> dict:
