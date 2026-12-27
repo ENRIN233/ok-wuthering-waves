@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## v3.9.48 (2026-12-27)
+- 정식 릴리스: `3.9.47-beta.1`~`3.9.48-beta.6`을 통합하고 **2560×1440(2K) 해상도 지원 및 자동 리사이즈 옵션**, 신규 「其他 → 抽卡记录」 페이지 Apple-design 모션/레이아웃 정제를 반영(CI 포터블 패키지 빌드): 클라우드 해상도·기본 설정 `Auto Resize Resolution`·녹화 프리셋에 2K 추가, `BaseCombatTask.py` `con_full_size` 해상도별 분리(면적법 유지), `OtherTab`/`GachaPanel`/`GachaForecast`/`GachaManual` 스프링·`tnum`·WCAG AA 강조색·곡선 그라데이션·260px 스크롤 적용, `okww v4.0.2`·`ok-script 3.0.35`·`coco-ww` 미리보기(`measure_con_arc` 및 골드 테마 덮어쓰기 제외)와 Apple-design 전면 개편을 포함합니다.
+
 ## 3.9.48-beta.6 (2026-12-27)
 - 이중 업스트림 동기화 베타(`okww v4.0.1 -> v4.0.2`, `ok-script 3.0.34 -> 3.0.35`, `coco-ww v2.0.10 -> main` 미리보기; 배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `AutoLoginTask`(60초 월정액 확인), `CultivationTask`(OpenCC 간번 정규화·조기 개방 확인·2줄 에코·스크롤 `3->6`), `DomainTask`(상자 미도달 재시도), `EchoBoxMixin`(영어 `Valuables`), 함수 단위 `BaseWWTask`/`DailyTask`/`MultiAccountDailyTask`(1440p 보물 아이콘 원본 크기 재시도·선약 방송국 결과 팝업·7일 선물 순차 수령), `MultiAccountConfigDialog`(너비 `1040`)를 이식하고 `BaseCombatTask.py` `#1971` `measure_con_arc`는 계속 제외; `ok-script 3.0.35` 델타(`runtime.quit()`, 하위 세션 DPI 및 서비스 계정 필터, `ContentLayer.hasHeightForWidth()`) 적용; `coco-ww` 키바 백그라운드 표시/Z순서 수정, 「其他 → 抽卡记录」 페이지(`src/gacha/*`, `OtherTab`/`Gacha*`, 테마/로그 경로 적응·골드 테마 덮어쓰기 제외), `EndgameTab` 경고 아이콘, `RecorderTab` 칩 간격을 추가하고 누락된 워크숍 번역 2건(70/70)을 보완.
 

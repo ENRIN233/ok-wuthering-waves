@@ -2,7 +2,7 @@
 
 加新功能: 写一个 QWidget, 在 SECTIONS 里加一行。
 """
-from ok.ui.qt.kit.icons import icon
+from ok.ui.qt.kit.motion import AnimatedStackedWidget
 from ok.ui.qt.kit.tabs import TabStrip
 from ok.ui.qt.widget.CustomTab import CustomTab
 from src.gui.GachaPanel import GachaPanel
@@ -16,12 +16,13 @@ class OtherTab(CustomTab):
         super().__init__()
         self.sections = TabStrip(look='underline')
         self.add_widget(self.sections)
+        self.stack = AnimatedStackedWidget(self)
+        self.add_widget(self.stack)
         self.panels = {}
         for key, title, panel_class in SECTIONS:
             panel = self.panels[key] = panel_class()
             self.sections.add_tab(key, title)
-            self.add_widget(panel)
-            panel.setVisible(key == self.sections.current_key())
+            self.stack.addWidget(panel)
         self.sections.current_changed.connect(self._show_section)
 
     @property
@@ -30,8 +31,9 @@ class OtherTab(CustomTab):
 
     @property
     def icon(self):
-        return icon('grid')
+        return 'grid'
 
     def _show_section(self, current):
-        for key, panel in self.panels.items():
-            panel.setVisible(key == current)
+        panel = self.panels.get(current)
+        if panel is not None:
+            self.stack.setCurrentWidget(panel)

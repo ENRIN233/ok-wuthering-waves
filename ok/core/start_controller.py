@@ -608,12 +608,22 @@ class StartController:
             not is_windows_capture
             or og.global_config.get_config('Basic Options').get('Auto Resize Game Window', True)
         )
+        preferred_size = None
+        if is_windows_capture and auto_resize_enabled:
+            raw_target = og.global_config.get_config('Basic Options').get('Auto Resize Resolution', 'Auto')
+            if isinstance(raw_target, str) and 'x' in raw_target:
+                parts = raw_target.lower().split('x', 1)
+                if parts[0].isdigit() and parts[1].isdigit():
+                    preferred_size = (int(parts[0]), int(parts[1]))
+            if preferred_size and resize_to:
+                resize_to = [preferred_size] + [tuple(r) for r in resize_to if tuple(r) != preferred_size]
         supported, resolution = og.executor.check_frame_and_resolution(supported_ratio, min_size, frame=frame)
-        if not supported:
+        if not supported or (preferred_size and resolution != f'{preferred_size[0]}x{preferred_size[1]}'
+                             and is_windows_capture and auto_resize_enabled):
             resize_success = False
             if resize_to and is_windows_capture and auto_resize_enabled:
                 resize_success = capture_method.hwnd_window.try_resize_to(resize_to)
-            if not resize_success:
+            if not supported and not resize_success:
                 error = self.tr(
                     'Resolution {resolution} check failed, some tasks might not work correctly!').format(
                     resolution=resolution)

@@ -5,7 +5,7 @@
 """
 import shiboken6
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (QAbstractSpinBox, QFrame, QGridLayout, QHBoxLayout, QSizePolicy, QSpinBox, QVBoxLayout,
                                QWidget)
 
@@ -13,11 +13,34 @@ from ok import Logger
 from ok.ui.qt.kit.inputs import NumberBox, require_focus_for_wheel
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.tabs import TabStrip
-from ok.ui.qt.kit.theme import theme
+from ok.ui.qt.kit.theme import contrast_ratio, theme
 from src.gacha.odds import PITY, PULL_COST, Wish, forecast
 from src.gacha.records import load_inputs, save_inputs
 
 logger = Logger.get_logger(__name__)
+_TNUM_TAG = QFont.Tag('tnum') if hasattr(QFont, 'Tag') else None
+
+
+def tnum_font(font: QFont) -> QFont:
+    """Activate OpenType tabular numerals on ``font`` when supported."""
+    if _TNUM_TAG is not None and hasattr(font, 'setFeature'):
+        font.setFeature(_TNUM_TAG, 1)
+    return font
+
+
+def readable_text_accent() -> QColor:
+    """Return an accent shade meeting WCAG AA (>= 4.5:1) against ``surface``."""
+    surface = theme.color('surface')
+    color = QColor(theme.accent())
+    if contrast_ratio(color, surface) >= 4.5:
+        return color
+    step = 0.06 if theme.is_dark() else -0.06
+    for _ in range(18):
+        if contrast_ratio(color, surface) >= 4.5:
+            break
+        h, s, l, a = color.getHslF()
+        color.setHslF(h, s, max(0.0, min(1.0, l + step)), a)
+    return color
 
 CHARACTER_POOL, WEAPON_POOL = 1, 2
 POOLS = {CHARACTER_POOL: '角色', WEAPON_POOL: '武器'}
@@ -29,16 +52,17 @@ CURVE_POINTS = 400
 
 
 def big_label(text='', size=24, accent=False, parent=None):
-    """字号自己定的粗体数字; accent 的用强调色, 换主题时要再调一次 tint。"""
-    label = Label(text, 'strong', parent)
+    """字号自己定的粗体等宽数字; accent 的用 WCAG AA 可读强调色, 换主题时要再调一次 tint。"""
+    label = Label(text, 'strong', parent, tabular=True)
     label.big_size, label.accent = size, accent
     tint(label)
     return label
 
 
 def tint(label):
-    color = f' color: {theme.accent().name()};' if label.accent else ''
-    label.setStyleSheet(f'font-size: {label.big_size}px; font-weight: 700;{color}')
+    tracking = ' letter-spacing: -0.02em;' if label.big_size >= 32 else (' letter-spacing: -0.01em;' if label.big_size >= 24 else '')
+    color = f' color: {readable_text_accent().name()};' if label.accent else ''
+    label.setStyleSheet(f'font-size: {label.big_size}px; font-weight: 700;{tracking}{color}')
 
 
 def line(vertical=False):
@@ -67,7 +91,7 @@ class OddsCurve(QWidget):
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        font = painter.font()
+        font = tnum_font(QFont(painter.font()))
         font.setPixelSize(11)
         painter.setFont(font)
         plot = QRectF(40, 8, self.width() - 60, self.height() - 44)
@@ -90,12 +114,25 @@ class OddsCurve(QWidget):
         painter.drawText(QRectF(plot.left(), plot.bottom() + 19, plot.width(), 16), Qt.AlignmentFlag.AlignCenter,
                          '星声月相抽数')
         accent = theme.accent()
-        painter.setPen(QPen(accent, 2))
         step = len(curve) // CURVE_POINTS + 1
         shown = [*range(0, len(curve) - 1, step), len(curve) - 1]
         line_points = [point(pulls, curve[pulls]) for pulls in shown]
         if len(curve) == 1:  # 波纹就够了
             line_points.append(point(last, 1))
+        # Subtle Apple-Stocks vertical fade fill under the probability curve
+        area_points = [QPointF(line_points[0].x(), plot.bottom()), *line_points,
+                       QPointF(line_points[-1].x(), plot.bottom())]
+        grad = QLinearGradient(0, plot.top(), 0, plot.bottom())
+        top_c = QColor(accent)
+        top_c.setAlpha(42 if theme.is_dark() else 34)
+        bot_c = QColor(accent)
+        bot_c.setAlpha(0)
+        grad.setColorAt(0.0, top_c)
+        grad.setColorAt(1.0, bot_c)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(grad)
+        painter.drawPolygon(QPolygonF(area_points))
+        painter.setPen(QPen(accent, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
         painter.drawPolyline(QPolygonF(line_points))
         here = min(self.afford, len(curve) - 1)
         dot = point(here, self.result.chance)
@@ -133,7 +170,7 @@ class StepBars(QWidget):
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        font = painter.font()
+        font = tnum_font(QFont(painter.font()))
         font.setPixelSize(11)
         painter.setFont(font)
         gap = 24
@@ -150,7 +187,7 @@ class StepBars(QWidget):
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(theme.color('control_hover'))
                 painter.drawRoundedRect(full, 3, 3)
-                painter.setBrush(theme.color('accent' if pool == CHARACTER_POOL else 'text_tertiary'))
+                painter.setBrush(theme.color('accent' if pool == CHARACTER_POOL else 'text_secondary'))
                 height = max(2.0, full.height() * chance)
                 painter.drawRoundedRect(QRectF(full.left(), bottom - height, bar, height), 3, 3)
                 if index % every == 0 or index == len(steps) - 1 and index % every > every / 2:
@@ -239,6 +276,7 @@ class ForecastView(QWidget):
         box.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         box.setAlignment(Qt.AlignmentFlag.AlignRight)
         box.setFixedWidth(width)
+        box.setFont(tnum_font(box.font()))
         # 框里的样式给上下按钮留了 24px, 这里没有按钮
         box.setStyleSheet('QSpinBox { padding-right: 10px; font-size: 15px; font-weight: 600; }')
         require_focus_for_wheel(box)

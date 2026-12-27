@@ -2885,3 +2885,15 @@ msgstr "正在載入工坊索引..."
 
 msgid "Downloading team archive..."
 msgstr "正在下載隊伍程式碼包..."
+
+msgid "Auto Resize Resolution"
+msgstr "自動調整目標解析度"
+
+msgid ""
+"Preferred game window size when Auto Resize Game Window is enabled. Note: "
+"windowed 2560x1440 requires a screen larger than 2K."
+msgstr ""
+"開啟自動調整遊戲視窗大小時的目標解析度。注意：視窗化 2560x1440 需要螢幕解析度大於 2K（否則自動回退到可容納的最大 16:9 尺寸）。"
+
+msgid "Auto"
+msgstr "自動"

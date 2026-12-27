@@ -82,6 +82,7 @@ _basic_options_default = {
     'Auto Start Game When App Starts': False,
     'Exit App when Game Exits': False,
     'Auto Resize Game Window': True,
+    'Auto Resize Resolution': 'Auto',
     'Mute Game while in Background': False,
     'Launch with DX11': False,
     'Start/Stop': 'F9',
@@ -96,6 +97,7 @@ _basic_options_group = {
     'Auto Start Game When App Starts': BASIC_GROUP_GAME,
     'Exit App when Game Exits': BASIC_GROUP_GAME,
     'Auto Resize Game Window': BASIC_GROUP_GAME,
+    'Auto Resize Resolution': BASIC_GROUP_GAME,
     'Mute Game while in Background': BASIC_GROUP_GAME,
     'Launch with DX11': BASIC_GROUP_GAME,
     'Start/Stop': BASIC_GROUP_TASKS,
@@ -118,8 +120,12 @@ _shortcut_options_description = {
     CREATE_DESKTOP_SHORTCUT: 'Create or update the Desktop shortcut when the app starts',
 }
 _basic_options_type = {ENABLE_MCP_SERVER: {'type': 'mcp_server'},
+                       'Auto Resize Game Window': {'sub_configs': {True: ['Auto Resize Resolution']}},
+                       'Auto Resize Resolution': {'type': 'drop_down',
+                                                  'options': ['Auto', '2560x1440', '1920x1080', '1600x900', '1280x720']},
                        'Start/Stop': {'type': "drop_down", 'options': ['None', 'F9', 'F10', 'F11', 'F12']}}
 _basic_options_description = {ENABLE_MCP_SERVER: 'Allow local coding agents to control this app and run Python code',
+                              'Auto Resize Resolution': 'Preferred game window size when Auto Resize Game Window is enabled. Note: windowed 2560x1440 requires a screen larger than 2K.',
                               'Start/Stop': 'HotKey',
                               'Trigger Interval': 'Increase Delay between Trigger Tasks to Reduce CPU/GPU Usage(Milliseconds)',
                               **_shortcut_options_description}

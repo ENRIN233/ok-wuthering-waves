@@ -4,6 +4,19 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.48 (2026-12-27)
+- Formal release consolidating `3.9.47-beta.1` through `3.9.48-beta.6`, **2560×1440 (2K)** resolution support, and Apple-design polish across the new Gacha / Other pages (triggers CI portable package build):
+  - **2560×1440 (2K) support & resolution fixes**:
+    - Added `'2560x1440'` to **Cloud Game → Screen Resolution** (`config.py`, `src/cloud_compat.py`), added linked **`Auto Resize Resolution`** dropdown (`Auto`, `2560x1440`, `1920x1080`, `1600x900`, `1280x720`) under **Basic Options → Game** (`ok/util/GlobalConfig.py`, `ok/core/start_controller.py`, `ok/device/capture_methods/hwnd_window.py`, `zh_CN`/`zh_TW` i18n), and added `'2K 2560×1440'` preset to Axis Recorder (`src/plugins/axis_recorder/media.py`). Note: windowed 2K requires a monitor larger than `2560×1440` (otherwise safely falls back to the largest fitting 16:9 size with clear logging).
+    - Fixed cross-resolution concerto area mismatch in `src/task/BaseCombatTask.py` via `_con_full_size_meta` / `_con_full_size_by_res` (preserves 100% area-based `count_rings`; prevents false 99% full concerto when switching `1080p ↔ 2K`).
+  - **New "其他 → 抽卡记录" Apple-design polish** (`src/gui/{OtherTab,GachaPanel,GachaForecast,GachaManual}.py`):
+    - `OtherTab`: dynamic theme-aware icon name (`'grid'`) and `AnimatedStackedWidget` section container.
+    - `GachaPanel`: spring-animated `Bar` (`SPRING_FLUID`), tactile `PoolButton` (hover/press/selection springs, keyboard-only focus ring, `RoundCap` arc, `11px` caption), single-row header layout (`889px` verified, zero wrap/clip), `setParent(None)` before `deleteLater()`, and OpenType `tnum` tabular numerals throughout.
+    - `GachaForecast`: `tnum` + optical negative tracking on display digits, WCAG AA `readable_text_accent()` (`4.91:1` Light / `5.58:1` Dark on `surface`), Apple-Stocks vertical fade fill under `OddsCurve`, and improved weapon bar contrast in `StepBars`.
+    - `GachaManual`: bounded `260px` smooth-scroll `QScrollArea` (20+ rows keep panel at `668×504`), `setParent(None)` detachment, themed completer popup border/radius, and `tnum` figures.
+  - **Dual-upstream sync (from `3.9.48-beta.6`)**: `okww v4.0.1 -> v4.0.2` (except `#1971` `measure_con_arc`), selective `ok-script 3.0.34 -> 3.0.35` (including `ContentLayer.hasHeightForWidth() -> False`), `coco-ww v2.0.10 -> main` preview (`keybar` background/z-order/`_in_team` fix, `src/gacha/*`, `EndgameTab` theme-aware `issue_icon`, `RecorderTab` chip spacing; gold `#F2C14E` theme overwrite skipped), and 2 missing workshop i18n keys (`70/70`).
+  - **Apple-design UI & motion overhaul (from `3.9.47-beta.1` – `3.9.48-beta.5`)**: physics spring engine (`spring.py`), idle-stopping `FrameClock`, glass/shadow surfaces (`surface.py`), unified single `52px` top bar & Dynamic Run Island, original `FONT_FAMILY` + `600/700` weights, soft recessed `Switch`, WCAG AA contrast calibration, keyboard focus rings/navigation, popover overlap & `CollapsiblePane` black-flash fixes, `ConnectionPopover` full height preserved, async workshop/toolbox I/O, responsive `FlowLayout`/`QSplitter` upgrades, and `shiboken6.isValid()` theme guards.
+
 ## 3.9.48-beta.6 (2026-12-27)
 - Dual-upstream sync beta (`okww v4.0.1 -> v4.0.2`, `ok-script 3.0.34 -> 3.0.35`, `coco-ww v2.0.10 -> main` preview; no release package built, appears in launcher under prerelease/test versions):
   - **`okww v4.0.2` delta** (kept `BaseCombatTask.py` area-based concerto detection — `#1971` `measure_con_arc` remains excluded; skipped `pyproject.toml`, `requirements.txt`, and `tests/`):

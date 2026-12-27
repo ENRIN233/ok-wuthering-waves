@@ -178,7 +178,7 @@ cloud_config_option = ConfigOption('Cloud Game', {
 }, config_type={
     'Screen Resolution': {
         'type': 'drop_down',
-        'options': ['1920x1080', '1600x900', '1280x720'],
+        'options': ['2560x1440', '1920x1080', '1600x900', '1280x720'],
     },
 }, config_description={
     'Enable Cloud Game': 'Turn off to remove the browser from the device list. Restart OK-WW to apply.',

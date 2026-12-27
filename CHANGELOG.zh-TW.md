@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## v3.9.48 (2026-12-27)
+- 正式版發布：彙總 `3.9.47-beta.1` ~ `3.9.48-beta.6` 全部改進，新增 **2560×1440（2K）解析度支援與自動調整選項**，並完成新增「其他 → 抽卡記錄」頁面 Apple-design 動效與佈局精修（觸發 GitHub Actions CI 建置可攜包）：雲端遊戲新增 `2560x1440`、基本設定新增聯動子選項 `Auto Resize Resolution`（含繁簡翻譯與視窗化 2K 提示）、跑軸錄製新增 `2K 2560×1440`；修復 `BaseCombatTask.py` 跨解析度協奏面積 `con_full_size` 錯配（保留面積法 `count_rings`）；精修 `OtherTab`/`GachaPanel`/`GachaForecast`/`GachaManual`（動態圖示名、`AnimatedStackedWidget`、彈簧進度條與觸覺 `PoolButton`、單行標題列、WCAG AA 強調色文字、曲線漸層填充、260px 補錄捲動區與 `tnum` 等寬數字）；並整合雙上游同步（`okww v4.0.2`、`ok-script 3.0.35`、`coco-ww` 預覽修復與抽卡記錄，維持排除 `measure_con_arc` 與金色主題覆寫）與完整 Apple-design 重構。
+
 ## 3.9.48-beta.6 (2026-12-27)
 - 雙上游同步測試版（`okww v4.0.1 -> v4.0.2`、`ok-script 3.0.34 -> 3.0.35`、`coco-ww v2.0.10 -> main` 預覽；不建置發行包，請在啟動器開啟「檢查測試版本」取得）：同步 `AutoLoginTask`（60s 月卡檢查）、`CultivationTask`（OpenCC 繁簡歸一、提前開放確認、雙行聲骸與翻頁 `3->6`）、`DomainTask`（未達寶箱退本重試）、`EchoBoxMixin`（英文 `Valuables`）、函數級 `BaseWWTask`/`DailyTask`/`MultiAccountDailyTask`（1440p 寶箱全尺寸匹配、先約電台結算彈窗、七日簽到逐份領取，保留自有修補）與 `MultiAccountConfigDialog`（寬度 `1040`），維持排除 `BaseCombatTask.py` `#1971` `measure_con_arc` 黑名單；差量移植 `ok-script 3.0.35`（`runtime.quit()`、子工作階段 DPI 與服務帳戶過濾、`ContentLayer.hasHeightForWidth()`）；合入 `coco-ww` 懸浮按鍵框背景顯示與層級修復、新增「其他 → 抽卡記錄」頁（`src/gacha/*`、`OtherTab`/`Gacha*`，適配 `plugins.axis_recorder.gamelog`、本地 `text_on()` 與 `shiboken6.isValid()` 守衛，跳過金色主題覆寫）、`EndgameTab` 位置格警告圖示、`RecorderTab` 晶片間距，並補齊 2 條遺漏的工坊繁簡翻譯（70/70）。
 

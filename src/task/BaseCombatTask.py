@@ -84,6 +84,8 @@ class BaseCombatTask(CombatCheck):
     )
     hot_key_verified = False  # 热键是否已验证
     con_full_size = None  # 不同角色协奏值充满时的大小记录
+    con_full_size_meta = None  # 记录 con_full_size 对应的画面分辨率，避免切换 1080p/2K/4K 面积错配
+    _con_full_size_by_res = None
     freeze_durations = []  # 记录冻结/卡肉的持续时间
     # 自动打本: 这一局已经见过结算页了(stop_at_result 记, force_abyss_combat、combat_end 清)
     _result_seen = False
@@ -95,6 +97,11 @@ class BaseCombatTask(CombatCheck):
             "3": 0,
             "4": 0,
             "5": 0,
+        })
+    if con_full_size_meta is None:
+        con_full_size_meta = Config("_con_full_size_meta", {
+            "width": 0,
+            "height": 0,
         })
 
     def __init__(self, *args, **kwargs):
@@ -1504,11 +1511,33 @@ class BaseCombatTask(CombatCheck):
                 max_area = int(area)
         if max_is_full:
             percent = 1
+        idx_key = str(target_index)
+        res_key = (int(self.screen_width), int(self.screen_height), idx_key)
+        if self._con_full_size_by_res is None:
+            self._con_full_size_by_res = {}
+        meta_w = int(self.con_full_size_meta.get('width', 0) or 0)
+        meta_h = int(self.con_full_size_meta.get('height', 0) or 0)
         if max_is_full:
-            self.con_full_size[str(target_index)] = max_area
+            self._con_full_size_by_res[res_key] = max_area
+            if meta_w != res_key[0] or meta_h != res_key[1]:
+                # Resolution changed: drop stale raw areas from the previous resolution before saving new ones.
+                for k in ("0", "1", "2", "3", "4", "5"):
+                    self.con_full_size[k] = 0
+                self.con_full_size_meta['width'] = res_key[0]
+                self.con_full_size_meta['height'] = res_key[1]
+            self.con_full_size[idx_key] = max_area
 
-        if percent != 1 and self.con_full_size[str(target_index)] > 0:
-            percent = max_area / self.con_full_size[str(target_index)]
+        full_area = self._con_full_size_by_res.get(res_key, 0)
+        if not full_area and (
+            (meta_w == res_key[0] and meta_h == res_key[1])
+            or (meta_w == 0 and meta_h == 0 and res_key[0] == 1920 and res_key[1] == 1080)
+        ):
+            full_area = self.con_full_size.get(idx_key, 0)
+            if full_area > 0:
+                self._con_full_size_by_res[res_key] = full_area
+
+        if percent != 1 and full_area > 0:
+            percent = max_area / full_area
         if not max_is_full and percent >= 1:
             self.logger.warning(
                 f'is_con_full not full but percent greater than 1, set to 0.99, {percent} {max_is_full}')

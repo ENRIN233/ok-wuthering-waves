@@ -3,16 +3,19 @@
 只能补在这个池第一条读取记录那天之前, 免得同一段算两遍; 点「保存」才存。
 """
 from PySide6.QtCore import QDate, Qt
-from PySide6.QtWidgets import QAbstractSpinBox, QCompleter, QDateEdit, QGridLayout, QHBoxLayout, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QAbstractSpinBox, QCompleter, QDateEdit, QFrame, QGridLayout, QHBoxLayout,
+                               QScrollArea, QSpinBox, QVBoxLayout, QWidget)
 
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.dialogs import Dialog
 from ok.ui.qt.kit.inputs import ComboBox, require_focus_for_wheel
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
 from ok.ui.qt.kit.theme import theme
 from src.gacha.icons import character_class, character_names, five_star_weapons
 from src.gacha.odds import PITY
 from src.gacha.records import POOLS, STANDARD_FIVE_STARS, WEAPON_POOLS, ManualStar
+from src.gui.GachaForecast import tnum_font
 
 GAME_START = QDate(2024, 5, 22)
 DATE_FORMAT = 'yyyy-MM-dd'
@@ -45,9 +48,18 @@ class ManualDialog(Dialog):
         self.error_label.setProperty('tone', 'danger')
         self.error_label.hide()
         self.body.addWidget(self.error_label)
-        self.rows = QVBoxLayout()
+        self.rows_scroll = QScrollArea()
+        self.rows_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.rows_scroll.setWidgetResizable(True)
+        self.rows_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.rows_scroll.setMaximumHeight(260)
+        self.rows_host = QWidget()
+        self.rows = QVBoxLayout(self.rows_host)
+        self.rows.setContentsMargins(0, 0, 4, 0)
         self.rows.setSpacing(4)
-        self.body.addLayout(self.rows)
+        self.rows_scroll.setWidget(self.rows_host)
+        install_smooth_scroll(self.rows_scroll)
+        self.body.addWidget(self.rows_scroll)
         self.pool_box.setCurrentIndex(self.pool_box.findData(pool))
         self._on_pool()
         self.pool_box.currentIndexChanged.connect(self._on_pool)
@@ -70,6 +82,7 @@ class ManualDialog(Dialog):
         self.date_box.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         self.date_box.setMinimumDate(GAME_START)
         self.date_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.date_box.setFont(tnum_font(self.date_box.font()))
         require_focus_for_wheel(self.date_box)
         self.add_star_button = Button('添加', icon='plus')
         self.add_star_button.clicked.connect(self._add)
@@ -103,6 +116,7 @@ class ManualDialog(Dialog):
         box.setRange(low, high)
         box.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        box.setFont(tnum_font(box.font()))
         require_focus_for_wheel(box)
         return box
 
@@ -121,7 +135,8 @@ class ManualDialog(Dialog):
         completer = QCompleter(self.name_box.model(), self.name_box)
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
         completer.popup().setStyleSheet(
-            f'background: {theme.color("surface_alt").name()}; color: {theme.color("text").name()};')
+            f'background: {theme.color("elevated").name()}; color: {theme.color("text").name()}; '
+            f'border: 1px solid {theme.color("border_strong").name()}; border-radius: 8px; padding: 4px;')
         self.name_box.setCompleter(completer)
         first = self.account.first_read(pool)
         last_day = QDate.fromString(first[:10], DATE_FORMAT).addDays(-1) if first else QDate.currentDate()
@@ -187,16 +202,21 @@ class ManualDialog(Dialog):
     def _show_rows(self):
         while self.rows.count():
             row = self.rows.takeAt(0).widget()
-            row.hide()
-            row.deleteLater()
+            if row is not None:
+                row.hide()
+                row.setParent(None)
+                row.deleteLater()
         for index in reversed(range(len(self.manual))):
             star = self.manual[index]
             row = QWidget()
             layout = QHBoxLayout(row)
             layout.setContentsMargins(0, 0, 0, 0)
-            for text, role, width in ((star.date, 'secondary', 84), (POOLS.get(star.pool, str(star.pool)), 'secondary', 84),
-                                      (star.name, 'strong', 150), (f'{star.cost} 抽', 'body', 56)):
-                label = Label(text, role)
+            for text, role, width, tab in (
+                    (star.date, 'secondary', 88, True),
+                    (POOLS.get(star.pool, str(star.pool)), 'secondary', 84, False),
+                    (star.name, 'strong', 150, False),
+                    (f'{star.cost} 抽', 'body', 56, True)):
+                label = Label(text, role, tabular=tab)
                 label.setFixedWidth(width)
                 layout.addWidget(label)
             if not self.account.counts(star):

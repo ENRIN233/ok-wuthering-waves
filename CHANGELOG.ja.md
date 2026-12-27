@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## v3.9.48 (2026-12-27)
+- 正式リリース：`3.9.47-beta.1`〜`3.9.48-beta.6` を統合し、**2560×1440（2K）解像度対応と自動リサイズオプション**、および新規「其他 → 抽卡记录」ページの Apple-design モーション/レイアウト仕上げを収録（CI ポータブルパッケージをビルド）：クラウド解像度・基本設定 `Auto Resize Resolution`（`Auto`/`2560x1440` 等）・録画プリセットに 2K を追加し、`BaseCombatTask.py` の `con_full_size` 解像度別管理を修正（面積法維持）；`OtherTab`/`GachaPanel`/`GachaForecast`/`GachaManual` にスプリング・`tnum`・WCAG AA 強調色・曲線グラデーション・260px スクロールを適用；`okww v4.0.2`・`ok-script 3.0.35`・`coco-ww` プレビュー（`measure_con_arc` と金色上書き除外）および Apple-design 全面刷新を含みます。
+
 ## 3.9.48-beta.6 (2026-12-27)
 - 双上流同期ベータ版（`okww v4.0.1 -> v4.0.2`、`ok-script 3.0.34 -> 3.0.35`、`coco-ww v2.0.10 -> main` プレビュー；リリースビルドなし、ランチャーのテスト版チェックで表示）：`AutoLoginTask`（60秒月額カード）、`CultivationTask`（OpenCC 簡繁正規化・先行開放確認・2行音骸・スクロール `3->6`）、`DomainTask`（宝箱未到達リトライ）、`EchoBoxMixin`（英語 `Valuables`）、関数級 `BaseWWTask`/`DailyTask`/`MultiAccountDailyTask`（1440p 宝箱等倍フォールバック・先駆ラジオ結果ポップアップ・7日ギフト順次受取）、`MultiAccountConfigDialog`（幅 `1040`）を移植し、`BaseCombatTask.py` `#1971` `measure_con_arc` は引き続き除外；`ok-script 3.0.35` の差分（`runtime.quit()`、子セッション DPI・サービスアカウント回避、`ContentLayer.hasHeightForWidth()`）を適用；`coco-ww` のキーバー背面表示/Zオーダー修正、「其他 → 抽卡记录」ページ（`src/gacha/*`・`OtherTab`/`Gacha*`、既存テーマ/ログ経路へ適合・金色テーマ上書きは除外）、`EndgameTab` 警告アイコン、`RecorderTab` チップ間隔を追加し、不足していたワークショップ翻訳2件（70/70）を補完。
 

@@ -4,6 +4,19 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v3.9.48 (2026-12-27)
+- 正式版发布：汇总 `3.9.47-beta.1` ~ `3.9.48-beta.6` 全部改进，新增 **2560×1440（2K）分辨率完整支持与自动调整选项**，并完成新增「其他 → 抽卡记录」页面的 Apple-design 动效与布局精修（触发 GitHub Actions CI 构建便携包）：
+  - **2560×1440（2K）支持与修复**：
+    - 云游戏 `Screen Resolution` 新增 `'2560x1440'`（`config.py`、`src/cloud_compat.py`）；基本设置 `Auto Resize Game Window` 下新增联动子选项 **`Auto Resize Resolution`**（自动 / `2560x1440` / `1920x1080` / `1600x900` / `1280x720`，含 `zh_CN`/`zh_TW` 翻译与窗口化 2K 尺寸提示）；跑轴录制预设新增 `'2K 2560×1440'`（`src/plugins/axis_recorder/media.py`）。
+    - 修复 `src/task/BaseCombatTask.py` 协奏面积 `con_full_size` 跨分辨率错配 Bug（新增 `_con_full_size_meta` 与 `_con_full_size_by_res`，100% 保留面积法 `count_rings`，消除 `1080p ↔ 2K` 误判 99% 满协奏）。
+  - **新增「其他 → 抽卡记录」Apple-design 精修**（`src/gui/{OtherTab,GachaPanel,GachaForecast,GachaManual}.py`）：
+    - `OtherTab`：改用动态图标名 `'grid'`（随主题重绘）与 `AnimatedStackedWidget` 容器。
+    - `GachaPanel`：`Bar` 接入 `SPRING_FLUID` 平滑过渡；`PoolButton` 补齐悬停/按压/选中弹簧、仅键盘焦点环、`RoundCap` 圆环与 `11px` 辅助字；头部按钮保持单行零裁切（实测 `889px` 对齐）；`_clear()` 补 `setParent(None)`；全量关键数字启用 OpenType `tnum` 等宽数字。
+    - `GachaForecast`：大数字启用 `tnum` 与负字距光学排版；`readable_text_accent()` 校准强调色文字对比度达 WCAG AA（浅色 **`4.91:1`**、深色 **`5.58:1`**）；`OddsCurve` 增加垂直渐变面积填充与圆头折线；`StepBars` 提升武器柱对比度。
+    - `GachaManual`：手动补录列表包入 `260px` 有界平滑滚动区（20 条仍保持面板 `668×504`）、补 `setParent(None)`、补圆角描边补全弹窗与 `tnum` 数字。
+  - **双上游同步与遗留修复（来自 `3.9.48-beta.6`）**：合入 `okww v4.0.2`（排除 `#1971` `measure_con_arc` 黑名单）、`ok-script 3.0.35`（含 `ContentLayer.hasHeightForWidth() -> False`）、`coco-ww` 预览（悬浮按键框后台/层级/`_in_team` 修复、`src/gacha/*`、`EndgameTab` 位置格警告图标、`RecorderTab` 芯片间距，跳过金色 `#F2C14E` 主题覆盖）及 2 条工坊翻译补齐（`70/70`）。
+  - **Apple-design 全量UI/动效重构（来自 `3.9.47-beta.1` ~ `3.9.48-beta.5`）**：引入阻尼弹簧物理引擎 `spring.py`、空闲停表 `FrameClock`、玻璃材质与 9-Patch 柔影缓存 `surface.py`、通顶侧栏 + 单行 `52px` 顶栏与灵动运行岛，恢复原版 `FONT_FAMILY` 与 `600/700` 字重，重绘柔和 `Switch`，达成全量 WCAG AA 对比度与键盘焦点环/导航，修复弹窗重叠与 `CollapsiblePane` 展开黑闪，保持 `ConnectionPopover` 原有全高，完成异步工坊/工具箱、响应布局与 `shiboken6.isValid()` 生命周期守卫。
+
 ## 3.9.48-beta.6 (2026-12-27)
 - 双上游同步测试版（`okww v4.0.1 -> v4.0.2`、`ok-script 3.0.34 -> 3.0.35`、`coco-ww v2.0.10 -> main` 预览；不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **`okww v4.0.2` 增量**（保留 `BaseCombatTask.py` 面积法协奏检测，继续排除 `#1971` `measure_con_arc` 黑名单；跳过 `pyproject.toml`、`requirements.txt` 与 `tests/`）：

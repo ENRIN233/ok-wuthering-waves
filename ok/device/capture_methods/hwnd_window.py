@@ -199,11 +199,16 @@ class HwndWindow:
             resize_width = 0
             resize_height = 0
             for resolution in resize_to:
-                if screen_width >= border + resolution[0] and screen_height >= title_height + resolution[
-                    1]:
-                    resize_width = resolution[0] + border
-                    resize_height = resolution[1] + title_height
+                need_w = border + resolution[0]
+                need_h = title_height + resolution[1]
+                if screen_width >= need_w and screen_height >= need_h:
+                    resize_width = need_w
+                    resize_height = need_h
                     break
+                logger.info(
+                    f'try_resize_to skipping {resolution[0]}x{resolution[1]} '
+                    f'(windowed needs {need_w}x{need_h}, screen is {screen_width}x{screen_height})'
+                )
             if resize_width > 0:
                 resize_window(self.hwnd, resize_width, resize_height)
                 self.do_update_window_size()

@@ -9,8 +9,8 @@ from datetime import date
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QRectF, QSize, QStandardPaths, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QEvent, QRectF, QSize, QStandardPaths, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QSizePolicy, QVBoxLayout, QWidget)
 
@@ -20,22 +20,23 @@ from ok.ui.qt.kit.cards import Card
 from ok.ui.qt.kit.dialogs import Dialog
 from ok.ui.qt.kit.feedback import Pill, show_toast
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.spring import SPRING_FLUID, SPRING_MICRO, SPRING_SNAPPY, Spring, should_skip_motion
 from ok.ui.qt.kit.tabs import TabStrip
 from ok.ui.qt.kit.theme import contrast_ratio, theme
-
-
-def text_on(fill):
-    """Pick dark or white foreground with higher contrast on ``fill``."""
-    dark, light = QColor('#14151A'), QColor('#FFFFFF')
-    return max((dark, light), key=lambda c: contrast_ratio(fill, c))
 from src.gacha.icons import character_class, fetch_weapon_icons, weapon_icons
 from src.gacha.odds import PITY
 from src.gacha.records import (CHARACTER_POOLS, EVENT_POOLS, REMIND_DAYS, WEAPON_POOLS, Account, days_to_gap,
                                export_account, import_file, load_accounts, merge_and_save, save_manual, summarize)
 from src.gacha.source import GachaError, pasted_link, read_pools
 from src.gui.EndgameTab import head_pixmap, screen_ratio
-from src.gui.GachaForecast import CHARACTER_POOL, ForecastView, big_label, line, tint
+from src.gui.GachaForecast import CHARACTER_POOL, ForecastView, big_label, line, tnum_font
 from src.gui.GachaManual import ManualDialog
+
+
+def text_on(fill):
+    """Pick dark or white foreground with higher contrast on ``fill``."""
+    dark, light = QColor('#14151A'), QColor('#FFFFFF')
+    return max((dark, light), key=lambda c: contrast_ratio(fill, c))
 
 logger = Logger.get_logger(__name__)
 
@@ -111,17 +112,28 @@ def cost_color(cost):
 
 
 class Bar(QWidget):
-    """横条: 填到 share(0~1), 数字写在填色的右端。"""
+    """横条: 填到 share(0~1), 数字写在填色的右端; 数值更新时由弹簧平滑过渡。"""
 
     def __init__(self, share=0.0, color='accent', text='', height=18, parent=None):
         super().__init__(parent)
-        self.share, self.color, self.text = share, color, text
+        self.share, self.color, self.text = float(share), color, text
+        self._share_spring = Spring(
+            float(share),
+            SPRING_FLUID,
+            on_update=lambda _v: shiboken6.isValid(self) and self.update(),
+            owner=self,
+        )
         self.setFixedHeight(height)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         theme.changed.connect(lambda: shiboken6.isValid(self) and self.update())
 
     def set_share(self, share):
-        self.share = share
+        target = max(0.0, min(1.0, float(share)))
+        self.share = target
+        if should_skip_motion(self):
+            self._share_spring.snap(target)
+        else:
+            self._share_spring.set_target(target)
         self.update()
 
     def paintEvent(self, _event):
@@ -129,40 +141,68 @@ class Bar(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         rect = QRectF(self.rect())
+        radius = min(4.0, rect.height() / 2.0)
         painter.setBrush(theme.color('control_hover'))
-        painter.drawRoundedRect(rect, 4, 4)
-        if self.share > 0:
+        painter.drawRoundedRect(rect, radius, radius)
+        shown = max(0.0, min(1.0, self._share_spring.value))
+        if shown > 0.002:
             fill = theme.color(self.color)
-            rect.setWidth(max(28 if self.text else 8, rect.width() * min(1, self.share)))
+            rect.setWidth(max(28 if self.text else 8, rect.width() * shown))
             painter.setBrush(fill)
-            painter.drawRoundedRect(rect, 4, 4)
-            font = painter.font()
-            font.setPixelSize(12)
-            font.setBold(True)
-            painter.setFont(font)
-            painter.setPen(text_on(fill))
-            painter.drawText(rect.adjusted(0, 0, -7, 0), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                             self.text)
+            painter.drawRoundedRect(rect, radius, radius)
+            if self.text:
+                font = tnum_font(QFont(painter.font()))
+                font.setPixelSize(12)
+                font.setBold(True)
+                painter.setFont(font)
+                painter.setPen(text_on(fill))
+                painter.drawText(rect.adjusted(0, 0, -7, 0), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                                 self.text)
         painter.end()
 
 
 class PoolButton(QAbstractButton):
-    """一个卡池: 圆环是已垫 / 80, 选中的描强调色边。"""
+    """一个卡池: 圆环是已垫 / 80, 支持按压沉降、悬停/选中弹簧过渡与仅键盘焦点环。"""
 
     def __init__(self, stats, parent=None):
         super().__init__(parent)
         self.stats = stats
+        self._keyboard_focus = False
+        self._hover_spring = Spring(
+            0.0, SPRING_MICRO,
+            on_update=lambda _v: shiboken6.isValid(self) and self.update(), owner=self,
+        )
+        self._press_spring = Spring(
+            0.0, SPRING_MICRO,
+            on_update=lambda _v: shiboken6.isValid(self) and self.update(), owner=self,
+        )
+        self._check_spring = Spring(
+            0.0, SPRING_SNAPPY,
+            on_update=lambda _v: shiboken6.isValid(self) and self.update(), owner=self,
+        )
         self.setCheckable(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setText(f'{stats.name} {stats.pulls} 抽')  # 只给读屏, 画的在下面
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.toggled.connect(self._on_toggled)
         theme.changed.connect(lambda: shiboken6.isValid(self) and self.update())
+
+    def _on_toggled(self, checked):
+        target = 1.0 if checked else 0.0
+        if should_skip_motion(self):
+            self._check_spring.snap(target)
+        else:
+            self._check_spring.set_target(target)
+        self.update()
 
     def sizeHint(self):
         return QSize(120, 132)
 
-    def _write(self, painter, rect, text, size, color, bold=False):
-        font = painter.font()
+    def _write(self, painter, rect, text, size, color, bold=False, tabular=False):
+        font = QFont(painter.font())
+        if tabular:
+            font = tnum_font(font)
         font.setPixelSize(size)
         font.setBold(bold)
         painter.setFont(font)
@@ -172,28 +212,98 @@ class PoolButton(QAbstractButton):
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        hover = max(0.0, min(1.0, self._hover_spring.value))
+        press = max(0.0, min(1.0, self._press_spring.value))
+        checked = max(0.0, min(1.0, self._check_spring.value))
+        accent = theme.accent()
+        card_rect = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
+        if checked > 0.01 or hover > 0.01:
+            base = theme.color('control_hover')
+            tint_color = QColor(
+                round(base.red() + (accent.red() - base.red()) * checked),
+                round(base.green() + (accent.green() - base.green()) * checked),
+                round(base.blue() + (accent.blue() - base.blue()) * checked),
+                round(min(255, 150 * hover * (1.0 - checked) + (34 if theme.is_dark() else 24) * checked)),
+            )
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(tint_color)
+            painter.drawRoundedRect(card_rect, 9, 9)
+        if checked > 0.01 or hover > 0.01:
+            b_base = theme.color('border_strong')
+            border_color = QColor(
+                round(b_base.red() + (accent.red() - b_base.red()) * checked),
+                round(b_base.green() + (accent.green() - b_base.green()) * checked),
+                round(b_base.blue() + (accent.blue() - b_base.blue()) * checked),
+                round(max(hover * 190, checked * 255)),
+            )
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(border_color, 1.2 + 0.6 * checked))
+            painter.drawRoundedRect(card_rect, 9, 9)
+        if self._keyboard_focus and self.hasFocus():
+            focus_c = QColor(accent)
+            focus_c.setAlpha(155)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(focus_c, 1.5))
+            painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75), 10, 10)
+        painter.translate(0.0, press * 1.0)
         width = self.width()
-        if self.isChecked() or self.underMouse() or self.hasFocus():
-            painter.setPen(QPen(theme.color('accent' if self.isChecked() else 'border_strong'), 2))
-            painter.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 9, 9)
         ring = QRectF((width - RING) / 2, 8, RING, RING).adjusted(4, 4, -4, -4)
         painter.setPen(QPen(theme.color('border_strong'), 7))
         painter.drawEllipse(ring)
-        painter.setPen(QPen(theme.color('accent'), 7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
-        painter.drawArc(ring, 90 * 16, -round(min(1, self.stats.pity / PITY) * 360 * 16))
-        self._write(painter, QRectF(ring.left(), ring.top() + 12, ring.width(), 26), str(self.stats.pity), 22, 'text', True)
-        self._write(painter, QRectF(ring.left(), ring.top() + 37, ring.width(), 13), '已垫', 10, 'text_tertiary')
+        if self.stats.pity > 0:
+            painter.setPen(QPen(accent, 7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.drawArc(ring, 90 * 16, -round(min(1, self.stats.pity / PITY) * 360 * 16))
+        self._write(painter, QRectF(ring.left(), ring.top() + 12, ring.width(), 26),
+                    str(self.stats.pity), 22, 'text', True, tabular=True)
+        self._write(painter, QRectF(ring.left(), ring.top() + 37, ring.width(), 14), '已垫', 11, 'text_tertiary')
         self._write(painter, QRectF(0, 84, width, 20), self.stats.name, 14, 'text', True)
         self._write(painter, QRectF(0, 104, width, 18),
-                    f'{self.stats.pulls} 抽 · 均 {average_text(self.stats.average)}', 12, 'text_secondary')
+                    f'{self.stats.pulls} 抽 · 均 {average_text(self.stats.average)}', 12, 'text_secondary', tabular=True)
         painter.end()
+
+    def _animate(self, spring, target):
+        if should_skip_motion(self):
+            spring.snap(target)
+        else:
+            spring.set_target(target)
+        self.update()
 
     def enterEvent(self, event):
         super().enterEvent(event)
-        self.update()
+        self._animate(self._hover_spring, 1.0)
 
     def leaveEvent(self, event):
         super().leaveEvent(event)
+        self._animate(self._hover_spring, 0.0)
+        self._animate(self._press_spring, 0.0)
+
+    def mousePressEvent(self, event):
+        self._keyboard_focus = False
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._animate(self._press_spring, 1.0)
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        super().mouseMoveEvent(event)
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            self._animate(self._press_spring, 1.0 if self.hitButton(event.position().toPoint()) else 0.0)
+
+    def mouseReleaseEvent(self, event):
+        self._animate(self._press_spring, 0.0)
+        super().mouseReleaseEvent(event)
+
+    def focusInEvent(self, event):
+        self._keyboard_focus = event.reason() in (
+            Qt.FocusReason.TabFocusReason,
+            Qt.FocusReason.BacktabFocusReason,
+            Qt.FocusReason.ShortcutFocusReason,
+        )
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event):
+        self._keyboard_focus = False
+        super().focusOutEvent(event)
         self.update()
 
 
@@ -228,7 +338,7 @@ class StarRow(QWidget):
         texts.addWidget(Label(f'连歪共 {star.total} 抽' if star.lost else star.kind, 'caption', names))
         layout.addWidget(names)
         layout.addWidget(Bar(star.cost / PITY, cost_color(star.cost), str(star.cost), parent=self), 1)
-        layout.addWidget(Label(star.time[:10], 'caption', self))
+        layout.addWidget(Label(star.time[:10], 'caption', self, tabular=True))
         steps = [f'{each.name} {each.cost} 抽' for each in (*star.lost, star)] if star.lost else []
         self.setToolTip('\n'.join((star.time, *steps)))
 
@@ -355,8 +465,8 @@ class GachaPanel(QWidget):
     # ---------------- 搭页面 ----------------
 
     def _build_header(self):
-        self.status_label = Label('', 'secondary')
-        self.remind_label = Label('', 'secondary')
+        self.status_label = Label('', 'secondary', tabular=True)
+        self.remind_label = Label('', 'secondary', tabular=True)
         self.remind_label.setProperty('tone', 'warning')
         self.manual_button = Button('补录', icon='plus')
         self.manual_button.setToolTip('手动补官方查不到的老五星')
@@ -372,9 +482,9 @@ class GachaPanel(QWidget):
         self.read_button.setToolTip('先在游戏里打开一次唤取记录页。官方记录有约 30 分钟延迟, 只留 6 个月; 读过的存在本地')
         self.read_button.clicked.connect(self._read)
         row = QHBoxLayout()
-        row.setSpacing(8)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(10)
         row.addWidget(self.status_label)
-        row.addSpacing(8)
         row.addWidget(self.remind_label)
         row.addStretch(1)
         for button in (self.manual_button, self.import_button, self.export_button, self.link_button,
@@ -436,7 +546,7 @@ class GachaPanel(QWidget):
         inside = QVBoxLayout(self.share_ring)
         inside.setContentsMargins(0, 0, 0, 0)
         inside.setSpacing(0)
-        self.stars_label = Label('', 'caption')
+        self.stars_label = Label('', 'caption', tabular=True)
         inside.addStretch(1)
         for label in (Label('累计抽数', 'secondary'), self.numbers['total'], self.stars_label):
             inside.addWidget(label, 0, center)
@@ -449,7 +559,7 @@ class GachaPanel(QWidget):
             line_box = QHBoxLayout(row)
             line_box.setContentsMargins(0, 2, 0, 2)
             line_box.setSpacing(7)
-            count, share = Label('', 'strong'), Label('', 'caption')
+            count, share = Label('', 'strong', tabular=True), Label('', 'caption', tabular=True)
             share.setFixedWidth(36)
             share.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             line_box.addWidget(ShareDot(index))
@@ -478,7 +588,7 @@ class GachaPanel(QWidget):
         self.pages.add_tab('forecast', '抽卡预期')
         self.pages.current_changed.connect(lambda _page: self._show_pool())
         head.addWidget(self.pages)
-        self.list_title = Label('', 'subtitle')
+        self.list_title = Label('', 'subtitle', tabular=True)
         head.addWidget(self.list_title)
         head.addStretch(1)
         self.legend = QWidget()
@@ -593,6 +703,7 @@ class GachaPanel(QWidget):
             widget = layout.takeAt(0).widget()
             if widget is not None:
                 widget.hide()
+                widget.setParent(None)
                 widget.deleteLater()
 
     # ---------------- 读取 ----------------
