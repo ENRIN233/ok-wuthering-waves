@@ -409,15 +409,20 @@ class KitWindow(QWidget):
         super().setWindowIcon(icon)
         self.title_bar.set_icon(icon)
 
-    def paintEvent(self, _event) -> None:
+    def paintEvent(self, event) -> None:
         painter = QPainter(self)
+        dirty = event.region() if event is not None else QRegion(self.rect())
+        painter.setClipRegion(dirty)
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
         painter.fillRect(self.rect(), theme.background("window"))
         if self._draws_mica():
-            area = self.rect() if self._unified_sidebar is not None else self.body.geometry()
-            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
-            paint_mica(painter, self, area, theme.is_dark())
-            painter.fillRect(area, theme.frame_tint(Backdrop.MICA))
+            mica_clip = self._mica_region().intersected(dirty)
+            if not mica_clip.isEmpty():
+                area = self.rect() if self._unified_sidebar is not None else self.body.geometry()
+                painter.setClipRegion(mica_clip)
+                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+                paint_mica(painter, self, area, theme.is_dark())
+                painter.fillRect(area, theme.frame_tint(Backdrop.MICA))
 
     def showEvent(self, event) -> None:
         if IS_WINDOWS and not self._native_ready:

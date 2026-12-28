@@ -4,6 +4,13 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 3.9.49-beta.2 (2026-12-28)
+- 零闪黑切页流畅度与深度 UI 性能优化测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **零闪黑快照切页**（`ok/ui/qt/kit/motion.py`）：`AnimatedStackedWidget` 改用透明安全单张 `QPixmap` 快照平移（复用 `CollapsiblePane` 的 `has_own_bg` / `DrawChildren` 规则并裁剪左上 `12px` 圆角），滑动期用 `setMask(QRegion(-1, -1, 1, 1))` 屏蔽实时控件重绘（零 `hideEvent`/`showEvent` 误触发、零重影、防 `resizeEvent` 竞态）；`1.5×` DPI 单帧提速 **`5.3×–8.4×`**（普通设置页 `4.58 -> 0.86 ms/帧`、`EndgameTab` `6.87 -> 0.82 ms/帧`、`AxisRecorderTab` `6.08 -> 0.80 ms/帧`），`light/none`、`light/acrylic`、`dark/acrylic` × 7 真实页全量 `diff=0.00%`、`flash=(0/0)`。
+  - **单全局懒挂载触控过滤中心**（`ok/ui/qt/util/touch_scroll.py`）：将所有标签页各自的 `QApplication` 事件过滤器合并为单个 `_TouchScrollEventHub`，仅在 `QScroller` 进入拖拽/滚动时挂载、空闲/销毁/退出立即卸载，配合 `O(1)` 事件类型快路径，桌面鼠标用户全局 `eventFilter` 开销降为 **`0`**（`EndgameTab.show()` 调用数 `36,195 -> 3,237`、`0.043s -> 0.012s`）。
+  - **`LazyPage` 单次滑入与空闲预热**（`ok/ui/qt/MainWindow.py`）：消除首次点击设置/配置/模板页「先空滑 → 卡顿 → 二次滑」，改为先亮侧栏再单次构建滑入（中途切走自动取消），并在启动空闲期逐个预热设置与全局配置页。
+  - **背景裁剪、图标缓存与打本页去抖**（`ok/ui/qt/kit/window.py`、`ok/ui/qt/kit/navigation.py`、`src/gui/EndgameTab.py`）：`KitWindow.paintEvent()` 按 `event.region() ∩ _mica_region()` 跳过被 `ContentLayer` 遮挡的约 `78%` Mica 填充；`NavItem` 图标按 `(selected, dpr)` 缓存；`EndgameTab` 缓存重排延后 `180ms` 且 `_show_plan()` 跳过无变化的单元格写入。
+
 ## 3.9.49-beta.1 (2026-12-28)
 - PC 端无边框 2K（`2560×1440`）自动适配与退出 `eventFilter` 递归报错修复测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **PC 端 2K 无边框自动回退**（`ok/util/win32_window.py`、`ok/util/window.py`、`ok/device/capture_methods/hwnd_window.py`、`ok/core/start_controller.py`、`ok/util/GlobalConfig.py`、`i18n/zh_{CN,TW}`）：

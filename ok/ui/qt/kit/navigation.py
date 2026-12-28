@@ -104,13 +104,15 @@ class NavItem(QPushButton):
         self._fill_to = None
         self._fill_to_pixmap = None
         self._fill_dpr = 1.0
+        self._icon_cache = {}
+        self._icon_cache_dpr = 0.0
         self._fill_spring = Spring(0.0, SPRING_SNAPPY, on_update=self._paint_fill, owner=self)
         self._press_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_press_step, owner=self)
         self.pressed.connect(lambda: self._press_spring.set_target(1.0))
         self.released.connect(lambda: self._press_spring.set_target(0.0))
 
         self.toggled.connect(self._on_toggled)
-        theme.changed.connect(self._refresh_icon)
+        theme.changed.connect(self._on_theme_changed_icon)
         self._refresh_icon()
 
     def _on_press_step(self, value: float) -> None:
@@ -137,9 +139,15 @@ class NavItem(QPushButton):
         self._set_source(icon)
         self._refresh_icon()
 
+    def _on_theme_changed_icon(self) -> None:
+        self._icon_cache.clear()
+        self._refresh_icon()
+
     def _set_source(self, icon) -> None:
         self._icon_source = icon
         self._tinted = isinstance(icon, str) or (isinstance(icon, QIcon) and is_single_color(icon))
+        if hasattr(self, "_icon_cache"):
+            self._icon_cache.clear()
 
     def set_badge(self, visible: bool) -> None:
         self.dot.setVisible(visible)
@@ -164,6 +172,13 @@ class NavItem(QPushButton):
             self._refresh_icon()
 
     def _icon_pixmap(self, selected: bool):
+        dpr = self.devicePixelRatioF()
+        if dpr != self._icon_cache_dpr:
+            self._icon_cache.clear()
+            self._icon_cache_dpr = dpr
+        cached = self._icon_cache.get(selected)
+        if cached is not None:
+            return cached
         source = self._icon_source
         color = "accent" if selected else "text_secondary"
         if isinstance(source, str):
@@ -172,7 +187,9 @@ class NavItem(QPushButton):
             qicon = tinted_icon(source, color)
         else:
             qicon = source
-        return qicon.pixmap(QSize(18, 18), self.devicePixelRatioF())
+        pix = qicon.pixmap(QSize(18, 18), dpr)
+        self._icon_cache[selected] = pix
+        return pix
 
     def _refresh_icon(self) -> None:
         self._fill_spring.stop()

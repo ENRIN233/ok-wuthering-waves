@@ -2344,14 +2344,22 @@ class EndgameTab(CustomTab):
         self._refresh_matrix_state()
         self._sync_wastes_options()
         self._refresh_wastes_state()
+        need_replan = False
         if self.wastes_cache is not None:  # 藏着的时候可能打过海墟: 读到的金色信物、抗性重读
             self.wastes_cache = None
             if self._current_mode() == MODE_WASTES:
-                self._replan()
+                need_replan = True
         if self.tower_cache is not None:  # 藏着的时候可能打过深塔: 读到的怪和干扰重读
             self.tower_cache = None
             if self._current_mode() == MODE_TOWER:
-                self._replan()
+                need_replan = True
+        if need_replan and self.catalog is not None:
+            # Defer replan until the page slide settles so frame 0 stays smooth.
+            def _deferred_replan():
+                import shiboken6
+                if shiboken6.isValid(self) and self.isVisible():
+                    self._replan()
+            QTimer.singleShot(180, _deferred_replan)
         self.tower_timer.start()
 
     def hideEvent(self, event):
@@ -2442,38 +2450,47 @@ class EndgameTab(CustomTab):
                     if cell is None:
                         cell = QTableWidgetItem()
                         table.setItem(row, column, cell)
-                    cell.setIcon(QIcon())
-                    cell.setData(Qt.ItemDataRole.UserRole + 10, False)
-                    cell.setText(values.get(column, ''))
-                    cell.setToolTip('')
-                    cell.setForeground(theme.color('text'))
-                    cell.setData(Qt.ItemDataRole.UserRole + 9, 'text')
+                    text_val = values.get(column, '')
+                    tip_val = ''
+                    role_val = 'text'
+                    has_issue_icon = False
                     if isinstance(item, TeamPick) and column == 0:
                         tip_parts = list(item.issues)
                         effect = self._tower_effects().get(slot_id(item.key)) if plan.mode == MODE_TOWER else None
                         if effect is not None:
                             tip_parts.append(effect.summary())
                         if tip_parts:
-                            cell.setToolTip('\n'.join(tip_parts))
+                            tip_val = '\n'.join(tip_parts)
                         if item.issues:
-                            cell.setIcon(issue_icon(ratio))
-                            cell.setData(Qt.ItemDataRole.UserRole + 10, True)
+                            has_issue_icon = True
                     if column == KIND_COLUMN and isinstance(item, TeamPick):
                         status = code_status(item.entry)
                         if status == CODE_DOWNLOAD:
-                            cell.setForeground(theme.accent())
-                            cell.setData(Qt.ItemDataRole.UserRole + 9, 'accent')
+                            role_val = 'accent'
                         elif status in (CODE_LIVE, CODE_VARIANT):
-                            cell.setForeground(theme.color('success'))
-                            cell.setData(Qt.ItemDataRole.UserRole + 9, 'success')
+                            role_val = 'success'
                         else:
-                            cell.setForeground(theme.color('text_secondary'))
-                            cell.setData(Qt.ItemDataRole.UserRole + 9, 'secondary')
+                            role_val = 'secondary'
                     if column == HINT_COLUMN and notes:
-                        cell.setToolTip('\n'.join(notes))
+                        tip_val = '\n'.join(notes)
                         if isinstance(item, TeamPick) and item.issues:
-                            cell.setForeground(theme.color('warning'))
-                            cell.setData(Qt.ItemDataRole.UserRole + 9, 'warning')
+                            role_val = 'warning'
+                    # Skip redundant Qt item writes when the cell content and style are unchanged.
+                    if cell.text() != text_val:
+                        cell.setText(text_val)
+                    if cell.toolTip() != tip_val:
+                        cell.setToolTip(tip_val)
+                    if cell.data(Qt.ItemDataRole.UserRole + 9) != role_val:
+                        fg_color = theme.accent() if role_val == 'accent' else (
+                            theme.color('text') if role_val == 'text' else (
+                                theme.color('text_secondary') if role_val == 'secondary' else theme.color(role_val)
+                            )
+                        )
+                        cell.setForeground(fg_color)
+                        cell.setData(Qt.ItemDataRole.UserRole + 9, role_val)
+                    if bool(cell.data(Qt.ItemDataRole.UserRole + 10)) != has_issue_icon:
+                        cell.setIcon(issue_icon(ratio) if has_issue_icon else QIcon())
+                        cell.setData(Qt.ItemDataRole.UserRole + 10, has_issue_icon)
                 team_existing = table.cellWidget(row, TEAM_COLUMN)
                 if not (isinstance(team_existing, PickCombo) and getattr(team_existing, '_cell_kind', None) == 'team'):
                     team_existing = None

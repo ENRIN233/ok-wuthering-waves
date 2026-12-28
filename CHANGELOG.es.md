@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## 3.9.49-beta.2 (2026-12-28)
+- Beta de transiciones sin destellos negros y optimización profunda de rendimiento UI (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `AnimatedStackedWidget` ahora desliza una única captura `QPixmap` segura para transparencias (`setMask` sin repintado de hijos, recorte superior izquierdo de `12px` y guarda ante `resizeEvent`), logrando `0.80–0.86 ms/fotograma` a `1.5×` DPI (`5.3×–8.4×` más rápido, `diff=0.00%` y `flash=(0/0)` en 21 combinaciones); `touch_scroll.py` se unificó en un único `_TouchScrollEventHub` perezoso (costo `0` de `eventFilter` global con ratón); `MainWindow.py` elimina el doble deslizamiento de `LazyPage` y añade precarga en reposo; `window.py` recorta el área Mica, `navigation.py` cachea iconos y `EndgameTab.py` pospone replanificaciones y omite escrituras de celda sin cambios.
+
 ## 3.9.49-beta.1 (2026-12-28)
 - Beta de adaptación automática a 2K (`2560×1440`) sin bordes en PC y corrección de recursión de `eventFilter` al salir (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): añadidos `get_window_frame_size()` (`AdjustWindowRectExForDpi` sin parpadeo), `hide_title_bar()` (guarda estilos originales y aplica `WS_POPUP` con `_to_signed_long()`) y restauración sin pérdidas en `show_title_bar()`; actualizado `try_resize_to(..., borderless_sizes=None)` para cambiar automáticamente a modo sin bordes centrado cuando `2560x1440` o `--resize` solo excede la pantalla por el marco (con respaldo a ventana y sin alterar `Auto`), junto con traducciones `zh_CN`/`zh_TW` (`70/70`); y desinstalados los filtros globales de `QApplication` en `touch_scroll.py`/`mouse_buttons.py` en `destroyed`/`aboutToQuit` (más guarda `closingDown()` y `return False`), eliminando el spam de `RuntimeError` al cerrar.
 

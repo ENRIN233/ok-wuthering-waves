@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import shiboken6
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap, QRegion
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import QAbstractScrollArea, QFrame, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 
 from ok.ui.qt.kit.spring import (
@@ -177,12 +177,86 @@ def paint_rounded(widget: QWidget, rect: QRectF, radius: float, fill, border=Non
     painter.end()
 
 
+class _PageSlideOverlay(QWidget):
+    """Mouse-transparent cached snapshot overlay for glitch-free page slides."""
+
+    def __init__(self, parent: QWidget):
+        super().__init__(parent)
+        self._pixmap: QPixmap | None = None
+        self._dx = 0
+        self._dy = 0
+        self._clip_radius = 0.0
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.hide()
+
+    def set_snapshot(self, pixmap: QPixmap, rect: QRect, dx: int, dy: int, clip_radius: float = 0.0) -> None:
+        self._pixmap = pixmap
+        self._dx = dx
+        self._dy = dy
+        self._clip_radius = clip_radius
+        if self.geometry() != rect:
+            self.setGeometry(rect)
+        self.show()
+        self.raise_()
+        self.update()
+
+    def set_offset(self, dx: int, dy: int) -> None:
+        if dx == self._dx and dy == self._dy:
+            return
+        self._dx = dx
+        self._dy = dy
+        self.update()
+
+    def clear_snapshot(self) -> None:
+        self._pixmap = None
+        self._dx = 0
+        self._dy = 0
+        self.hide()
+
+    def paintEvent(self, _event) -> None:
+        pix = self._pixmap
+        if pix is None or pix.isNull():
+            return
+        painter = QPainter(self)
+        if self._clip_radius > 0.0:
+            r = self._clip_radius
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(0.0, 0.0, self.width() + r * 2.0, self.height() + r * 2.0), r, r)
+            painter.setClipPath(path)
+        painter.drawPixmap(QPoint(self._dx, self._dy), pix)
+
+
+def _snapshot_widget_transparent(page: QWidget, size: QSize) -> QPixmap | None:
+    """Capture ``page`` without leaking OS dark QPalette.Window (#1e1e1e) on transparent roots."""
+    w, h = size.width(), size.height()
+    if w <= 0 or h <= 0:
+        return None
+    dpr = max(1.0, float(page.devicePixelRatioF()))
+    pix = QPixmap(max(1, round(w * dpr)), max(1, round(h * dpr)))
+    pix.setDevicePixelRatio(dpr)
+    pix.fill(Qt.GlobalColor.transparent)
+    has_own_bg = (
+        isinstance(page, (QFrame, QAbstractScrollArea))
+        or page.autoFillBackground()
+        or page.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+    )
+    flags = (
+        QWidget.RenderFlag.DrawWindowBackground | QWidget.RenderFlag.DrawChildren
+        if has_own_bg
+        else QWidget.RenderFlag.DrawChildren
+    )
+    page.render(pix, QPoint(0, 0), QRegion(0, 0, w, h), flags)
+    return pix if not pix.isNull() else None
+
+
 class AnimatedStackedWidget(QStackedWidget):
     """A stacked widget whose incoming page glides into place on a critically damped spring.
 
-    Uses pure position translation (no ``QGraphicsOpacityEffect`` offscreen
-    buffer allocation or alpha-0 backdrop flash) and redirects cleanly when
-    interrupted mid-transition.
+    Renders a single transparent-safe ``QPixmap`` snapshot during the slide (exact
+    same zero-black-flash path as ``CollapsiblePane``) while masking the live page
+    so child trees pay zero repaint/reflow cost mid-flight and emit no spurious
+    ``hideEvent``/``showEvent``. Redirects cleanly when interrupted mid-transition.
     """
 
     def __init__(self, orientation=Qt.Orientation.Vertical, distance: int = PAGE_DISTANCE,
@@ -192,8 +266,10 @@ class AnimatedStackedWidget(QStackedWidget):
         self._distance = distance
         self._duration = duration
         self._page = None
+        self._masked_page = None
         self._sign = 1
         self._base_pos = QPoint(0, 0)
+        self._overlay = _PageSlideOverlay(self)
         self._spring = Spring(
             0.0,
             _spec_for_duration(duration),
@@ -229,17 +305,39 @@ class AnimatedStackedWidget(QStackedWidget):
         page = self.currentWidget()
         if page is None or self._duration <= 0 or should_skip_motion(self):
             return
-        if page.graphicsEffect() is not None or page.property("skip_transition"):
+        if (page.graphicsEffect() is not None
+                or page.property("skip_transition")
+                or page.testAttribute(Qt.WidgetAttribute.WA_NativeWindow)):
             return  # never disturb custom effects or native child HWNDs
         rect = self.contentsRect()
+        if rect.width() <= 0 or rect.height() <= 0:
+            return
         if page.size() != rect.size():
             page.resize(rect.size())
+        lay = page.layout()
+        if lay is not None:
+            lay.activate()
+        pix = _snapshot_widget_transparent(page, rect.size())
+        if pix is None:
+            return
+        parent = self.parentWidget()
+        clip_r = float(getattr(parent, "RADIUS", 0.0)) if (
+            parent is not None and type(parent).__name__ == "ContentLayer"
+        ) else 0.0
         self._sign = sign
         self._base_pos = rect.topLeft()
         self._page = page
+        self._masked_page = page
         start_offset = float(self._distance * sign)
+        off_i = round(start_offset)
+        dx, dy = (off_i, 0) if self._orientation == Qt.Orientation.Horizontal else (0, off_i)
+        # Mask the live widget outside its bounds (no hideEvent/showEvent, zero child repaints).
+        page.setMask(QRegion(-1, -1, 1, 1))
+        self._overlay.set_snapshot(pix, rect, dx, dy, clip_radius=clip_r)
+        if self._page is not page:
+            # A synchronous resizeEvent/hideEvent during overlay setup already settled & unmasked.
+            return
         self._spring.snap(start_offset, notify=False)
-        self._step_offset(start_offset)
         # Blend 35% of existing directional velocity so rapid tab switching feels cohesive
         blended_vel = carry_vel * 0.35 if (carry_vel * start_offset) < 0 else 0.0
         self._spring.set_target(0.0, velocity=blended_vel)
@@ -248,27 +346,28 @@ class AnimatedStackedWidget(QStackedWidget):
         return self._page is not None and self._spring.is_running()
 
     def _step_offset(self, offset_val: float) -> None:
-        page = self._page
-        if page is None:
+        if self._page is None:
             return
         offset = round(float(offset_val))
-        try:
-            if self._orientation == Qt.Orientation.Horizontal:
-                page.move(self._base_pos.x() + offset, self._base_pos.y())
-            else:
-                page.move(self._base_pos.x(), self._base_pos.y() + offset)
-        except RuntimeError:
-            self._page = None
-            self._spring.stop()
+        if self._orientation == Qt.Orientation.Horizontal:
+            self._overlay.set_offset(offset, 0)
+        else:
+            self._overlay.set_offset(0, offset)
 
     def _settle_page_only(self) -> None:
         page, self._page = self._page, None
+        masked, self._masked_page = self._masked_page, None
         self._spring.stop()
-        if page is None:
+        self._overlay.clear_snapshot()
+        target = masked if masked is not None else page
+        if target is None:
             return
         try:
-            if shiboken6.isValid(page):
-                page.setGeometry(QRect(self.contentsRect()))
+            if shiboken6.isValid(target):
+                target.clearMask()
+                rect = QRect(self.contentsRect())
+                if target.geometry() != rect:
+                    target.setGeometry(rect)
         except RuntimeError:
             pass
 
@@ -279,6 +378,11 @@ class AnimatedStackedWidget(QStackedWidget):
         super().resizeEvent(event)
         if self._page is not None:
             self._settle_page_only()
+
+    def hideEvent(self, event) -> None:
+        if self._page is not None:
+            self._settle_page_only()
+        super().hideEvent(event)
 
 
 class RotatingChevron(QWidget):

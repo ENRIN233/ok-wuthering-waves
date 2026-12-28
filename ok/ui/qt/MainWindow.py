@@ -104,6 +104,8 @@ class MainWindow(KitWindow):
         self.config = config
         self.shown = False
         self._pages = {}
+        self._pending_lazy_page = None
+        self._warmup_queue = []
         communicate.restart_admin.connect(self.restart_admin)
         if config.get('show_update_copyright'):
             communicate.copyright.connect(self.show_update_copyright)
@@ -306,23 +308,55 @@ class MainWindow(KitWindow):
     def switch_to(self, widget):
         if self.stack.indexOf(widget) < 0:
             return
-        defer_build = isinstance(widget, LazyPage) and not widget.is_built() and self.isVisible()
-        if isinstance(widget, LazyPage) and not defer_build:
-            widget.page()
-        self.stack.setCurrentWidget(widget)
+        self._pending_lazy_page = None
         key = widget.objectName()
         self.navigation.set_current(key)
         if self.navigation.has_item(key):
             self.title_bar.set_page_title(self.navigation.item(key).text())
-        if defer_build:
-            # Building blocks the event loop, so let the selection highlight land first.
-            QTimer.singleShot(NAV_INDICATOR_DURATION + 20, lambda: self._build_lazy_page(widget))
+        if isinstance(widget, LazyPage) and not widget.is_built():
+            if self.isVisible():
+                # Update sidebar selection immediately, then build and slide ONCE
+                # instead of sliding a blank placeholder and animating a second time.
+                self._pending_lazy_page = widget
+                QTimer.singleShot(0, lambda w=widget: self._build_lazy_page(w))
+                return
+            widget.page()
+        self.stack.setCurrentWidget(widget)
 
     def _build_lazy_page(self, widget):
-        if widget.is_built() or self.stack.currentWidget() is not widget:
-            return  # already built, or the user moved on; it builds on the next visit
-        widget.page()
-        self.stack.animate_current()
+        if self._pending_lazy_page is not widget:
+            return  # user navigated elsewhere before build started
+        self._pending_lazy_page = None
+        if not widget.is_built():
+            widget.page()
+        self.stack.setCurrentWidget(widget)
+
+    def _start_idle_page_warmup(self):
+        if self.exit_event is not None and self.exit_event.is_set():
+            return
+        candidates = [self.setting_tab]
+        candidates.extend(tab for _cfg, tab in self.global_config_tabs)
+        self._warmup_queue = [p for p in candidates if isinstance(p, LazyPage) and not p.is_built()]
+        if self._warmup_queue:
+            QTimer.singleShot(1500, self._warmup_next_page)
+
+    def _warmup_next_page(self):
+        if (self.exit_event is not None and self.exit_event.is_set()) or not self._warmup_queue:
+            return
+        if not self.isVisible() or self.isMinimized() or self._game_starting_or_started():
+            QTimer.singleShot(3000, self._warmup_next_page)
+            return
+        current_task = getattr(self.executor, 'current_task', None) if self.executor is not None else None
+        if current_task is not None or self.stack.is_animating():
+            QTimer.singleShot(2000, self._warmup_next_page)
+            return
+        while self._warmup_queue:
+            page = self._warmup_queue.pop(0)
+            if not page.is_built():
+                page.page()
+                break
+        if self._warmup_queue:
+            QTimer.singleShot(800, self._warmup_next_page)
 
     def current_page(self):
         return self.stack.currentWidget()
@@ -605,6 +639,7 @@ class MainWindow(KitWindow):
         # update check would compete with it for the GIL.
         if not self._start_deferred_mcp_server():
             self._start_background_checks()
+        self._start_idle_page_warmup()
 
     def _start_background_checks(self):
         if is_pyappify_disabled():

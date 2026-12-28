@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 3.9.49-beta.2 (2026-12-28)
+- 零閃黑切頁流暢度與深度 UI 效能最佳化測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`AnimatedStackedWidget` 改用透明安全單張 `QPixmap` 快照平移並以 `setMask` 遮蔽子樹重繪（含左上 `12px` 圓角裁切與 `resizeEvent` 守衛），`1.5×` DPI 單幀提速 `5.3×–8.4×`（`0.80–0.86 ms/幀`，21 組主題/材質/頁面驗證 `diff=0.00%`、`flash=(0/0)`）；`touch_scroll.py` 收斂為單一懶掛載 `_TouchScrollEventHub`，僅拖曳/捲動時掛載、閒置自動卸載，桌面滑鼠全域 `eventFilter` 開銷降為 `0`；`MainWindow.py` 消除 `LazyPage` 兩次滑動並加入閒置預熱；`window.py` 依 `event.region() ∩ _mica_region()` 裁切背景、`navigation.py` 快取圖示、`EndgameTab.py` 延後失效重排並差異更新表格。
+
 ## 3.9.49-beta.1 (2026-12-28)
 - PC 端無邊框 2K（`2560×1440`）自動適配與退出 `eventFilter` 遞迴錯誤修復測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：新增 `get_window_frame_size()`（`AdjustWindowRectExForDpi` 無閃預估邊框）、`hide_title_bar()`（儲存原樣式並設 `WS_POPUP`，含 `_to_signed_long()` 避免溢位）與 `show_title_bar()` 無損還原；升級 `HwndWindow.try_resize_to(..., borderless_sizes=None)`，顯式指定 `2560x1440`（或 `--resize`）僅因視窗邊框超螢幕時自動切換為置中無邊框縮放（失敗自動回退視窗化，預設 `Auto` 不受影響），同步更新繁簡說明與 `.mo`（`70/70`）；並修復 `touch_scroll.py` 與 `mouse_buttons.py` 未在 `destroyed`/`aboutToQuit` 卸載全域事件過濾器導致退出時刷出數千行 `RuntimeError: Error calling Python override of QObject::eventFilter()` 的問題。
 

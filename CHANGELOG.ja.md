@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 3.9.49-beta.2 (2026-12-28)
+- 黒フラッシュゼロのページ切替滑らかさ＆UI パフォーマンス最適化ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`AnimatedStackedWidget` を透過安全な単一 `QPixmap` スナップショットスライド（`setMask` で再描画回避・左上 `12px` 角丸クリップ・`resizeEvent` ガード）へ刷新し、`1.5×` DPI で `0.80–0.86 ms/フレーム`（`5.3×–8.4×` 高速化、21 組で `diff=0.00%`・`flash=(0/0)`）を達成；`touch_scroll.py` を単一遅延登録 `_TouchScrollEventHub` へ統合し非操作時のグローバル `eventFilter` 呼び出しを `0` 化；`MainWindow.py` の `LazyPage` 二重スライド解消とアイドル時プリウォーム、`window.py` の Mica 領域クリップ、`navigation.py` のアイコンキャッシュ、`EndgameTab.py` の再計画遅延と差分セル更新を実装。
+
 ## 3.9.49-beta.1 (2026-12-28)
 - PC ボーダーレス 2K（`2560×1440`）自動適応および終了時 `eventFilter` 再帰エラー修正ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`get_window_frame_size()`（`AdjustWindowRectExForDpi` で枠サイズを事前推定）・`hide_title_bar()`（元スタイル保存＆`WS_POPUP`、`_to_signed_long()` でオーバーフロー回避）・`show_title_bar()` 可逆復元を追加し、`try_resize_to(..., borderless_sizes=None)` により `2560x1440` や `--resize` 指定時に枠だけが画面を超える場合へ自動でボーダーレス中央配置（失敗時はウィンドウ化へフォールバック、`Auto` の既定挙動は維持）し、中/繁翻訳（`70/70`）を更新。あわせて `touch_scroll.py` / `mouse_buttons.py` のグローバル `eventFilter` を `destroyed` / `aboutToQuit` で解除し、`closingDown()` ガードと直接 `return False` により終了時の `RuntimeError` 大量出力を解消。
 

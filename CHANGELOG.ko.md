@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 3.9.49-beta.2 (2026-12-28)
+- 검은 깜빡임 없는 화면 전환 및 심층 UI 성능 최적화 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `AnimatedStackedWidget`을 투명 안전 단일 `QPixmap` 스냅샷 슬라이드(`setMask`로 재그리기 차단, 좌상단 `12px` 둥근 클립, `resizeEvent` 가드)로 개편해 `1.5×` DPI에서 `0.80–0.86 ms/프레임`(`5.3×–8.4×` 향상, 21개 조합 `diff=0.00%`·`flash=(0/0)`) 달성; `touch_scroll.py`를 단일 지연 등록 `_TouchScrollEventHub`로 통합해 데스크톱 마우스 전역 `eventFilter` 호출을 `0`으로 절감; `MainWindow.py`의 `LazyPage` 이중 슬라이드 제거 및 유휴 예열, `window.py` Mica 클리핑, `navigation.py` 아이콘 캐시, `EndgameTab.py` 재계획 지연 및 셀 차분 갱신을 적용.
+
 ## 3.9.49-beta.1 (2026-12-28)
 - PC 테두리 없는 2K(`2560×1440`) 자동 적응 및 종료 시 `eventFilter` 재귀 오류 수정 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `get_window_frame_size()`(`AdjustWindowRectExForDpi` 사전 추정)·`hide_title_bar()`(원본 스타일 저장 및 `WS_POPUP`, `_to_signed_long()` 오버플로 방지)·`show_title_bar()` 무손실 복원을 추가하고 `try_resize_to(..., borderless_sizes=None)`에서 `2560x1440` 또는 `--resize` 지정 시 창 테두리만 화면을 넘으면 자동으로 중앙 테두리 없음 모드로 전환(실패 시 창 모드 폴백, 기본 `Auto` 유지) 및 번역(`70/70`)을 갱신; `touch_scroll.py`/`mouse_buttons.py`의 전역 `eventFilter`를 `destroyed`/`aboutToQuit`에서 해제하고 `closingDown()` 가드 및 `return False` 직반환으로 종료 시 `RuntimeError` 로그 폭주를 제거.
 
