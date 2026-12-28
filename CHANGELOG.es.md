@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## 3.9.49-beta.1 (2026-12-28)
+- Beta de adaptación automática a 2K (`2560×1440`) sin bordes en PC y corrección de recursión de `eventFilter` al salir (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): añadidos `get_window_frame_size()` (`AdjustWindowRectExForDpi` sin parpadeo), `hide_title_bar()` (guarda estilos originales y aplica `WS_POPUP` con `_to_signed_long()`) y restauración sin pérdidas en `show_title_bar()`; actualizado `try_resize_to(..., borderless_sizes=None)` para cambiar automáticamente a modo sin bordes centrado cuando `2560x1440` o `--resize` solo excede la pantalla por el marco (con respaldo a ventana y sin alterar `Auto`), junto con traducciones `zh_CN`/`zh_TW` (`70/70`); y desinstalados los filtros globales de `QApplication` en `touch_scroll.py`/`mouse_buttons.py` en `destroyed`/`aboutToQuit` (más guarda `closingDown()` y `return False`), eliminando el spam de `RuntimeError` al cerrar.
+
 ## v3.9.48 (2026-12-27)
 - Lanzamiento formal que consolida `3.9.47-beta.1`–`3.9.48-beta.6`, añade **soporte completo 2560×1440 (2K) y opción de auto-redimensionado**, y pule las nuevas páginas «其他 → 抽卡记录» al estándar Apple-design (dispara la compilación CI): añade `2560x1440` en juego en la nube, `Auto Resize Resolution` en opciones básicas y preset `2K 2560×1440` en grabador; corrige `con_full_size` entre resoluciones en `BaseCombatTask.py` (conservando el método por área); añade resortes, cifras `tnum`, contraste WCAG AA, relleno degradado y área desplazable de `260px` en `OtherTab`/`Gacha*`; incluye la sincronización dual (`okww v4.0.2`, `ok-script 3.0.35`, vista previa `coco-ww` sin `measure_con_arc` ni tema dorado) y la renovación Apple-design completa.
 

@@ -117,6 +117,14 @@ class _NoNativeWindows:
         return False
 
     @staticmethod
+    def hide_title_bar(hwnd):
+        return False
+
+    @staticmethod
+    def get_window_frame_size(hwnd):
+        return 0, 0
+
+    @staticmethod
     def resize_window(hwnd, width, height):
         return False
 

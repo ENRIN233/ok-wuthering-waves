@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 3.9.49-beta.1 (2026-12-28)
+- PC ボーダーレス 2K（`2560×1440`）自動適応および終了時 `eventFilter` 再帰エラー修正ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`get_window_frame_size()`（`AdjustWindowRectExForDpi` で枠サイズを事前推定）・`hide_title_bar()`（元スタイル保存＆`WS_POPUP`、`_to_signed_long()` でオーバーフロー回避）・`show_title_bar()` 可逆復元を追加し、`try_resize_to(..., borderless_sizes=None)` により `2560x1440` や `--resize` 指定時に枠だけが画面を超える場合へ自動でボーダーレス中央配置（失敗時はウィンドウ化へフォールバック、`Auto` の既定挙動は維持）し、中/繁翻訳（`70/70`）を更新。あわせて `touch_scroll.py` / `mouse_buttons.py` のグローバル `eventFilter` を `destroyed` / `aboutToQuit` で解除し、`closingDown()` ガードと直接 `return False` により終了時の `RuntimeError` 大量出力を解消。
+
 ## v3.9.48 (2026-12-27)
 - 正式リリース：`3.9.47-beta.1`〜`3.9.48-beta.6` を統合し、**2560×1440（2K）解像度対応と自動リサイズオプション**、および新規「其他 → 抽卡记录」ページの Apple-design モーション/レイアウト仕上げを収録（CI ポータブルパッケージをビルド）：クラウド解像度・基本設定 `Auto Resize Resolution`（`Auto`/`2560x1440` 等）・録画プリセットに 2K を追加し、`BaseCombatTask.py` の `con_full_size` 解像度別管理を修正（面積法維持）；`OtherTab`/`GachaPanel`/`GachaForecast`/`GachaManual` にスプリング・`tnum`・WCAG AA 強調色・曲線グラデーション・260px スクロールを適用；`okww v4.0.2`・`ok-script 3.0.35`・`coco-ww` プレビュー（`measure_con_arc` と金色上書き除外）および Apple-design 全面刷新を含みます。
 

@@ -4,6 +4,15 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 3.9.49-beta.1 (2026-12-28)
+- PC 端无边框 2K（`2560×1440`）自动适配与退出 `eventFilter` 递归报错修复测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **PC 端 2K 无边框自动回退**（`ok/util/win32_window.py`、`ok/util/window.py`、`ok/device/capture_methods/hwnd_window.py`、`ok/core/start_controller.py`、`ok/util/GlobalConfig.py`、`i18n/zh_{CN,TW}`）：
+    - 新增 `get_window_frame_size()`（通过 `AdjustWindowRectExForDpi` 无闪预估带边框尺寸）与 `hide_title_bar()`（保存原 `style`/`exstyle`、移除边框/标题栏/最大化并设 `WS_POPUP`，用 `_to_signed_long()` 避免 `pywin32` 溢出）；升级 `show_title_bar()` 无损恢复原样式。
+    - 升级 `HwndWindow.try_resize_to(..., borderless_sizes=None)`：显式指定目标分辨率（如 `Auto Resize Resolution = 2560x1440` 或 `--resize`）仅因窗口边框超屏时（如 `2560×1600` 屏上 `2582×1496` 溢出 `22px`），自动切换为**无边框**居中缩放（`(0, 80)` 不遮挡任务栏）；无边框缩放失败时自动回退至下一个可容纳的窗口化分辨率；默认 `Auto` 行为保持不变。
+    - 同步更新 `Auto Resize Resolution` 设置提示与繁简 `.po`/`.mo`（`70/70`）。
+  - **退出时 `eventFilter` 链式 `RuntimeError` 修复**（`ok/ui/qt/util/touch_scroll.py`、`ok/ui/qt/tasks/mouse_buttons.py`）：
+    - 在 `destroyed` / `aboutToQuit` 时自动断开信号并卸载 `QApplication` 全局事件过滤器，增加 `QApplication.closingDown()` 守卫与防重复安装，`GlobalMouseButtonFilter.eventFilter` 直接返回 `False` 替代 `super().eventFilter()`，彻底消除退出时的数千行递归报错噪音。
+
 ## v3.9.48 (2026-12-27)
 - 正式版发布：汇总 `3.9.47-beta.1` ~ `3.9.48-beta.6` 全部改进，新增 **2560×1440（2K）分辨率完整支持与自动调整选项**，并完成新增「其他 → 抽卡记录」页面的 Apple-design 动效与布局精修（触发 GitHub Actions CI 构建便携包）：
   - **2560×1440（2K）支持与修复**：

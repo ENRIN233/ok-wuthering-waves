@@ -4,6 +4,15 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## 3.9.49-beta.1 (2026-12-28)
+- PC borderless 2K (`2560×1440`) auto-resize adaptation and shutdown `eventFilter` recursion fix beta (no release package built, appears in launcher under prerelease/test versions):
+  - **PC 2K borderless fallback** (`ok/util/win32_window.py`, `ok/util/window.py`, `ok/device/capture_methods/hwnd_window.py`, `ok/core/start_controller.py`, `ok/util/GlobalConfig.py`, `i18n/zh_{CN,TW}`):
+    - Added `get_window_frame_size()` (estimates DPI-scaled borders via `AdjustWindowRectExForDpi` without flashing the title bar) and `hide_title_bar()` (saves original `style`/`exstyle`, strips frame/caption/maximize flags, sets `WS_POPUP` safely via signed 32-bit `_to_signed_long()` to avoid `pywin32` `OverflowError`); upgraded `show_title_bar()` to restore saved styles losslessly.
+    - Updated `HwndWindow.try_resize_to(..., borderless_sizes=None)` so an explicit target resolution (such as `Auto Resize Resolution = 2560x1440` or `--resize`) automatically switches to centered **borderless** mode when windowed borders exceed the screen (e.g. `2582×1496` on `2560×1600` or `2560×1440` monitors), while falling back cleanly to the next fitting windowed size if rejected and preserving default `Auto` windowed behavior.
+    - Updated `Auto Resize Resolution` description and `zh_CN`/`zh_TW` `.po`/`.mo` translations (`70/70`).
+  - **Shutdown `eventFilter` recursion fix** (`ok/ui/qt/util/touch_scroll.py`, `ok/ui/qt/tasks/mouse_buttons.py`):
+    - Removed global `QApplication` event filters on `destroyed` / `aboutToQuit`, guarded against `QApplication.closingDown()` and duplicate filter installation, and returned `False` directly in `GlobalMouseButtonFilter.eventFilter` instead of invoking `super().eventFilter()` during teardown — eliminating the chained `RuntimeError: Error calling Python override of QObject::eventFilter()` spam on exit.
+
 ## v3.9.48 (2026-12-27)
 - Formal release consolidating `3.9.47-beta.1` through `3.9.48-beta.6`, **2560×1440 (2K)** resolution support, and Apple-design polish across the new Gacha / Other pages (triggers CI portable package build):
   - **2560×1440 (2K) support & resolution fixes**:

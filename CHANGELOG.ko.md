@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 3.9.49-beta.1 (2026-12-28)
+- PC 테두리 없는 2K(`2560×1440`) 자동 적응 및 종료 시 `eventFilter` 재귀 오류 수정 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `get_window_frame_size()`(`AdjustWindowRectExForDpi` 사전 추정)·`hide_title_bar()`(원본 스타일 저장 및 `WS_POPUP`, `_to_signed_long()` 오버플로 방지)·`show_title_bar()` 무손실 복원을 추가하고 `try_resize_to(..., borderless_sizes=None)`에서 `2560x1440` 또는 `--resize` 지정 시 창 테두리만 화면을 넘으면 자동으로 중앙 테두리 없음 모드로 전환(실패 시 창 모드 폴백, 기본 `Auto` 유지) 및 번역(`70/70`)을 갱신; `touch_scroll.py`/`mouse_buttons.py`의 전역 `eventFilter`를 `destroyed`/`aboutToQuit`에서 해제하고 `closingDown()` 가드 및 `return False` 직반환으로 종료 시 `RuntimeError` 로그 폭주를 제거.
+
 ## v3.9.48 (2026-12-27)
 - 정식 릴리스: `3.9.47-beta.1`~`3.9.48-beta.6`을 통합하고 **2560×1440(2K) 해상도 지원 및 자동 리사이즈 옵션**, 신규 「其他 → 抽卡记录」 페이지 Apple-design 모션/레이아웃 정제를 반영(CI 포터블 패키지 빌드): 클라우드 해상도·기본 설정 `Auto Resize Resolution`·녹화 프리셋에 2K 추가, `BaseCombatTask.py` `con_full_size` 해상도별 분리(면적법 유지), `OtherTab`/`GachaPanel`/`GachaForecast`/`GachaManual` 스프링·`tnum`·WCAG AA 강조색·곡선 그라데이션·260px 스크롤 적용, `okww v4.0.2`·`ok-script 3.0.35`·`coco-ww` 미리보기(`measure_con_arc` 및 골드 테마 덮어쓰기 제외)와 Apple-design 전면 개편을 포함합니다.
 

@@ -238,17 +238,89 @@ def find_overlay_hwnds(main, top_hwnd_class):
     return expand_clickable_hwnds(sort_hwnds_top_to_bottom(overlays + [main]), main.hwnd, top_hwnd_class)
 
 
-def show_title_bar(hwnd):
+_SAVED_WINDOW_STYLES = {}
+_BORDERLESS_CLEAR_STYLE = (
+    win32con.WS_CAPTION
+    | win32con.WS_THICKFRAME
+    | win32con.WS_BORDER
+    | win32con.WS_DLGFRAME
+    | win32con.WS_MINIMIZEBOX
+    | win32con.WS_MAXIMIZEBOX
+    | win32con.WS_SYSMENU
+)
+_BORDERLESS_CLEAR_EXSTYLE = (
+    win32con.WS_EX_DLGMODALFRAME
+    | win32con.WS_EX_WINDOWEDGE
+    | win32con.WS_EX_CLIENTEDGE
+    | win32con.WS_EX_STATICEDGE
+)
+
+
+def _to_signed_long(value):
+    value &= 0xFFFFFFFF
+    return value - 0x100000000 if value & 0x80000000 else value
+
+
+def get_window_frame_size(hwnd):
+    """Estimate (horizontal_border, title_height) in pixels without changing window style."""
     try:
         current_style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
         if current_style & win32con.WS_CAPTION:
+            _, _, window_width, window_height, width, height, _ = get_window_bounds(hwnd)
+            if window_width > 0 and width > 0:
+                return max(0, window_width - width), max(0, window_height - height)
+        current_exstyle = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
+        saved = _SAVED_WINDOW_STYLES.get(hwnd)
+        if saved is not None:
+            windowed_style, windowed_exstyle = saved
+            windowed_style = (windowed_style | win32con.WS_CAPTION) & ~win32con.WS_POPUP
+        else:
+            windowed_style = (current_style | win32con.WS_CAPTION) & ~win32con.WS_POPUP
+            windowed_exstyle = current_exstyle
+        _, _, _, _, _, _, scaling = get_window_bounds(hwnd)
+        dpi = max(96, int(round(scaling * 96)))
+        rect = ctypes.wintypes.RECT(0, 0, 100, 100)
+        adjust_for_dpi = getattr(user32, 'AdjustWindowRectExForDpi', None)
+        if adjust_for_dpi is not None:
+            ok = adjust_for_dpi(
+                ctypes.byref(rect),
+                ctypes.wintypes.DWORD(windowed_style & 0xFFFFFFFF),
+                False,
+                ctypes.wintypes.DWORD(windowed_exstyle & 0xFFFFFFFF),
+                ctypes.wintypes.UINT(dpi),
+            )
+        else:
+            ok = user32.AdjustWindowRectEx(
+                ctypes.byref(rect),
+                ctypes.wintypes.DWORD(windowed_style & 0xFFFFFFFF),
+                False,
+                ctypes.wintypes.DWORD(windowed_exstyle & 0xFFFFFFFF),
+            )
+        if ok:
+            return max(0, (rect.right - rect.left) - 100), max(0, (rect.bottom - rect.top) - 100)
+    except Exception as e:
+        logger.debug(f"get_window_frame_size failed for '{hwnd}': {e}")
+    return 0, 0
+
+
+def show_title_bar(hwnd):
+    try:
+        saved = _SAVED_WINDOW_STYLES.pop(hwnd, None)
+        current_style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
+        if saved is None and (current_style & win32con.WS_CAPTION):
             logger.info(f"Window '{hwnd}' already has a title bar.")
             return True
-        new_style = current_style | win32con.WS_CAPTION
-        new_style &= ~win32con.WS_POPUP
-        win32gui.SetWindowLong(hwnd, win32con.GWL_STYLE, new_style)
+        if saved is not None:
+            orig_style, orig_exstyle = saved
+            new_style = (orig_style | win32con.WS_CAPTION) & ~win32con.WS_POPUP
+            new_exstyle = orig_exstyle
+            win32gui.SetWindowLong(hwnd, win32con.GWL_EXSTYLE, _to_signed_long(new_exstyle))
+        else:
+            new_style = (current_style | win32con.WS_CAPTION) & ~win32con.WS_POPUP
+        win32gui.SetWindowLong(hwnd, win32con.GWL_STYLE, _to_signed_long(new_style))
         win32gui.SetWindowPos(hwnd, None, 0, 0, 0, 0,
-                              win32con.SWP_FRAMECHANGED | win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_SHOWWINDOW)
+                              win32con.SWP_FRAMECHANGED | win32con.SWP_NOMOVE | win32con.SWP_NOSIZE
+                              | win32con.SWP_NOZORDER | win32con.SWP_SHOWWINDOW)
         updated_style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
         time.sleep(0.01)
         if updated_style & win32con.WS_CAPTION:
@@ -258,7 +330,44 @@ def show_title_bar(hwnd):
             logger.info(f"Failed to show title bar for window '{hwnd}'.")
             return False
     except Exception as e:
-        print(f"Error showing title bar for window '{hwnd}': {e}")
+        logger.error(f"Error showing title bar for window '{hwnd}': {e}")
+        return False
+
+
+def hide_title_bar(hwnd):
+    try:
+        current_style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
+        current_exstyle = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
+        has_frame = bool(current_style & (win32con.WS_CAPTION | win32con.WS_THICKFRAME
+                                          | win32con.WS_DLGFRAME | win32con.WS_BORDER))
+        has_ex_frame = bool(current_exstyle & _BORDERLESS_CLEAR_EXSTYLE)
+        is_maximized = bool(current_style & win32con.WS_MAXIMIZE)
+        if not has_frame and not has_ex_frame and not is_maximized:
+            logger.info(f"Window '{hwnd}' is already borderless.")
+            return True
+        _SAVED_WINDOW_STYLES.setdefault(hwnd, (current_style, current_exstyle))
+        if is_maximized:
+            win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+            current_style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
+            current_exstyle = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
+        new_style = (current_style & ~(_BORDERLESS_CLEAR_STYLE | win32con.WS_MAXIMIZE)) | win32con.WS_POPUP
+        new_exstyle = current_exstyle & ~_BORDERLESS_CLEAR_EXSTYLE
+        win32gui.SetWindowLong(hwnd, win32con.GWL_STYLE, _to_signed_long(new_style))
+        if new_exstyle != current_exstyle:
+            win32gui.SetWindowLong(hwnd, win32con.GWL_EXSTYLE, _to_signed_long(new_exstyle))
+        win32gui.SetWindowPos(hwnd, None, 0, 0, 0, 0,
+                              win32con.SWP_FRAMECHANGED | win32con.SWP_NOMOVE | win32con.SWP_NOSIZE
+                              | win32con.SWP_NOZORDER | win32con.SWP_SHOWWINDOW)
+        updated_style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
+        time.sleep(0.01)
+        if not (updated_style & (win32con.WS_CAPTION | win32con.WS_THICKFRAME
+                                 | win32con.WS_DLGFRAME | win32con.WS_BORDER)):
+            logger.info(f"Title bar hidden (borderless) for window '{hwnd}'.")
+            return True
+        logger.info(f"Failed to hide title bar for window '{hwnd}'.")
+        return False
+    except Exception as e:
+        logger.error(f"Error hiding title bar for window '{hwnd}': {e}")
         return False
 
 

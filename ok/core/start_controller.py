@@ -622,7 +622,9 @@ class StartController:
                              and is_windows_capture and auto_resize_enabled):
             resize_success = False
             if resize_to and is_windows_capture and auto_resize_enabled:
-                resize_success = capture_method.hwnd_window.try_resize_to(resize_to)
+                borderless_sizes = {preferred_size} if preferred_size else None
+                resize_success = capture_method.hwnd_window.try_resize_to(
+                    resize_to, borderless_sizes=borderless_sizes)
             if not supported and not resize_success:
                 error = self.tr(
                     'Resolution {resolution} check failed, some tasks might not work correctly!').format(

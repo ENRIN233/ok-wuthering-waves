@@ -9,20 +9,37 @@ _FAKE_RELEASE_COORDINATE_LIMIT = -1_000_000
 class _TouchScrollClickGuard(QObject):
     """Discard the synthetic mouse release belonging to a touch drag."""
 
-    def __init__(self, scroll_area, scroller):
+    def __init__(self, scroll_area, scroller, app=None):
         super().__init__(scroll_area)
         self.scroll_area = scroll_area
         self.scroller = scroller
+        self._app = app
         self.dragged = False
         self._active = True
         scroller.stateChanged.connect(self._on_state_changed)
         scroll_area.destroyed.connect(self._deactivate)
+        if app is not None:
+            app.aboutToQuit.connect(self._deactivate)
 
     def _deactivate(self):
         # QObject destroys its children after emitting destroyed().  Until this
         # guard is deleted, QApplication can still call its global event filter
         # for teardown events even though the scroll area's C++ object is gone.
+        if not self._active:
+            return
         self._active = False
+        app = self._app
+        self._app = None
+        if app is not None and isValid(app):
+            try:
+                app.aboutToQuit.disconnect(self._deactivate)
+            except (RuntimeError, TypeError):
+                pass
+            if isValid(self):
+                try:
+                    app.removeEventFilter(self)
+                except RuntimeError:
+                    pass
 
     def _on_state_changed(self, state):
         if state in (QScroller.State.Dragging, QScroller.State.Scrolling):
@@ -55,6 +72,7 @@ class _TouchScrollClickGuard(QObject):
     def eventFilter(self, obj, event):
         if (
             not self._active
+            or QApplication.closingDown()
             or not isValid(self.scroll_area)
             or not isValid(self.scroller)
         ):
@@ -87,6 +105,9 @@ class _TouchScrollClickGuard(QObject):
 
 def enable_touch_scrolling(scroll_area):
     """Enable touch scrolling without activating children after a drag."""
+    existing = getattr(scroll_area, "_touch_scroll_click_guard", None)
+    if existing is not None and isValid(existing):
+        return
     viewport = scroll_area.viewport()
     viewport.setAttribute(Qt.WA_AcceptTouchEvents, True)
     QScroller.grabGesture(
@@ -94,6 +115,8 @@ def enable_touch_scrolling(scroll_area):
         QScroller.ScrollerGestureType.TouchGesture,
     )
     scroller = QScroller.scroller(viewport)
-    guard = _TouchScrollClickGuard(scroll_area, scroller)
-    QApplication.instance().installEventFilter(guard)
+    app = QApplication.instance()
+    guard = _TouchScrollClickGuard(scroll_area, scroller, app=app)
+    if app is not None:
+        app.installEventFilter(guard)
     scroll_area._touch_scroll_click_guard = guard

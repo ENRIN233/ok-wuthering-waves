@@ -10,7 +10,8 @@ from ok.core.events import communicate
 from ok.core.notifications import alert_info
 from ok.util.GlobalConfig import basic_options
 from ok.util.logger import Logger
-from ok.util.window import show_title_bar, get_window_bounds, resize_window, is_foreground_window, find_hwnd
+from ok.util.window import (show_title_bar, hide_title_bar, get_window_frame_size, get_window_bounds,
+                           resize_window, is_foreground_window, find_hwnd)
 
 from ok.device.capture_methods.base import BaseWindowsCaptureMethod
 from ok.device.capture_methods.bitblt_utils import get_crop_point
@@ -180,43 +181,77 @@ class HwndWindow:
         logger.warning(f'bring_to_front failed: {", ".join(errors)}')
         return False
 
-    def try_resize_to(self, resize_to, force=False):
+    def try_resize_to(self, resize_to, force=False, borderless_sizes=None):
         """Resize the client area to the first size in ``resize_to`` that fits the screen.
 
         ``force`` ignores the "Auto Resize Game Window" option, for explicit requests
-        such as the ``--resize`` command line argument.
+        such as the ``--resize`` command line argument. When a size listed in
+        ``borderless_sizes`` (or any size under ``force=True`` when omitted) overflows
+        the screen only because of windowed borders/title bar, it automatically switches
+        the window to borderless mode so exact 2K/1080p fits on matching or 16:10 displays.
         """
         if not force and not self.global_config.get_config('Basic Options').get('Auto Resize Game Window'):
             return False
         if self.hwnd and self.window_width > 0:
-            show_title_bar(self.hwnd)
+            candidates = [(int(r[0]), int(r[1])) for r in resize_to]
+            if borderless_sizes is not None:
+                borderless_set = {(int(r[0]), int(r[1])) for r in borderless_sizes}
+            elif force:
+                borderless_set = set(candidates)
+            else:
+                borderless_set = set()
             screen_width = win32api.GetSystemMetrics(0)
             screen_height = win32api.GetSystemMetrics(1)
             x, y, window_width, window_height, width, height, scaling = get_window_bounds(self.hwnd)
-            title_height = window_height - height
-            logger.info(f'try_resize_to {x, y, window_width, window_height, width, height, scaling} ')
-            border = window_width - width
-            resize_width = 0
-            resize_height = 0
-            for resolution in resize_to:
-                need_w = border + resolution[0]
-                need_h = title_height + resolution[1]
-                if screen_width >= need_w and screen_height >= need_h:
-                    resize_width = need_w
-                    resize_height = need_h
-                    break
+            border, title_height = get_window_frame_size(self.hwnd)
+            logger.info(
+                f'try_resize_to {x, y, window_width, window_height, width, height, scaling} '
+                f'screen={screen_width}x{screen_height} frame=({border}, {title_height})'
+            )
+            for res_w, res_h in candidates:
+                need_w = border + res_w
+                need_h = title_height + res_h
+                fits_windowed = screen_width >= need_w and screen_height >= need_h
+                if fits_windowed:
+                    show_title_bar(self.hwnd)
+                    _, _, real_ww, real_wh, real_cw, real_ch, _ = get_window_bounds(self.hwnd)
+                    real_border = max(0, real_ww - real_cw)
+                    real_title = max(0, real_wh - real_ch)
+                    resize_width = real_border + res_w
+                    resize_height = real_title + res_h
+                    if screen_width >= resize_width and screen_height >= resize_height:
+                        resize_window(self.hwnd, resize_width, resize_height)
+                        self.do_update_window_size()
+                        if self.window_height == resize_height and self.window_width == resize_width:
+                            logger.info(f'resize hwnd success to {self.width}x{self.height}')
+                            return True
+                        logger.error(f'resize hwnd failed: {self.width}x{self.height}')
+                        continue
+                    need_w, need_h = resize_width, resize_height
+                if (res_w, res_h) in borderless_set and screen_width >= res_w and screen_height >= res_h:
+                    logger.info(
+                        f'try_resize_to using borderless {res_w}x{res_h} '
+                        f'(windowed needs {need_w}x{need_h}, screen is {screen_width}x{screen_height})'
+                    )
+                    hide_title_bar(self.hwnd)
+                    resize_window(self.hwnd, res_w, res_h)
+                    self.do_update_window_size()
+                    if (self.width == res_w and self.height == res_h
+                            and self.client_width == res_w and self.client_height == res_h
+                            and self.window_width == res_w and self.window_height == res_h):
+                        logger.info(f'resize hwnd success to {self.width}x{self.height} (borderless)')
+                        return True
+                    logger.error(
+                        f'borderless resize hwnd failed: width={self.width}x{self.height} '
+                        f'client={self.client_width}x{self.client_height} '
+                        f'window={self.window_width}x{self.window_height}'
+                    )
+                    continue
                 logger.info(
-                    f'try_resize_to skipping {resolution[0]}x{resolution[1]} '
+                    f'try_resize_to skipping {res_w}x{res_h} '
                     f'(windowed needs {need_w}x{need_h}, screen is {screen_width}x{screen_height})'
                 )
-            if resize_width > 0:
-                resize_window(self.hwnd, resize_width, resize_height)
-                self.do_update_window_size()
-                if self.window_height == resize_height and self.window_width == resize_width:
-                    logger.info(f'resize hwnd success to {self.width}x{self.height}')
-                    return True
-                else:
-                    logger.error(f'resize hwnd failed: {self.width}x{self.height}')
+        return False
 
     def enforce_size(self, size):
         """Keep the client area at ``size`` (width, height) for the rest of the run.

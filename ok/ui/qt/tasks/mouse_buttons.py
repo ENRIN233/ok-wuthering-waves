@@ -1,5 +1,6 @@
 from PySide6.QtCore import Qt, QObject, QEvent
 from PySide6.QtWidgets import QApplication
+from shiboken6 import isValid
 
 
 class GlobalMouseButtonFilter(QObject):
@@ -9,7 +10,33 @@ class GlobalMouseButtonFilter(QObject):
     preventing accidental input via hover or triggering OS/browser navigation actions.
     """
 
+    def __init__(self, app=None):
+        super().__init__(app)
+        self._app = app
+        self._active = True
+        if app is not None:
+            app.aboutToQuit.connect(self._deactivate)
+
+    def _deactivate(self):
+        if not self._active:
+            return
+        self._active = False
+        app = self._app
+        self._app = None
+        if app is not None and isValid(app):
+            try:
+                app.aboutToQuit.disconnect(self._deactivate)
+            except (RuntimeError, TypeError):
+                pass
+            if isValid(self):
+                try:
+                    app.removeEventFilter(self)
+                except RuntimeError:
+                    pass
+
     def eventFilter(self, watched, event):
+        if not self._active or event is None or QApplication.closingDown():
+            return False
         evt_type = event.type()
         if evt_type in (
             QEvent.Type.MouseButtonPress,
@@ -28,7 +55,7 @@ class GlobalMouseButtonFilter(QObject):
                         focused.setFocus(Qt.FocusReason.MouseFocusReason)
                     event.accept()
                     return True
-        return super().eventFilter(watched, event)
+        return False
 
 
 _global_mouse_filter = None
@@ -37,6 +64,6 @@ _global_mouse_filter = None
 def ensure_global_filter():
     global _global_mouse_filter
     app = QApplication.instance()
-    if app is not None and _global_mouse_filter is None:
+    if app is not None and (_global_mouse_filter is None or not isValid(_global_mouse_filter)):
         _global_mouse_filter = GlobalMouseButtonFilter(app)
         app.installEventFilter(_global_mouse_filter)

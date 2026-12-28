@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 3.9.49-beta.1 (2026-12-28)
+- PC 端無邊框 2K（`2560×1440`）自動適配與退出 `eventFilter` 遞迴錯誤修復測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：新增 `get_window_frame_size()`（`AdjustWindowRectExForDpi` 無閃預估邊框）、`hide_title_bar()`（儲存原樣式並設 `WS_POPUP`，含 `_to_signed_long()` 避免溢位）與 `show_title_bar()` 無損還原；升級 `HwndWindow.try_resize_to(..., borderless_sizes=None)`，顯式指定 `2560x1440`（或 `--resize`）僅因視窗邊框超螢幕時自動切換為置中無邊框縮放（失敗自動回退視窗化，預設 `Auto` 不受影響），同步更新繁簡說明與 `.mo`（`70/70`）；並修復 `touch_scroll.py` 與 `mouse_buttons.py` 未在 `destroyed`/`aboutToQuit` 卸載全域事件過濾器導致退出時刷出數千行 `RuntimeError: Error calling Python override of QObject::eventFilter()` 的問題。
+
 ## v3.9.48 (2026-12-27)
 - 正式版發布：彙總 `3.9.47-beta.1` ~ `3.9.48-beta.6` 全部改進，新增 **2560×1440（2K）解析度支援與自動調整選項**，並完成新增「其他 → 抽卡記錄」頁面 Apple-design 動效與佈局精修（觸發 GitHub Actions CI 建置可攜包）：雲端遊戲新增 `2560x1440`、基本設定新增聯動子選項 `Auto Resize Resolution`（含繁簡翻譯與視窗化 2K 提示）、跑軸錄製新增 `2K 2560×1440`；修復 `BaseCombatTask.py` 跨解析度協奏面積 `con_full_size` 錯配（保留面積法 `count_rings`）；精修 `OtherTab`/`GachaPanel`/`GachaForecast`/`GachaManual`（動態圖示名、`AnimatedStackedWidget`、彈簧進度條與觸覺 `PoolButton`、單行標題列、WCAG AA 強調色文字、曲線漸層填充、260px 補錄捲動區與 `tnum` 等寬數字）；並整合雙上游同步（`okww v4.0.2`、`ok-script 3.0.35`、`coco-ww` 預覽修復與抽卡記錄，維持排除 `measure_con_arc` 與金色主題覆寫）與完整 Apple-design 重構。
 
