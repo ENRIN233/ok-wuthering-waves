@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v3.9.49 (2026-12-28)
+- Lanzamiento formal que consolida `3.9.49-beta.1` y `3.9.49-beta.2`, y corrige el colapso de columnas en tablas y la falta de borde superior en modo claro (dispara la compilación CI): `style_item_view()` ahora conserva `resizeMode`, `sectionSize`, visibilidad y opciones de cabecera al instalar `_TableHeader` (junto con `PICK_COMBO_CHARS = 16` para cero desplazamiento horizontal en `1200×800`); los `*_specular` en modo claro pasan a `tokens["border"]`/`border_strong` restaurando el trazo superior de botones/tarjetas/popovers (el modo oscuro conserva su brillo); incluye 2K sin bordes en PC, corrección de `eventFilter` al salir, transiciones por captura sin destellos negros, `_TouchScrollEventHub` perezoso único y precarga de `LazyPage`.
+
 ## 3.9.49-beta.2 (2026-12-28)
 - Beta de transiciones sin destellos negros y optimización profunda de rendimiento UI (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `AnimatedStackedWidget` ahora desliza una única captura `QPixmap` segura para transparencias (`setMask` sin repintado de hijos, recorte superior izquierdo de `12px` y guarda ante `resizeEvent`), logrando `0.80–0.86 ms/fotograma` a `1.5×` DPI (`5.3×–8.4×` más rápido, `diff=0.00%` y `flash=(0/0)` en 21 combinaciones); `touch_scroll.py` se unificó en un único `_TouchScrollEventHub` perezoso (costo `0` de `eventFilter` global con ratón); `MainWindow.py` elimina el doble deslizamiento de `LazyPage` y añade precarga en reposo; `window.py` recorta el área Mica, `navigation.py` cachea iconos y `EndgameTab.py` pospone replanificaciones y omite escrituras de celda sin cambios.
 

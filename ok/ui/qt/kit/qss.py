@@ -542,9 +542,11 @@ def build_stylesheet(manager) -> str:
         surface_top=_shift(surface_c, 0.018 if dark else 0.0),
         elevated_top=_shift(elevated_c, 0.022 if dark else 0.0),
         control_top=_shift(control_c, 0.022 if dark else 0.0),
-        card_specular="rgba(255, 255, 255, 26)" if dark else "rgba(255, 255, 255, 235)",
-        button_specular="rgba(255, 255, 255, 34)" if dark else "rgba(255, 255, 255, 240)",
-        float_specular="rgba(255, 255, 255, 42)" if dark else "rgba(255, 255, 255, 245)",
+        # In light mode, keep the outer top stroke matching the border token so white specular
+        # highlights never erase the top edge of buttons, cards, or floating panels.
+        card_specular="rgba(255, 255, 255, 26)" if dark else tokens["border"],
+        button_specular="rgba(255, 255, 255, 34)" if dark else tokens["border_strong"],
+        float_specular="rgba(255, 255, 255, 42)" if dark else tokens["border_strong"],
         nav_hover="rgba(255, 255, 255, 13)" if dark else "rgba(0, 0, 0, 10)",
         island_top="rgba(36, 40, 56, 232)" if dark else "rgba(255, 255, 255, 242)",
         island_bg="rgba(24, 27, 38, 224)" if dark else "rgba(246, 247, 252, 236)",

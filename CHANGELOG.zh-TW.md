@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## v3.9.49 (2026-12-28)
+- 正式版發布：彙總 `3.9.49-beta.1`、`3.9.49-beta.2` 並修復表格欄寬坍縮與淺色模式缺少上沿描邊（觸發 GitHub Actions CI 建置可攜包）：`style_item_view()` 替換 `_TableHeader` 時完整保留每欄 `resizeMode`/`sectionSize`/隱藏狀態與表頭屬性（修復 `EndgameTab` 與 `AxisRecorderTab` 表格擠壓），並調整 `PICK_COMBO_CHARS = 16` 使預設 `1200×800` 視窗零橫向捲動；淺色模式將 `card_specular`/`spec_line` 改為 `tokens["border"]`、`button_specular`/`float_specular` 改為 `tokens["border_strong"]`，修復按鈕/卡片/彈窗上沿描邊消失（深色模式保留微光邊）；並整合 PC 無邊框 2K 自動適配、退出 `eventFilter` 遞迴修復、零閃黑快照切頁（`0.80–0.86 ms/幀`）、單全域懶掛載 `_TouchScrollEventHub` 與 `LazyPage` 閒置預熱。
+
 ## 3.9.49-beta.2 (2026-12-28)
 - 零閃黑切頁流暢度與深度 UI 效能最佳化測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`AnimatedStackedWidget` 改用透明安全單張 `QPixmap` 快照平移並以 `setMask` 遮蔽子樹重繪（含左上 `12px` 圓角裁切與 `resizeEvent` 守衛），`1.5×` DPI 單幀提速 `5.3×–8.4×`（`0.80–0.86 ms/幀`，21 組主題/材質/頁面驗證 `diff=0.00%`、`flash=(0/0)`）；`touch_scroll.py` 收斂為單一懶掛載 `_TouchScrollEventHub`，僅拖曳/捲動時掛載、閒置自動卸載，桌面滑鼠全域 `eventFilter` 開銷降為 `0`；`MainWindow.py` 消除 `LazyPage` 兩次滑動並加入閒置預熱；`window.py` 依 `event.region() ∩ _mica_region()` 裁切背景、`navigation.py` 快取圖示、`EndgameTab.py` 延後失效重排並差異更新表格。
 

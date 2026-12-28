@@ -4,6 +4,16 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v3.9.49 (2026-12-28)
+- Formal release consolidating `3.9.49-beta.1`, `3.9.49-beta.2`, table header restoration, and light-mode top-border fixes (triggers CI portable package build):
+  - **Table header preservation & narrow-window fit** (`ok/ui/qt/kit/table.py`, `src/gui/EndgameTab.py`):
+    - Fixed `style_item_view()` losing per-column `sectionResizeMode`, `sectionSize`, hidden flags, and header options when swapping in `_TableHeader` — restoring full-width stretched layout on `EndgameTab.plan_table`, `EndgameTab.excluded_table`, and `AxisRecorderTab.{table, lap_table, compare_table}`.
+    - Adjusted `PICK_COMBO_CHARS` (`28 -> 16`) so `EndgameTab.plan_table` fits with zero horizontal scrollbar even at the default `1200×800` window (`vp=870`, `[156, 145, 278, 0, 185, 106]`, `hbar_max=0`; `vp=1070`, `HINT_COLUMN=306`, `hbar_max=0`).
+  - **Light-mode top-border fix** (`ok/ui/qt/kit/qss.py`, `src/plugins/character_code/tab.py`):
+    - Mapped light-mode `card_specular` / `spec_line` to `tokens["border"]` and `button_specular` / `float_specular` to `tokens["border_strong"]` so opaque white specular highlights no longer erase the top stroke of `Button`, `Card`, `Popover`, `Toast`, `DialogPanel`, `RunBar`, and portrait frames (dark mode keeps its subtle specular top rim).
+  - **PC borderless 2K (`2560×1440`) & exit teardown fix (from `3.9.49-beta.1`)**: `get_window_frame_size()` / `hide_title_bar()` / lossless `show_title_bar()` with automatic borderless fallback when an explicit target resolution (e.g. `2560x1440` or `--resize`) only overflows due to windowed borders; removed global `QApplication` event filters on `destroyed`/`aboutToQuit` to eliminate shutdown `eventFilter` `RuntimeError` spam.
+  - **Zero-black-flash UI smoothness & deep performance overhaul (from `3.9.49-beta.2`)**: transparent-safe `QPixmap` snapshot slides in `AnimatedStackedWidget` (`0.80–0.86 ms/frame` at `1.5×` DPI, `5.3×–8.4×` faster, `diff=0.00%`, `flash=(0/0)` across 21 combinations), single lazy `_TouchScrollEventHub` (`0` global calls for desktop mouse), `LazyPage` single-slide & idle warmup, clipped Mica `paintEvent`, `NavItem` icon caching, and deferred `EndgameTab` replan / diff cell updates.
+
 ## 3.9.49-beta.2 (2026-12-28)
 - Zero-black-flash page-transition smoothness & deep UI performance beta (no release package built, appears in launcher under prerelease/test versions):
   - **Snapshot-backed page transitions** (`ok/ui/qt/kit/motion.py`): upgraded `AnimatedStackedWidget` to slide a single transparent-safe `QPixmap` snapshot (reusing `CollapsiblePane`'s `has_own_bg` / `DrawChildren` rule with top-left `ContentLayer` rounded clipping) while masking the live page (`setMask(QRegion(-1, -1, 1, 1))`, zero spurious `hideEvent`/`showEvent`, zero child repaints, guarded against mid-setup `resizeEvent`), boosting slide frame speed at `1.5×` DPI to **`0.80–0.86 ms/frame`** (`5.3×–8.4×` faster: `HeavyScroll` `4.58 -> 0.86 ms/f`, `EndgameTab` `6.87 -> 0.82 ms/f`, `AxisRecorderTab` `6.08 -> 0.80 ms/f`). Verified `0.00%` diff and `(0/0)` flash pixels across 21 page/theme/backdrop combinations (`light/none`, `light/acrylic`, `dark/acrylic`).

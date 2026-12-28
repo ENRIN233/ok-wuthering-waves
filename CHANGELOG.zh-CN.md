@@ -4,6 +4,16 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v3.9.49 (2026-12-28)
+- 正式版发布：汇总 `3.9.49-beta.1`、`3.9.49-beta.2` 并修复表格列宽坍缩与浅色模式缺少上沿描边问题（触发 GitHub Actions CI 构建便携包）：
+  - **修复表格表头配置丢失与窄窗适配**（`ok/ui/qt/kit/table.py`、`src/gui/EndgameTab.py`）：
+    - 修复 `style_item_view()` 替换为圆角 `_TableHeader` 时丢弃每列 `sectionResizeMode`、`sectionSize`、隐藏状态及表头属性的问题，恢复 `EndgameTab.plan_table`、`excluded_table` 及 `AxisRecorderTab.{table, lap_table, compare_table}` 铺满拉伸布局（不再全部缩成 `100px` 挤在左侧）；
+    - 将 `PICK_COMBO_CHARS` 调整为 `16`（全名仍保留于悬停提示与选轴面板），确保默认 `1200×800` 窗口下零横向滚动（`vp=870`：`[156, 145, 278, 0, 185, 106]`、`hbar_max=0`；宽窗 `vp=1070`：`HINT=306`、`hbar_max=0`）。
+  - **修复浅色模式控件缺少上沿描边**（`ok/ui/qt/kit/qss.py`、`src/plugins/character_code/tab.py`）：
+    - 浅色模式下将 `card_specular` / `spec_line` 改为 `tokens["border"]`，`button_specular` / `float_specular` 改为 `tokens["border_strong"]`，彻底消除白底 `Button`、`Card`、`Popover`、`Toast`、`DialogPanel`、`RunBar` 及角色立绘框顶部描边被白色高光抹掉的问题（深色模式保留微光高光边）。
+  - **PC 无边框 2K 自动适配与退出报错修复（来自 `3.9.49-beta.1`）**：显式选择 `2560x1440` 或 `--resize` 时若仅因窗口边框超屏则自动无边框居中缩放（`2560×1600` 屏放至 `(0, 80)`）；`destroyed`/`aboutToQuit` 自动卸载全局事件过滤器，消除退出时数千行 `eventFilter` `RuntimeError` 噪音。
+  - **零闪黑切页流畅度与深度性能优化（来自 `3.9.49-beta.2`）**：`AnimatedStackedWidget` 透明安全单张 `QPixmap` 快照平移（`1.5×` DPI `0.80–0.86 ms/帧`，`5.3×–8.4×` 提速，21 组验证 `diff=0.00%`、`flash=(0/0)`）、单全局懒挂载 `_TouchScrollEventHub`（桌面鼠标 `0` 全局开销）、`LazyPage` 单次滑入与空闲预热、`KitWindow` Mica 裁剪、`NavItem` 图标缓存、`EndgameTab` 延后重排与差异更新。
+
 ## 3.9.49-beta.2 (2026-12-28)
 - 零闪黑切页流畅度与深度 UI 性能优化测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **零闪黑快照切页**（`ok/ui/qt/kit/motion.py`）：`AnimatedStackedWidget` 改用透明安全单张 `QPixmap` 快照平移（复用 `CollapsiblePane` 的 `has_own_bg` / `DrawChildren` 规则并裁剪左上 `12px` 圆角），滑动期用 `setMask(QRegion(-1, -1, 1, 1))` 屏蔽实时控件重绘（零 `hideEvent`/`showEvent` 误触发、零重影、防 `resizeEvent` 竞态）；`1.5×` DPI 单帧提速 **`5.3×–8.4×`**（普通设置页 `4.58 -> 0.86 ms/帧`、`EndgameTab` `6.87 -> 0.82 ms/帧`、`AxisRecorderTab` `6.08 -> 0.80 ms/帧`），`light/none`、`light/acrylic`、`dark/acrylic` × 7 真实页全量 `diff=0.00%`、`flash=(0/0)`。

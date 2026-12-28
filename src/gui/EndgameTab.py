@@ -139,7 +139,7 @@ MEMBER_ICON_SIZE = 20
 CHAIN_ITEMS = ['?'] + [f'{chain}链' for chain in range(7)]
 AXIS_TITLE_CHARS = 26
 TEAM_CELL_HEAD = 26  # 「队伍」那格的头像
-PICK_COMBO_CHARS = 28  # 「用哪份轴」那格的宽度(字数); 全名看选轴面板和悬停提示
+PICK_COMBO_CHARS = 16  # 「用哪份轴」那格的宽度(字数); 全名看选轴面板和悬停提示
 ROSTER_PREVIEW_MAX = 14
 # 漂泊者形态角标: 元素色圆点 + 一个字
 ELEMENT_COLORS = {

@@ -773,7 +773,7 @@ class CharacterCodeTab(_BuiltinTab):
         dark = theme.is_dark()
         left_card = self.findChild(Card, "teamSidebarCard")
         right_card = self.findChild(Card, "codeStudioCard")
-        spec_line = "rgba(255, 255, 255, 24)" if dark else "rgba(255, 255, 255, 235)"
+        spec_line = "rgba(255, 255, 255, 24)" if dark else tokens["border"]
         sidebar_qss = f'''
 QListWidget#teamSidebarList {{
     background: transparent;

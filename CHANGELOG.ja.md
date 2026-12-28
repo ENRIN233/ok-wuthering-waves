@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## v3.9.49 (2026-12-28)
+- 正式リリース：`3.9.49-beta.1`・`3.9.49-beta.2` を統合し、テーブル列幅の崩れとライトモードの上辺枠線消失を修正（CI ポータブルパッケージをビルド）：`style_item_view()` が `_TableHeader` へ差し替える際に列ごとの `resizeMode`/`sectionSize`/非表示状態とヘッダー設定を保持し、`PICK_COMBO_CHARS = 16` により `1200×800` でも横スクロールゼロを実現；ライトモードの `*_specular` を `tokens["border"]`/`border_strong` へ調整してボタン/カード/ポップオーバーの上辺枠線を復元（ダークモードの高光辺は維持）；PC ボーダーレス 2K 自動適応、終了時 `eventFilter` 再帰解消、黒フラッシュゼロのスナップショット切替、単一遅延 `_TouchScrollEventHub`、`LazyPage` プリウォームを含みます。
+
 ## 3.9.49-beta.2 (2026-12-28)
 - 黒フラッシュゼロのページ切替滑らかさ＆UI パフォーマンス最適化ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`AnimatedStackedWidget` を透過安全な単一 `QPixmap` スナップショットスライド（`setMask` で再描画回避・左上 `12px` 角丸クリップ・`resizeEvent` ガード）へ刷新し、`1.5×` DPI で `0.80–0.86 ms/フレーム`（`5.3×–8.4×` 高速化、21 組で `diff=0.00%`・`flash=(0/0)`）を達成；`touch_scroll.py` を単一遅延登録 `_TouchScrollEventHub` へ統合し非操作時のグローバル `eventFilter` 呼び出しを `0` 化；`MainWindow.py` の `LazyPage` 二重スライド解消とアイドル時プリウォーム、`window.py` の Mica 領域クリップ、`navigation.py` のアイコンキャッシュ、`EndgameTab.py` の再計画遅延と差分セル更新を実装。
 

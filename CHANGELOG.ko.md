@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## v3.9.49 (2026-12-28)
+- 정식 릴리스: `3.9.49-beta.1`·`3.9.49-beta.2`를 통합하고 테이블 열 너비 축소 및 라이트 모드 상단 테두리 누락을 수정(CI 포터블 패키지 빌드): `style_item_view()`가 `_TableHeader` 교체 시 열별 `resizeMode`/`sectionSize`/숨김 상태 및 헤더 속성을 모두 보존하고 `PICK_COMBO_CHARS = 16`으로 기본 `1200×800` 창에서도 가로 스크롤 없이 표시; 라이트 모드 `*_specular`를 `tokens["border"]`/`border_strong`으로 조정해 버튼/카드/팝오버 상단 테두리를 복원(다크 모드 하이라이트 유지); PC 테두리 없는 2K 자동 적응, 종료 `eventFilter` 재귀 수정, 검은 깜빡임 없는 스냅샷 전환, 단일 지연 `_TouchScrollEventHub`, `LazyPage` 유휴 예열을 포함합니다.
+
 ## 3.9.49-beta.2 (2026-12-28)
 - 검은 깜빡임 없는 화면 전환 및 심층 UI 성능 최적화 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `AnimatedStackedWidget`을 투명 안전 단일 `QPixmap` 스냅샷 슬라이드(`setMask`로 재그리기 차단, 좌상단 `12px` 둥근 클립, `resizeEvent` 가드)로 개편해 `1.5×` DPI에서 `0.80–0.86 ms/프레임`(`5.3×–8.4×` 향상, 21개 조합 `diff=0.00%`·`flash=(0/0)`) 달성; `touch_scroll.py`를 단일 지연 등록 `_TouchScrollEventHub`로 통합해 데스크톱 마우스 전역 `eventFilter` 호출을 `0`으로 절감; `MainWindow.py`의 `LazyPage` 이중 슬라이드 제거 및 유휴 예열, `window.py` Mica 클리핑, `navigation.py` 아이콘 캐시, `EndgameTab.py` 재계획 지연 및 셀 차분 갱신을 적용.
 
