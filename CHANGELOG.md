@@ -4,6 +4,12 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## 4.0.1-beta.1 (2026-12-29)
+- `ensure_main()` infinite `ESC`-loop protection & HUD diagnostics beta (no release package built, appears in launcher under prerelease/test versions):
+  - **Pause-menu toggle guard** (`src/task/BaseWWTask.py`): checks `Labels.esc_setting` (`threshold=0.75`, `variance=0.006`) before and after pressing `ESC`. When `ESC` opens the Pause menu from the 3D world (`was_esc_menu=False -> True`), immediately closes it cleanly and re-checks `in_team_and_world()`. Transient lag recovers on the first bounce; two consecutive bounces close the menu cleanly back to the world, emit full HUD diagnostics, save a diagnostic screenshot, and raise `CannotFindException` instead of spamming up to `LOGIN_TIMEOUT` (600s / 300 `ESC` presses). Starting inside an already-open Pause menu closes normally without false abort.
+  - **Dual-screen `A ↔ B` ping-pong & frozen/cap guards** (`src/task/BaseWWTask.py`): tracks `64×36` grayscale frame signatures before each `ESC` to abort `A → B → A → B` loops (e.g., Endgame Matrix `PAGE_HUB` ↔ exit confirm dialog) before the 4th `ESC`, pauses `ESC` on frozen screens after `4` unchanged presses (`MAIN_SAME_SCREEN_LIMIT = 4`), caps blind `ESC` presses at `12` (`MAIN_MAX_ESC_COUNT = 12`) without duplicate warnings, ignores throttled cloud `BackBrake` returns (`False`), and resets counters on login/monthly-card/disconnect/continue progress.
+  - **Diagnostic logging & single screenshot** (`src/task/BaseWWTask.py`): `_diagnose_main_hud()` logs frame size, `hwnd_visible`, window/client geometry, best match score / `(dx, dy)` offset / scale for `char_1_text`, `char_2_text`, `char_3_text`, `esc_setting`, and `world_earth_icon` within `±2%` ROI (plus OCR snippet on loop/pause), and saves `ensure_main_hud_miss` at most once per `ensure_main()` call.
+
 ## v3.9.49 (2026-12-28)
 - Formal release consolidating `3.9.49-beta.1`, `3.9.49-beta.2`, table header restoration, and light-mode top-border fixes (triggers CI portable package build):
   - **Table header preservation & narrow-window fit** (`ok/ui/qt/kit/table.py`, `src/gui/EndgameTab.py`):

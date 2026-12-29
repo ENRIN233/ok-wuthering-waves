@@ -65,6 +65,32 @@ WIDE_MODE_UI_SCALE = 0.75
 TEAM_SCREEN_FEATURES = ('team_start_challenge', 'team_close')
 # 队伍 HUD「不在」要一直有人看着才连成一段: 两次看到不在隔了这么久 (中间没人看), 从后一次重新算。见 note_team_hud
 TEAM_HUD_GAP = 5.0
+MAIN_MAX_ESC_COUNT = 12
+MAIN_SAME_SCREEN_LIMIT = 4
+MAIN_ESC_MENU_THRESHOLD = 0.75
+MAIN_ESC_MENU_MAX_BOUNCE = 2
+MAIN_DIAG_SEARCH_VARIANCE = 0.02
+
+
+def _main_frame_signature(frame):
+    if frame is None or getattr(frame, 'size', 0) == 0:
+        return None
+    small = cv2.resize(frame, (64, 36), interpolation=cv2.INTER_AREA)
+    if small.ndim == 3:
+        small = cv2.cvtColor(small[:, :, :3], cv2.COLOR_BGR2GRAY)
+    return small.astype(np.float32)
+
+
+def _has_main_esc_pingpong(frames):
+    if len(frames) < 4:
+        return False
+    a, b, c, d = frames[-4:]
+    if any(x is None for x in (a, b, c, d)):
+        return False
+    d_ac = float(np.mean(np.abs(c - a)))
+    d_bd = float(np.mean(np.abs(d - b)))
+    d_ab = float(np.mean(np.abs(b - a)))
+    return d_ac < 3.5 and d_bd < 3.5 and d_ab >= 4.0
 
 
 def _login_window(task):
@@ -836,6 +862,104 @@ class BaseWWTask(BaseTask):
         self.click(matches[0], after_sleep=after_sleep)
         return True
 
+    def _reset_main_esc_guard(self):
+        self._main_esc_count = 0
+        self._main_same_streak = 0
+        self._main_esc_frames = []
+        self._main_pause_warned = False
+        self._main_cap_warned = False
+
+    def _is_esc_menu_open(self):
+        try:
+            return bool(self.find_one(Labels.esc_setting, threshold=MAIN_ESC_MENU_THRESHOLD,
+                                      horizontal_variance=0.006, vertical_variance=0.006))
+        except Exception:
+            return False
+
+    def _probe_feature_best(self, name, variance=MAIN_DIAG_SEARCH_VARIANCE, frame_processor=None):
+        frame = getattr(self, 'frame', None)
+        executor = getattr(self, 'executor', None)
+        fs = getattr(executor, 'feature_set', None) if executor is not None else None
+        if frame is None or fs is None or getattr(frame, 'size', 0) == 0:
+            return None
+        try:
+            fs.check_size(frame)
+            fs.ensure_feature(name)
+            feat = fs.feature_dict.get(name)
+            if feat is None or feat.mat is None:
+                return None
+            h, w = frame.shape[:2]
+            xo = max(2, round(w * variance))
+            yo = max(2, round(h * variance))
+            x1 = max(0, round(feat.x - xo))
+            y1 = max(0, round(feat.y - yo))
+            x2 = min(w, round(feat.x + feat.width + xo))
+            y2 = min(h, round(feat.y + feat.height + yo))
+            roi = frame[y1:y2, x1:x2, :3]
+            tpl = feat.mat
+            if frame_processor is not None:
+                roi = frame_processor(roi)
+            if roi.shape[0] < tpl.shape[0] or roi.shape[1] < tpl.shape[1]:
+                return None
+            if roi.ndim == 2 and tpl.ndim == 3:
+                tpl = cv2.cvtColor(tpl, cv2.COLOR_BGR2GRAY)
+            elif roi.ndim == 3 and tpl.ndim == 2:
+                roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+            res = cv2.matchTemplate(roi, tpl, cv2.TM_CCOEFF_NORMED)
+            np.nan_to_num(res, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
+            _, max_val, _, max_loc = cv2.minMaxLoc(res)
+            dx = x1 + max_loc[0] - round(feat.x)
+            dy = y1 + max_loc[1] - round(feat.y)
+            return float(max_val), dx, dy, round(feat.x), round(feat.y), round(feat.scaling, 3)
+        except Exception:
+            return None
+
+    def _diagnose_main_hud(self, reason, extra_ocr=False):
+        frame = getattr(self, 'frame', None)
+        shape = f'{frame.shape[1]}x{frame.shape[0]}' if frame is not None and getattr(frame, 'ndim', 0) >= 2 else 'None'
+        hw = getattr(getattr(getattr(self, 'executor', None), 'device_manager', None), 'hwnd_window', None)
+        vis_flag = getattr(hw, 'visible', None) if hw is not None else None
+        geom = ''
+        if hw is not None:
+            geom = (f' pos=({getattr(hw, "x", None)},{getattr(hw, "y", None)})'
+                    f' client={getattr(hw, "client_width", None)}x{getattr(hw, "client_height", None)}'
+                    f' win={getattr(hw, "window_width", None)}x{getattr(hw, "window_height", None)}')
+        probes = []
+        for name, proc in (
+            ('char_1_text', None),
+            ('char_2_text', None),
+            ('char_3_text', None),
+            (Labels.esc_setting.value, None),
+            ('world_earth_icon', convert_bw),
+        ):
+            info = self._probe_feature_best(name, frame_processor=proc)
+            if info is None:
+                probes.append(f'{name}=n/a')
+            else:
+                score, dx, dy, _fx, _fy, scale = info
+                probes.append(f'{name}={score:.3f}({dx:+d},{dy:+d},s={scale:g})')
+        ocr_note = ''
+        if extra_ocr:
+            try:
+                texts = self.ocr(box=self.box_of_screen(0.15, 0.03, 0.85, 0.78, hcenter=True, vcenter=True),
+                                 log=False) or []
+                snippet = ' | '.join(t.name for t in texts[:6] if getattr(t, 'name', ''))
+                if snippet:
+                    ocr_note = f' ocr=[{snippet}]'
+            except Exception:
+                pass
+        count = getattr(self, '_main_esc_count', 0)
+        logger.warning(
+            f'ensure_main[{reason}]: count={count} res={shape} hwnd_visible={vis_flag}{geom} '
+            f'{" ".join(probes)}{ocr_note}'
+        )
+        if not getattr(self, '_main_diag_saved', False) and frame is not None:
+            self._main_diag_saved = True
+            try:
+                self.screenshot('ensure_main_hud_miss')
+            except Exception:
+                pass
+
     def ensure_main(self, esc=True, time_out=30):
         if getattr(self, '_cloud_back_brake', None):
             self._cloud_back_brake.start_return()
@@ -845,6 +969,12 @@ class BaseWWTask(BaseTask):
         self._main_esc_count = 0
         self._main_esc_warn_at = 0.0
         self._main_grace_done = False
+        self._main_esc_frames = []
+        self._main_same_streak = 0
+        self._main_esc_menu_bounce = 0
+        self._main_diag_saved = False
+        self._main_pause_warned = False
+        self._main_cap_warned = False
         if not self.logged_in:
             time_out = LOGIN_TIMEOUT
         # Finish each wait on an update frame so the framework never reports a
@@ -873,29 +1003,95 @@ class BaseWWTask(BaseTask):
                 self.esc_world_confirm()
             return True
         if self.wait_login() or self.login_screen_visible:
+            self._reset_main_esc_guard()
             return False
         if self.handle_monthly_card():
+            self._reset_main_esc_guard()
             return False
         if self.handle_cloud_disconnect():
+            self._reset_main_esc_guard()
             return self.in_team_and_world()
         if esc:
             if self.dismiss_tap_to_continue():
+                self._reset_main_esc_guard()
                 return False
             if not getattr(self, '_main_grace_done', True):
                 # 刚启动/切窗时首帧可能尚未刷新: 先等 0.5s 复核, 避免在大世界误按 ESC 把菜单打开
                 self._main_grace_done = True
                 self.sleep(0.5)
                 return False
-            count = getattr(self, '_main_esc_count', 0) + 1
+            prev_count = getattr(self, '_main_esc_count', 0)
+            if prev_count >= MAIN_MAX_ESC_COUNT:
+                if not getattr(self, '_main_cap_warned', False):
+                    self._main_cap_warned = True
+                    self._diagnose_main_hud('esc_cap_paused', extra_ocr=True)
+                self.sleep(1.5)
+                return False
+            frames = list(getattr(self, '_main_esc_frames', ()))
+            prev_same = getattr(self, '_main_same_streak', 0)
+            sig_before = _main_frame_signature(getattr(self, 'frame', None))
+            same_streak = prev_same
+            if sig_before is not None:
+                if frames and frames[-1] is not None:
+                    diff_prev = float(np.mean(np.abs(sig_before - frames[-1])))
+                    same_streak = prev_same + 1 if diff_prev < 1.5 else 0
+                else:
+                    same_streak = 0
+                frames.append(sig_before)
+                if len(frames) > 6:
+                    frames = frames[-6:]
+            self._main_esc_frames = frames
+            self._main_same_streak = same_streak
+            if _has_main_esc_pingpong(frames):
+                self._diagnose_main_hud('esc_pingpong', extra_ocr=True)
+                raise CannotFindException(
+                    'ensure_main: ESC toggled between two screens without reaching the game world; '
+                    'stopped pressing ESC (see ensure_main_hud_miss screenshot and log).'
+                )
+            if same_streak >= MAIN_SAME_SCREEN_LIMIT:
+                if not getattr(self, '_main_pause_warned', False):
+                    self._main_pause_warned = True
+                    self._diagnose_main_hud('esc_no_effect_paused', extra_ocr=True)
+                self.sleep(1.5)
+                return False
+            count = prev_count + 1
             self._main_esc_count = count
             now = time.monotonic()
             if count >= 3 and now - getattr(self, '_main_esc_warn_at', 0.0) >= 10.0:
                 self._main_esc_warn_at = now
-                visible = getattr(getattr(getattr(self, 'executor', None), 'device_manager', None), 'hwnd_window', None)
-                vis_flag = getattr(visible, 'visible', None) if visible is not None else None
-                logger.warning(f'ensure_main: 已连续按 {count} 次 ESC 仍未识别到大世界队伍 HUD (hwnd_visible={vis_flag})')
+                self._diagnose_main_hud('esc_retry')
+            was_esc_menu = self._is_esc_menu_open()
             self.log_debug('main esc')
-            self.back(after_sleep=2, returning_to_main=True)
+            sent = self.back(after_sleep=2, returning_to_main=True)
+            if sent is False:
+                # 云游戏退格刹车未实际发出 ESC 时不累计次数或帧历史
+                self._main_esc_count = prev_count
+                self._main_same_streak = prev_same
+                if sig_before is not None and self._main_esc_frames:
+                    self._main_esc_frames.pop()
+                return False
+            self.next_frame()
+            if not was_esc_menu and self._is_esc_menu_open():
+                # 刚才那一下 ESC 直接从大世界打开了终端菜单, 说明大世界 HUD 未被识别
+                self.back(after_sleep=1.0, returning_to_main=True)
+                self.next_frame()
+                if self.in_team_and_world():
+                    self.logged_in = True
+                    if self.in_realm():
+                        self.esc_world_confirm()
+                    return True
+                bounce = getattr(self, '_main_esc_menu_bounce', 0) + 1
+                self._main_esc_menu_bounce = bounce
+                if bounce >= MAIN_ESC_MENU_MAX_BOUNCE:
+                    self._diagnose_main_hud('esc_menu_toggle_abort')
+                    raise CannotFindException(
+                        'ensure_main: ESC opened the pause menu from the game world, '
+                        'but the team HUD could not be recognized. Stopped pressing ESC '
+                        '(check resolution/filters and ensure_main_hud_miss screenshot).'
+                    )
+                self._diagnose_main_hud('esc_menu_opened_retry')
+                self.sleep(0.5)
+                return False
             return False
 
     def find_cloud_disconnect(self):

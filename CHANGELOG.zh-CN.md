@@ -4,6 +4,12 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.1-beta.1 (2026-12-29)
+- 修复 `ensure_main()` 无限连按 `ESC` 死循环与补齐 HUD 诊断测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **暂停菜单误开守卫**（`src/task/BaseWWTask.py`）：按 `ESC` 前后检测 `esc_setting`（`threshold=0.75`，`variance=0.006`）。若从 3D 大世界误按打开终端菜单，立即再按 1 次 `ESC` 干净关闭并重检 `in_team_and_world()`：瞬时延迟直接恢复；连续 2 次仍未认出队伍 HUD 则干净关回大世界、输出完整诊断与截图并抛出 `CannotFindException` 中止（不再在 `LOGIN_TIMEOUT=600s` 下盲按最多 300 次）。若启动时本身开着菜单则正常关闭不误判。
+  - **`A ↔ B` 往返守卫、静止暂停与硬上限**（`src/task/BaseWWTask.py`）：按 `ESC` 前采集 `64×36` 灰度缩略图，检测双画面往返（如「终焉矩阵/险境强袭 ↔ 离开确认弹窗」）在第 4 次按键前中止；连续 `4` 次画面无变化暂停按键（变化后自动恢复）；盲按硬上限 `12` 次（云游戏 `BackBrake` 拦截不误计，登录/月卡/重连/点击空白处有进展自动清零）。
+  - **全量 HUD 诊断日志与单次截图**（`src/task/BaseWWTask.py`）：`_diagnose_main_hud()` 自动记录分辨率、`hwnd_visible`、窗口/客户区坐标尺寸及 `char_1/2/3_text`、`esc_setting`、`world_earth_icon` 在 `±2%` 搜索框内的最高分、`(dx, dy)` 偏移与缩放比例（循环/暂停时附带 OCR 摘要），单次 `ensure_main()` 仅存 1 张 `ensure_main_hud_miss` 截图。
+
 ## v3.9.49 (2026-12-28)
 - 正式版发布：汇总 `3.9.49-beta.1`、`3.9.49-beta.2` 并修复表格列宽坍缩与浅色模式缺少上沿描边问题（触发 GitHub Actions CI 构建便携包）：
   - **修复表格表头配置丢失与窄窗适配**（`ok/ui/qt/kit/table.py`、`src/gui/EndgameTab.py`）：

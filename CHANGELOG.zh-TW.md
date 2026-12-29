@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.1-beta.1 (2026-12-29)
+- 修復 `ensure_main()` 無限連按 `ESC` 死循環與補齊 HUD 診斷測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：新增 `esc_setting` 暫停選單誤開守衛（`threshold=0.75`、`variance=0.006`，從 3D 大世界誤開時立即關回並重檢，連續 2 次仍未識別隊伍 HUD 則乾淨關回並中止，不再於 `LOGIN_TIMEOUT=600s` 下盲按最多 300 次；選單內啟動不誤判）；新增 `64×36` 縮圖 `A ↔ B` 往返守衛（第 4 次按鍵前中止）、連續 `4` 次靜止畫面暫停、硬上限 `12` 次（雲端 `BackBrake` 不誤計，登入/月卡/重連/點擊繼續自動歸零）；並新增 `_diagnose_main_hud()` 輸出解析度、視窗幾何、`char_1/2/3_text`/`esc_setting`/`world_earth_icon` 的最高分與 `(dx, dy)` 偏移及單次 `ensure_main_hud_miss` 診斷截圖。
+
 ## v3.9.49 (2026-12-28)
 - 正式版發布：彙總 `3.9.49-beta.1`、`3.9.49-beta.2` 並修復表格欄寬坍縮與淺色模式缺少上沿描邊（觸發 GitHub Actions CI 建置可攜包）：`style_item_view()` 替換 `_TableHeader` 時完整保留每欄 `resizeMode`/`sectionSize`/隱藏狀態與表頭屬性（修復 `EndgameTab` 與 `AxisRecorderTab` 表格擠壓），並調整 `PICK_COMBO_CHARS = 16` 使預設 `1200×800` 視窗零橫向捲動；淺色模式將 `card_specular`/`spec_line` 改為 `tokens["border"]`、`button_specular`/`float_specular` 改為 `tokens["border_strong"]`，修復按鈕/卡片/彈窗上沿描邊消失（深色模式保留微光邊）；並整合 PC 無邊框 2K 自動適配、退出 `eventFilter` 遞迴修復、零閃黑快照切頁（`0.80–0.86 ms/幀`）、單全域懶掛載 `_TouchScrollEventHub` 與 `LazyPage` 閒置預熱。
 
