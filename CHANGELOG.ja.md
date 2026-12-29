@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.1-beta.3 (2026-12-29)
+- GitHub プラグインの Web 版 Releases フォールバック＆ホスト別ルートキャッシュ ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`_prefer_direct` を `_prefer_direct_by_host` へ変更して `api.github.com` と `github.com` の経路キャッシュを分離；API がプロキシ `403` 制限や直連タイムアウト時は `releases/latest`（`allow_redirects=False`）→ `releases/expanded_assets/<tag>`（プレリリース `/releases` HTML フォールバック＆大小文字無視対応）へ自動切替；API/Web タイムアウトを `(6, 12)`/`(6, 15)` へ短縮し、`10054` 瞬断リトライと不要な `403` リトライ抑止を実装（`Ryshcyn/ok-cube-duel` `1.2.5` 実網検証済み）。
+
 ## 4.0.1-beta.2 (2026-12-29)
 - プラグイン導入 UX および GitHub ダウンロード接続性修正ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：15 秒警告ダイアログに既定オフの多言語「今後表示しない」を追加（確認時のみ `configs/ui_config.json` の `skip_import_warning` を保存）し、ZIP/GitHub/更新/`.okscript` を `ImportWarningDialog.confirm_import()` に統一；`ok/core/plugins.py` に `User-Agent: ok-ww` とシステムプロキシ↔直連の自動フォールバック（`10054` 等の `ConnectionError`/`Timeout`/`SSLError`/`ChunkedEncodingError`/`HTTP 403/429/5xx` 対応、成功経路キャッシュ）を追加し、`PluginTab._job_finished()` にエラーログを記録。
 

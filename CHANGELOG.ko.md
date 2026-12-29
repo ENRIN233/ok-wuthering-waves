@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.1-beta.3 (2026-12-29)
+- GitHub 플러그인 웹 Releases 자동 폴백 및 호스트별 라우팅 캐시 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): 전역 `_prefer_direct`를 `_prefer_direct_by_host`로 분리해 `api.github.com`과 `github.com` 경로 간섭을 제거; API가 프록시 `403` 제한 및 직결 타임아웃을 겪을 때 `releases/latest`(`allow_redirects=False`) → `releases/expanded_assets/<tag>`(프리릴리스 `/releases` HTML 폴백 및 대소문자 무시 매칭)로 자동 우회; API/웹 타임아웃을 `(6, 12)`/`(6, 15)`로 단축하고 `10054` 일시 끊김 재시도 및 불필요한 `403` 재시도 생략을 적용(`Ryshcyn/ok-cube-duel` `1.2.5` 실망 검증 완료).
+
 ## 4.0.1-beta.2 (2026-12-29)
 - 플러그인 설치 UX 및 GitHub 다운로드 연결성 개선 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): 15초 경고 창에 기본 해제 상태의 다국어 '다시 표시하지 않음'을 추가(확인 시에만 `configs/ui_config.json`에 `skip_import_warning` 저장)하고 ZIP/GitHub/업데이트/`.okscript`를 `ImportWarningDialog.confirm_import()`로 통합; `ok/core/plugins.py`에 `User-Agent: ok-ww`와 시스템 프록시↔직결 자동 폴백(`10054` 등 `ConnectionError`/`Timeout`/`SSLError`/`ChunkedEncodingError`/`HTTP 403/429/5xx` 대응 및 성공 경로 캐시)을 추가하고 `PluginTab._job_finished()`에 실패 로그를 기록.
 

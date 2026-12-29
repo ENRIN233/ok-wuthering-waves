@@ -4,6 +4,12 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## 4.0.1-beta.3 (2026-12-29)
+- GitHub plugin release-page fallback & per-host routing beta (no release package built, appears in launcher under prerelease/test versions):
+  - **Per-host proxy/direct route cache** (`ok/core/plugins.py`): replaced global `_prefer_direct` with `_prefer_direct_by_host` so `api.github.com` and `github.com` independently remember their working route on split-proxy networks.
+  - **`github.com` web releases fallback** (`ok/core/plugins.py`): added `_github_release_assets_via_web()` using `releases/latest` (`allow_redirects=False`) → `releases/expanded_assets/<tag>` (with prerelease `/releases` HTML fallback and case-insensitive link matching) whenever `api.github.com` hits shared-proxy `403` rate limits or direct timeouts.
+  - **Tighter timeouts & cleaner retries** (`ok/core/plugins.py`): set API timeout to `(6, 12)` and web timeout to `(6, 15)` (download stays `(10, 30)`), added one transient retry for single TCP resets (`10054`), and skipped redundant extra retries on `HTTPError` (`403`). Verified live end-to-end download & manifest inspection of `Ryshcyn/ok-cube-duel` `1.2.5`.
+
 ## 4.0.1-beta.2 (2026-12-29)
 - Plugin install UX & GitHub download reliability beta (no release package built, appears in launcher under prerelease/test versions):
   - **Optional "Don't show again" on the 15-second plugin warning** (`ok/ui/qt/common/config.py`, `ok/ui/qt/widget/ImportWarningDialog.py`, `ok/ui/qt/plugins/PluginTab.py`, `ok/ui/qt/tasks/EditTaskTab.py`): added persisted `skip_import_warning` (default `false`) in `configs/ui_config.json`, an opt-in localized checkbox (`不再提示` / `今後表示しない` / `다시 표시하지 않음` / `No volver a mostrar` / `Don't show again`, persisted only when checked and confirmed after the 15s countdown), and unified `ImportWarningDialog.confirm_import()` across ZIP, GitHub, plugin update, and `.okscript` import flows.

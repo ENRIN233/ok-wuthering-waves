@@ -4,6 +4,12 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.1-beta.3 (2026-12-29)
+- GitHub 插件网页版 Releases 自动回退与按域名独立路由缓存测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **按域名独立缓存可用路由**（`ok/core/plugins.py`）：将全局 `_prefer_direct` 替换为 `_prefer_direct_by_host`，解决 `api.github.com` 与 `github.com` 在分流代理网络下可达性相反时相互干扰的问题。
+  - **新增 `github.com` 网页版 Releases 自动回退**（`ok/core/plugins.py`）：当 `api.github.com` 遇到代理 `403` 限流与直连超时时，自动改走 `releases/latest`（`allow_redirects=False` 仅取跳转头）→ `releases/expanded_assets/<tag>` 提取 `.okscript`/`.zip` 资产（兼容仓库名大小写与仅含预发布仓库），彻底绕开 API 限流。
+  - **超时收紧与重试优化**（`ok/core/plugins.py`）：API 超时收紧为 `(6, 12)`、网页 `(6, 15)`、下载保持 `(10, 30)`；支持单次瞬断（`10054`）额外重试，同时跳过 `HTTPError`（`403`）的多余重试。已实网验证 `Ryshcyn/ok-cube-duel` `1.2.5` 端到端下载与清单校验通过。
+
 ## 4.0.1-beta.2 (2026-12-29)
 - 插件安装体验与 GitHub 插件下载连通性修复测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **15 秒插件风险提示支持可选「不再提示」**（`ok/ui/qt/common/config.py`、`ok/ui/qt/widget/ImportWarningDialog.py`、`ok/ui/qt/plugins/PluginTab.py`、`ok/ui/qt/tasks/EditTaskTab.py`）：在 `configs/ui_config.json` 新增 `skip_import_warning`（默认 `false`，兼容旧配置）；弹窗新增默认不勾选的多语言「不再提示」复选框（保留首次 15 秒倒计时与风险确认，仅勾选并点击确认后才保存）；本地 ZIP、GitHub 安装、插件更新与 `.okscript` 导入统一收口至 `ImportWarningDialog.confirm_import()`。

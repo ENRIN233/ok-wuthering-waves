@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## 4.0.1-beta.3 (2026-12-29)
+- Beta de respaldo por páginas web de Releases de GitHub y caché de ruta por host (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): sustituye `_prefer_direct` global por `_prefer_direct_by_host` para aislar `api.github.com` y `github.com`; cuando la API falla por límite `403` en proxy o timeout directo, conmuta automáticamente a `releases/latest` (`allow_redirects=False`) → `releases/expanded_assets/<tag>` (con respaldo `/releases` HTML para prepublicaciones y búsqueda insensible a mayúsculas); ajusta timeouts API/web a `(6, 12)`/`(6, 15)`, añade reintento único ante `10054` y evita reintentos redundantes de `403` (verificado en vivo con `Ryshcyn/ok-cube-duel` `1.2.5`).
+
 ## 4.0.1-beta.2 (2026-12-29)
 - Beta de UX de instalación de plugins y fiabilidad de descargas desde GitHub (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): añade la casilla opcional multilingüe «No volver a mostrar» al aviso de 15 s (solo se guarda `skip_import_warning` en `configs/ui_config.json` al confirmar) y unifica ZIP/GitHub/actualización/`.okscript` en `ImportWarningDialog.confirm_import()`; añade `User-Agent: ok-ww` y conmutación automática entre proxy del sistema y conexión directa en `ok/core/plugins.py` ante `ConnectionError` (incluido `10054`), `Timeout`, `SSLError`, `ChunkedEncodingError` o `HTTP 403/429/5xx` (cacheando la ruta funcional), y registra errores en `PluginTab._job_finished()`.
 
