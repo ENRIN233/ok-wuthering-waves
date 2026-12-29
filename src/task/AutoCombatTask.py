@@ -53,6 +53,8 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
         try:
             for char_name in char_names:
                 self.get_feature_by_name(char_name)
+        except TaskDisabledException:
+            raise
         except Exception as e:
             logger.warning(f'warm_up_char_features failed: {e}')
             return
@@ -85,7 +87,14 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
                 if not switched_to_healer:
                     self.switch_healer()
                     switched_to_healer = True
-                self.get_current_char().perform()
+                current_char = self.get_current_char()
+                if current_char is None:
+                    self.load_chars()
+                    current_char = self.get_current_char()
+                if current_char is None:
+                    self.sleep(0.2)
+                    continue
+                current_char.perform()
             except CharDeadException:
                 self.log_error(self.tr('Characters dead'), notify=True)
                 break

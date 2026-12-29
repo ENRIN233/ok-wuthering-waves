@@ -591,7 +591,10 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
             page = self.read_page()
             if self.wrong_sub(page):
                 self.log_info(f'现在在{MATRIX_LABELS[page.sub]}, 退出去换{MATRIX_LABELS[self.sub]}')
-                self.send_key('esc', after_sleep=1.5)
+                if page.kind == PAGE_RESULT:
+                    self.click_result_return()
+                else:
+                    self.send_key('esc', after_sleep=1.5)
                 continue
             if page.kind == PAGE_TEAM:
                 return
@@ -847,12 +850,17 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
     def read_boosts_once(self):
         """这期还没读过共鸣者强化: 绕出去读一次(存进学习文件, 以后不再读), 再回编队页。"""
         boosts = None
+        stopped = False
         try:
             boosts = self.read_boosts()
+        except TaskDisabledException:
+            stopped = True
+            raise
         except Exception as e:  # noqa: BLE001 读不到不耽误打本
             logger.warning(f'matrix boosts: read failed: {e}')
         finally:
-            self.back_from_boosts()
+            if not stopped:
+                self.back_from_boosts()
         if boosts is None:
             return
         self.store.set_boosts(self.season, boosts)
@@ -1820,6 +1828,7 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
                     char.perform()
             except TeamChangedException:
                 self.chars = [None, None, None]
+                self.load_chars()
             except CharDeadException as e:
                 self.log_info('有角色倒下')
                 self.note_failed_switch(e, dead=True)
@@ -1951,9 +1960,11 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
         return self.confirm_restart()
 
     def on_result_page(self):
-        """结算页: 左边读得出队伍得分和当前总积分(场内 esc 菜单不会有这两个数)。"""
+        """结算页: 左边读得出队伍得分或当前总积分, 或底部出现结算按钮(场内 esc 菜单不会有)。"""
         result = parse_result(_join(self.ocr(*RESULT_LEFT_BOX, name='matrix_result_check')))
-        return result.team_score is not None and result.total is not None
+        if result.team_score is not None or result.total is not None:
+            return True
+        return bool(self.ocr(*RESULT_BUTTON_BOX, match=RESULT_BUTTONS_TEXT, name='matrix_result_btn_check'))
 
     def confirm_restart(self):
         """点了场内的「重新挑战」以后: 弹了确认框就确认(写着会清掉之后队伍记录的点取消、关掉菜单, 返回 False);

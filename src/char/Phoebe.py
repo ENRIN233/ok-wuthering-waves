@@ -196,7 +196,6 @@ class Phoebe(BaseChar):
                 if time.time() - check_forte > 1:
                     if condition() or self.judge_forte() == 0:
                         return
-                else:
                     check_forte = time.time()
                 self.check_combat()
                 self.task.next_frame()
@@ -209,19 +208,21 @@ class Phoebe(BaseChar):
             self.logger.info('perform heavy_attack')
             flying = False
             outer_start = time.time()
+            hard_start = outer_start
             while self.heavy_attack_ready():
-                if time.time() - outer_start > 2:
+                if time.time() - outer_start > 2 or time.time() - hard_start > 5:
                     return False
                 self.task.mouse_down()
-                mouse_hold_start = time.time()
-                while time.time() - mouse_hold_start < 0.5:
-                    if not self.heavy_attack_ready():
-                        self.task.mouse_up()
-                        return True
-                    if flying := self.flying():
-                        break
-                    self.task.next_frame()
-                self.task.mouse_up()
+                try:
+                    mouse_hold_start = time.time()
+                    while time.time() - mouse_hold_start < 0.5:
+                        if not self.heavy_attack_ready():
+                            return True
+                        if flying := self.flying():
+                            break
+                        self.task.next_frame()
+                finally:
+                    self.task.mouse_up()
                 if flying:
                     self.logger.info('flying')
                     self.task.wait_until(lambda: not self.flying(),
@@ -299,21 +300,25 @@ class Phoebe(BaseChar):
             key_down, key_up = self.task.mouse_down, self.task.mouse_up
         if condition():
             outer_start = time.time()
+            hard_start = outer_start
             while condition():
-                if time.time() - outer_start > 2:
+                if time.time() - outer_start > 2 or time.time() - hard_start > 5:
                     return State.TIMEOUT
                 key_down()
-                key_hold_start = time.time()
-                while condition() or time.time() - key_hold_start < 0.4:
-                    if time.time() - key_hold_start > 1:
-                        break
-                    self.task.next_frame()
-                key_up()
+                try:
+                    key_hold_start = time.time()
+                    while condition() or time.time() - key_hold_start < 0.4:
+                        if time.time() - key_hold_start > 1:
+                            break
+                        self.task.next_frame()
+                finally:
+                    key_up()
                 if self.flying():
                     self.logger.info('flying')
                     self.task.wait_until(lambda: not self.flying(),
                                          post_action=lambda: self.click(interval=0.1, after_sleep=0.1), time_out=2)
                     outer_start = time.time()
+                self.check_combat()
                 self.task.next_frame()
             if self.attribute == 2:
                 self.logger.info('Enters confession status')
@@ -419,7 +424,7 @@ class Phoebe(BaseChar):
                 amplitude = n[i]
                 frequncy = i
             i += 1
-        return (min_freq <= i <= max_freq) or amplitude >= min_amp
+        return (min_freq <= frequncy <= max_freq) or amplitude >= min_amp
 
     def calculate_forte_num(self, forte_color, box, num=1, min_freq=39, max_freq=41, min_amp=50):
         cropped = box.crop_frame(self.task.frame)
@@ -432,7 +437,7 @@ class Phoebe(BaseChar):
         left = 0
         fail_count = 0
         warning = False
-        while left + step < width:
+        while left + step <= width:
             gray = image[:, left:left + step]
             score = self.judge_frequncy_and_amplitude(gray, min_freq, max_freq, min_amp)
             if fail_count == 0:

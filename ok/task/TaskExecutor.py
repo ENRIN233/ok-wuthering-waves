@@ -379,7 +379,7 @@ class TaskExecutor:
             self.sleep(1)
         if self.exit_event.is_set():
             logger.info("frame Exit event set. Exiting early.")
-            sys.exit(0)
+            raise FinishedException()
         if self._frame is None:
             self.next_frame()
         return self._frame
@@ -429,55 +429,59 @@ class TaskExecutor:
 
         :param timeout: The total time to sleep in seconds.
         """
-        self.reset_scene(check_enabled=False)
         if timeout <= 0:
             return
+        self.reset_scene(check_enabled=False)
         if self.debug_mode:
             time.sleep(timeout)
             return
+        prev_end = self.pause_end_time
         self.pause_end_time = time.time() + timeout
-        task = None
-        while True:
-            self.check_enabled(check_pause=False)
-            next_sleep_check = None
-            if self.current_task is not None:
-                task = self.current_task
-                if task.sleep_check_interval >= 0:
-                    elapsed = time.time() - task.last_sleep_check_time
-                    if not task.in_sleep_check and elapsed >= task.sleep_check_interval:
-                        task.in_sleep_check = True
-                        try:
-                            self.next_frame()
-                            task.sleep_check()
-                            self.reset_scene()
-                        except Exception as e:
-                            logger.info(f"sleep_check error {task}")
-                            raise
-                        finally:
-                            task.last_sleep_check_time = time.time()
-                            task.in_sleep_check = False
-                        next_sleep_check = task.sleep_check_interval
-                    elif not task.in_sleep_check:
-                        next_sleep_check = max(0, task.sleep_check_interval - elapsed)
-            if self.exit_event.is_set():
-                logger.info("sleep Exit event set. Exiting early.")
-                sys.exit(0)
-            capture_blocked = self.interaction is None or not self.interaction.should_capture()
-            if capture_blocked and self._in_child_session():
-                # A child session has no interactive user switching away from the
-                # game, so missing foreground focus (e.g. before the game launches)
-                # must not block sleep() and defeat next_frame() timeouts.
-                capture_blocked = False
-            if not (self.blocked_by_pause() or (
-                    self.current_task is not None and self.current_task.paused) or capture_blocked):
-                to_sleep = self.pause_end_time - time.time()
-                if to_sleep <= 0:
-                    return
-                if next_sleep_check is not None:
-                    to_sleep = min(to_sleep, next_sleep_check)
-                self._wait_for_activity(to_sleep)
-            else:
-                self._wait_for_activity(0.1)
+        try:
+            task = None
+            while True:
+                self.check_enabled(check_pause=False)
+                next_sleep_check = None
+                if self.current_task is not None:
+                    task = self.current_task
+                    if task.sleep_check_interval >= 0:
+                        elapsed = time.time() - task.last_sleep_check_time
+                        if not task.in_sleep_check and elapsed >= task.sleep_check_interval:
+                            task.in_sleep_check = True
+                            try:
+                                self.next_frame()
+                                task.sleep_check()
+                                self.reset_scene()
+                            except Exception as e:
+                                logger.info(f"sleep_check error {task}")
+                                raise
+                            finally:
+                                task.last_sleep_check_time = time.time()
+                                task.in_sleep_check = False
+                            next_sleep_check = task.sleep_check_interval
+                        elif not task.in_sleep_check:
+                            next_sleep_check = max(0, task.sleep_check_interval - elapsed)
+                if self.exit_event.is_set():
+                    logger.info("sleep Exit event set. Exiting early.")
+                    raise FinishedException()
+                capture_blocked = self.interaction is None or not self.interaction.should_capture()
+                if capture_blocked and self._in_child_session():
+                    # A child session has no interactive user switching away from the
+                    # game, so missing foreground focus (e.g. before the game launches)
+                    # must not block sleep() and defeat next_frame() timeouts.
+                    capture_blocked = False
+                if not (self.blocked_by_pause() or (
+                        self.current_task is not None and self.current_task.paused) or capture_blocked):
+                    to_sleep = self.pause_end_time - time.time()
+                    if to_sleep <= 0:
+                        return
+                    if next_sleep_check is not None:
+                        to_sleep = min(to_sleep, next_sleep_check)
+                    self._wait_for_activity(to_sleep)
+                else:
+                    self._wait_for_activity(0.1)
+        finally:
+            self.pause_end_time = prev_end
 
     def _wake_executor(self):
         condition = getattr(self, '_wake_condition', None)
@@ -537,7 +541,7 @@ class TaskExecutor:
             if self.paused:
                 self.paused = False
                 communicate.executor_paused.emit(self.paused)
-                self.pause_end_time += self.pause_start - time.time()
+                self.pause_end_time += time.time() - self.pause_start
             self._wake_executor()
 
     @property
@@ -667,13 +671,22 @@ class TaskExecutor:
                        raise_if_not_found=False):
         self.reset_scene()
         start = time.time()
+        if time_out < 0:
+            if raise_if_not_found:
+                raise WaitFailedException()
+            return None
         if time_out == 0:
             time_out = self.wait_scene_timeout
         settled = 0
         while not self.exit_event.is_set():
             if pre_action is not None:
                 pre_action()
-            self.next_frame()
+            frame = self.next_frame()
+            if frame is None:
+                if time.time() - start > time_out:
+                    logger.info(f"wait_until timeout {condition} {time_out} seconds")
+                    break
+                continue
             result = condition()
             if result:
                 result_str = list_or_obj_to_str(result)
@@ -687,6 +700,9 @@ class TaskExecutor:
                     if settled == 0:
                         logger.debug(f"found result {result_str} {(now - start):.3f}")
                         settled = now
+                    if now - start > time_out:
+                        logger.info(f"wait_until timeout {condition} {time_out} seconds")
+                        break
                     continue
                 else:
                     logger.debug(f"found result {result_str} {(time.time() - start):.3f}")
@@ -698,6 +714,8 @@ class TaskExecutor:
             if time.time() - start > time_out:
                 logger.info(f"wait_until timeout {condition} {time_out} seconds")
                 break
+        if self.exit_event.is_set():
+            raise FinishedException()
         if raise_if_not_found:
             raise WaitFailedException()
         return None

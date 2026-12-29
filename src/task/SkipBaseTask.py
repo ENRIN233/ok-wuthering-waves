@@ -42,10 +42,18 @@ class SkipBaseTask(BaseWWTask):
 
     def try_click_skip(self):
         skipped = False
-        while skip := self.find_skip():
+        deadline = time.monotonic() + 2.5
+        clicks = 0
+        while clicks < 5 and time.monotonic() < deadline:
+            skip = self.find_skip()
+            if not skip:
+                break
             logger.info('Click Skip Dialog')
             self.click_box(skip, after_sleep=0.2)
             skipped = True
+            clicks += 1
+            if self.skip_confirm():
+                break
         return skipped
 
     def check_skip(self):

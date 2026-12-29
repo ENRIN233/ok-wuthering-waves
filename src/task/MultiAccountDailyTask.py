@@ -197,6 +197,7 @@ class MultiAccountDailyTask(WWOneTimeTask, BaseCombatTask):
                 if attempt == 1:
                     raise WaitFailedException(self.tr('Failed to confirm logout'))
         self._wait_for_login_screen()
+        self.logged_in = False
         self.log_info(self.tr('Back at login screen'))
 
     def _wait_for_login_screen(self):
@@ -304,6 +305,9 @@ class MultiAccountDailyTask(WWOneTimeTask, BaseCombatTask):
                     self.log_error(self.tr(
                         'Account selection failed after {max_retries} retries; {account} is still not displayed. Continuing login attempt'
                     ).format(max_retries=max_retries, account=account))
+                    raise Exception(self.tr('Failed to switch account'))
+            else:
+                if not combo:
                     raise Exception(self.tr('Failed to switch account'))
             self.sleep(4)
             texts = self.ocr()

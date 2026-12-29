@@ -50,12 +50,15 @@ class MouseResetTask(TriggerTask):
                     + (current_position[1] - self.mouse_pos[1]) ** 2
                 )
                 if distance > 200 and close_to_center:
+                    if not self.enabled:
+                        return
                     logger.info(f'move mouse back {self.mouse_pos}')
                     win32api.SetCursorPos(self.mouse_pos)
                     self.mouse_pos = self.mouse_pos
                     self.post_mouse_reset(1)
                     return
             self.mouse_pos = current_position
-            self.post_mouse_reset(0.002)
+            active = bool(self.hwnd and self.hwnd.exists and not self.hwnd.visible)
+            self.post_mouse_reset(0.01 if active else 0.25)
         except Exception as e:
             logger.error('mouse_reset exception', e)

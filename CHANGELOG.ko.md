@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## v4.0.1 (2026-12-29)
+- 정식 릴리스: `4.0.1-beta.1`~`4.0.1-beta.3`을 통합하고 **31개 소스 파일**의 3배치 동작 코드 전수 감사 수정을 반영(CI 포터블 패키지 빌드): 코어(`task.py`/`TaskExecutor.py`/`BaseWWTask.py`/`BaseCombatTask.py`/`CombatCheck.py`/`AxisWatch.py`)에서 `reset_scene(check_enabled=False)` 이전 키/마우스 해제, `sys.exit(0)`의 `FinishedException()` 교체, 일시정지 복구 부호 및 타임아웃 수정, 이동/메뉴 `try...finally` 보강(`do_walk_to_box` `Dodge Key` 오해제 수정), 월정액/`ensure_main()`/곰 에코 이중 `esc` 가드/`AxisWatch` 복구성을 강화; 일상/파밍/에코(12개 파일)에서 `try_click_skip`/`GardenTask`/`TacetTask`/`EnhanceEchoTask`/`MergeEchoTask`/`FiveToOneTask`/`FarmEchoTask`/`FarmMapTask` 상한 및 가드 추가, `ChangeEchoTask` `TypeError`/`RedeemCodeTask`/스태미나 가드 수정 및 `DailyTask` 몽키패치 제거; 엔드게임/다중계정/트리거/캐릭터(13개 파일)에서 `TaskDisabledException` 전파 및 `load_chars()`, `MatrixTask`/`WastesTask`/`MultiAccountDailyTask`/`MouseResetTask`(비활성 `4Hz`), `BaseChar`/`Zani`/`Carlotta`/`Changli`/`Augusta`/`Phoebe`/`ShoreKeeper` 입력 고착·무한 루프를 수정; `ensure_main()` 무한 `ESC` 방지 및 HUD 진단, 15초 경고 '다시 표시하지 않음', GitHub 호스트별 라우팅 캐시 및 웹 Releases 폴백을 포함합니다.
+
 ## 4.0.1-beta.3 (2026-12-29)
 - GitHub 플러그인 웹 Releases 자동 폴백 및 호스트별 라우팅 캐시 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): 전역 `_prefer_direct`를 `_prefer_direct_by_host`로 분리해 `api.github.com`과 `github.com` 경로 간섭을 제거; API가 프록시 `403` 제한 및 직결 타임아웃을 겪을 때 `releases/latest`(`allow_redirects=False`) → `releases/expanded_assets/<tag>`(프리릴리스 `/releases` HTML 폴백 및 대소문자 무시 매칭)로 자동 우회; API/웹 타임아웃을 `(6, 12)`/`(6, 15)`로 단축하고 `10054` 일시 끊김 재시도 및 불필요한 `403` 재시도 생략을 적용(`Ryshcyn/ok-cube-duel` `1.2.5` 실망 검증 완료).
 

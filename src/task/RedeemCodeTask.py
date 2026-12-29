@@ -57,7 +57,7 @@ class RedeemCodeTask(WWOneTimeTask, BaseWWTask):
             self.log_info(f'UID {uid} 已兑换过当前兑换码，跳过')
             return False
         try:
-            self.redeem_all(codes=codes, claim_mail=claim_mail)
+            results = self.redeem_all(codes=codes, claim_mail=claim_mail) or {}
         except TaskDisabledException:
             raise
         except Exception as e:
@@ -65,11 +65,12 @@ class RedeemCodeTask(WWOneTimeTask, BaseWWTask):
             self.screenshot('redeem_code_failed')
             self.ensure_main(time_out=60)
             return False
-        if uid:
-            save_record(uid, codes)
-        else:
+        succeeded = [code for code, result in results.items() if result == 'success']
+        if uid and succeeded:
+            save_record(uid, succeeded)
+        elif not uid:
             self.log_info('未识别到 UID，本次不记录已兑换状态')
-        return True
+        return bool(succeeded)
 
     def read_uid(self):
         self.ensure_main(time_out=60)
@@ -104,11 +105,12 @@ class RedeemCodeTask(WWOneTimeTask, BaseWWTask):
         return results
 
     def claim_mail(self):
-        self.info_set('当前任务', '领取邮件奖励')
-        self.back(after_sleep=1.5)
-        self.click(0.64, 0.95, after_sleep=1)
-        self.click(0.14, 0.9, after_sleep=1)
-        self.ensure_main(time_out=10)
+        from src.task.DailyTask import DailyTask
+        daily_task = self.get_task_by_class(DailyTask)
+        if daily_task is not None:
+            daily_task.claim_mail()
+            return
+        self.log_warning('DailyTask 未注册，跳过自动领取邮件以免误点')
 
     def open_redeem_row(self):
         self.ensure_main()
@@ -147,20 +149,25 @@ class RedeemCodeTask(WWOneTimeTask, BaseWWTask):
         """Type one code into the redemption dialog and read back the result."""
         self.click(0.641, self.find_redeem_button_y(), after_sleep=1)  # open code dialog
         self.click(0.5, 0.48, after_sleep=0.5)                          # focus input
-        self.send_key('ctrl+a', after_sleep=0.1)
-        self.type_message(code)
+        self.send_key_down('ctrl')
+        try:
+            self.send_key('a', after_sleep=0.1)
+        finally:
+            self.send_key_up('ctrl')
+        self.input_text(code)
         self.sleep(0.3)
         self.click(0.6375, 0.6046, after_sleep=1)                      # submit
         cancel, confirm = self.dialog_buttons()
         result = 'unknown'
         for _ in range(10):
-            errors = self.ocr(0.28, 0.42, 0.72, 0.72)
-            if errors:
-                result = errors[0].name
-                break
             cancel, confirm = self.dialog_buttons()
             if confirm and not cancel:
                 result = 'success'
+                break
+            # Only read the body region above the button row (0.57-0.67).
+            errors = self.ocr(0.28, 0.36, 0.72, 0.56)
+            if errors:
+                result = errors[0].name
                 break
             self.sleep(0.5)
         self.log_info(f'兑换 {code} 结果：{"成功" if result == "success" else result}')

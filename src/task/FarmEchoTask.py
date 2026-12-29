@@ -138,7 +138,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             return self.do_run()
         except TaskDisabledException as e:
             pass
-        except RealmRestartError:
+        except (CharDeadException, RealmRestartError):
             raise
         except Exception as e:
             logger.error('farm 4c error, try handle monthly card', e)
@@ -242,6 +242,10 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                 raise
             except Exception as e:
                 if self.should_reteleport_after_farm_exception():
+                    recovery_retries += 1
+                    if recovery_retries >= max_recovery_retries:
+                        self.log_error(self.tr('Farm failed after walking into boss combat; exceeded retries'), e)
+                        raise
                     self.log_error(self.tr('Farm failed after walking into boss combat, teleporting again'), e)
                     self.is_revived = False
                     self.teleport_to_configured_boss_and_prepare()
@@ -305,6 +309,8 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                 self._just_entered_boss_realm = True
             else:
                 walk_result = self.walk_after_boss_teleport()
+        except TaskDisabledException:
+            raise
         except Exception as e:
             raise RuntimeError(self.tr('Teleport to boss failed')) from e
 
@@ -378,10 +384,12 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
 
         self.middle_click(after_sleep=0.2)
         self.send_key_down(direction)
-        self.sleep(0.1)
-        self.mouse_down(key='right')
+        mouse_held = False
         start = time.time()
         try:
+            self.sleep(0.1)
+            self.mouse_down(key='right')
+            mouse_held = True
             while time.time() - start < time_out:
                 if self.in_combat(target=True) or self.in_combat():
                     return 'combat'
@@ -391,8 +399,8 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                 self.sleep(0.02)
         finally:
             self.send_key_up(direction)
-            self.sleep(0.1)
-            self.mouse_up(key='right')
+            if mouse_held:
+                self.mouse_up(key='right')
         raise RuntimeError(self.tr('Teleport to boss failed: can not walk to combat or F'))
 
     def enter_configured_boss_realm_from_f(self):
@@ -474,12 +482,19 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                     self.scroll_and_click_buttons()
                 self.wait_until(self.in_combat, raise_if_not_found=False, time_out=300)
             if boss in ('Fenrico') and not self._in_realm:
-                while self.find_f_with_text():
+                for _ in range(5):
+                    if not self.find_f_with_text():
+                        break
                     self.sleep(1)
-                    self.incr_drop(self.pick_echo())
+                    picked = self.pick_echo()
+                    self.incr_drop(picked)
+                    if not picked:
+                        break
                 try:
                     self.teleport_to_nearest_boss()
                     self.sleep(2)
+                except TaskDisabledException:
+                    raise
                 except Exception:
                     self.log_info(self.tr('Fenrico teleport_to_nearest_boss failed'))
                     self.ensure_main()
@@ -495,8 +510,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                     self.send_key('esc', after_sleep=0.5)
                     self.wait_click_feature(
                         ['confirm_btn_hcenter_vcenter', 'confirm_btn_highlight_hcenter_vcenter'],
-                        relative_x=-1, raise_if_not_found=True,
-                        post_action=lambda: self.send_key('esc', after_sleep=1),
+                        relative_x=-1, raise_if_not_found=True, time_out=6,
                         settle_time=1)
                     self.sleep(2)
                     self.wait_in_team_and_world(time_out=120)
@@ -582,21 +596,22 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         current_direction = None
         current_adjust = None
         self.center_camera()
-        while time.time() - start_time < time_out:
-            self.sleep(0.01)
-            if self.in_combat(target=True):
-                break
-            angle = self.get_mini_map_turn_angle('boss_check_mark_minimap', threshold=threshold, x_offset=-1,
-                                                 y_offset=1)
-            if angle is None:
-                angle = 0
-            current_direction, current_adjust, should_continue = self._navigate_based_on_angle(
-                angle, current_direction, current_adjust
-            )
-            if should_continue:
-                continue
-
-        self._stop_movement(current_direction)
+        try:
+            while time.time() - start_time < time_out:
+                self.sleep(0.01)
+                if self.in_combat(target=True):
+                    break
+                angle = self.get_mini_map_turn_angle('boss_check_mark_minimap', threshold=threshold, x_offset=-1,
+                                                     y_offset=1)
+                if angle is None:
+                    angle = 0
+                current_direction, current_adjust, should_continue = self._navigate_based_on_angle(
+                    angle, current_direction, current_adjust
+                )
+                if should_continue:
+                    continue
+        finally:
+            self._stop_movement(current_direction)
         if not self.in_combat(target=True):
             self.teleport_to_nearest_boss()
             self.sleep(0.5)

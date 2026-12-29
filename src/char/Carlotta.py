@@ -39,7 +39,8 @@ class Carlotta(BaseChar):
             return self.switch_next_char()
         if self.liberation_available() and not self.need_fast_perform():
             auto_dodge = -1
-            while self.liberation_available():
+            lib_start = time.time()
+            while self.liberation_available() and time.time() - lib_start < 3.0:
                 if auto_dodge != -1 and time.time() - auto_dodge > 0.5 and self.flying():
                     self.shorekeeper_auto_dodge()
                 if self.click_liberation_1():
@@ -61,9 +62,10 @@ class Carlotta(BaseChar):
     def click_liberation_1(self):
         if self.press_w == 1:
             self.task.send_key_down(key='w')
-            click = self.click_liberation()
-            self.task.send_key_up(key='w')
-            return click
+            try:
+                return self.click_liberation()
+            finally:
+                self.task.send_key_up(key='w')
         else:
             return self.click_liberation()
 
@@ -97,24 +99,26 @@ class Carlotta(BaseChar):
             return clicked
         start = time.time()
         last_f_click = 0
-        while not self.task.in_team()[0]:
-            self.task.in_liberation = True
-            if not clicked:
-                clicked = True
-            now = time.time()
-            if (click_f and now - start >= animation_min_duration
-                    and now - last_f_click >= 0.1):
-                self.task.send_key('f')
-                last_f_click = now
-            if now - start > 7:
-                self.task.in_liberation = False
-                self.task.raise_not_in_combat('too long a liberation, the boss was killed by the liberation')
-            self.task.stop_after_fight()  # 自动打本: 大招打死了 Boss, 结算页出来了就不等满 7 秒
-            self.task.next_frame()
+        try:
+            while not self.task.in_team()[0]:
+                self.task.in_liberation = True
+                if not clicked:
+                    clicked = True
+                now = time.time()
+                if (click_f and now - start >= animation_min_duration
+                        and now - last_f_click >= 0.1):
+                    self.task.send_key('f')
+                    last_f_click = now
+                if now - start > 7:
+                    self.task.in_liberation = False
+                    self.task.raise_not_in_combat('too long a liberation, the boss was killed by the liberation')
+                self.task.stop_after_fight()  # 自动打本: 大招打死了 Boss, 结算页出来了就不等满 7 秒
+                self.task.next_frame()
+        finally:
+            self.task.in_liberation = False
         duration = time.time() - start
         self.add_freeze_duration(start, duration)
         self.record_liberation_use()
-        self.task.in_liberation = False
         self._liberation_available = False
         if clicked:
             self.logger.info(f'click_liberation end {duration}')
@@ -222,7 +226,8 @@ class Carlotta(BaseChar):
             return self.switch_next_char()
         if self.liberation_available() and self.continue_liberation:
             auto_dodge = -1
-            while self.liberation_available():
+            lib_start = time.time()
+            while self.liberation_available() and time.time() - lib_start < 3.0:
                 if auto_dodge != -1 and time.time() - auto_dodge > 0.5 and self.flying():
                     self.shorekeeper_auto_dodge()
                 if self.click_liberation():
@@ -252,15 +257,16 @@ class Carlotta(BaseChar):
             self.liberation_ready = True
             self.forte = 0
         self.check_combat()
-        self._liberation_available == False
-        self._resonance_available == False
+        self._liberation_available = False
+        self._resonance_available = False
         click = False
         liber = False
         if self.liberation_ready:
             while self.time_elapsed_accounting_for_freeze(self.last_perform) < 14:
                 if self.liberation_available() and not liber:
                     auto_dodge = -1
-                    while self.liberation_available():
+                    lib_start = time.time()
+                    while self.liberation_available() and time.time() - lib_start < 3.0:
                         if auto_dodge != -1 and time.time() - auto_dodge > 0.5 and self.flying():
                             self.shorekeeper_auto_dodge()
                         if self.click_liberation():

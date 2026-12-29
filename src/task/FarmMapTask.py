@@ -74,7 +74,7 @@ class BigMap(WWOneTimeTask, BaseCombatTask):
         if len(self.stars) == 0:
             return None, 0, 0
         my_box = self.find_my_location(screenshot=screenshot)
-        sort_stars(self.stars, my_box, 0)
+        self.stars = sort_stars(self.stars, my_box, 0)
         min_star = self.stars[0]
         min_distance = my_box.center_distance(min_star)
         self.draw_boxes('star', min_star, color='green')
@@ -194,7 +194,7 @@ class FarmMapTask(BigMap):
                     self.combat_once()
                     duration = time.time() - start
 
-                    while True:
+                    for _ in range(5):
                         dropped, has_more = self.yolo_find_echo(use_color=False,
                                                                 turn=duration > 15 or self._has_health_bar)
                         self.incr_drop(dropped)
@@ -221,6 +221,9 @@ class FarmMapTask(BigMap):
                     else:
                         continue
                 elif distance == self.last_distance:
+                    if self.stuck_index >= 12:
+                        self.log_error(self.tr('stuck too many times, stop farming'), notify=True)
+                        break
                     logger.info(f'might be stuck, try {[self.stuck_index % 4]}')
                     self.send_key(self.stuck_keys[self.stuck_index % 4][0],
                                   down_time=self.stuck_keys[self.stuck_index % 4][1], after_sleep=0.5)

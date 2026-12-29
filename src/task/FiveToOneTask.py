@@ -49,6 +49,7 @@ class FiveToOneTask(BaseCombatTask):
             self.config_type[key] = {'type': "multi_selection", 'options': self.main_stats}
 
     def run(self):
+        self.claim_handled = False
         self.log_debug(f"all_stats: {self.all_stats}")
         self.log_info(self.tr('Starting task'))
         self.ensure_main()
@@ -84,12 +85,12 @@ class FiveToOneTask(BaseCombatTask):
             return
         self.click_relative(0.04, 0.91, after_sleep=0.3)
         if step == 1:
-            self.click_relative(0.62, 0.82, after_sleep=0.01)  # 重置
+            self.click_relative(0.62, 0.82, after_sleep=0.1)  # 重置
 
-        self.click_relative(0.20, 0.71, after_sleep=0.01)  # 1c
-        self.click_relative(0.47, 0.71, after_sleep=0.01)  # 3c
+        self.click_relative(0.20, 0.71, after_sleep=0.1)  # 1c
+        self.click_relative(0.47, 0.71, after_sleep=0.1)  # 3c
         if step == 1:
-            self.click_relative(0.71, 0.71, after_sleep=0.01)  # 4c
+            self.click_relative(0.71, 0.71, after_sleep=0.1)  # 4c
         if step == 1:
             self.click_relative(0.895, 0.55, after_sleep=0.5)  # 滚动
             # self.log_debug('wait click set {}'.format(set_name))
@@ -125,7 +126,7 @@ class FiveToOneTask(BaseCombatTask):
                     self.click_box(choice, after_sleep=0.01)
                     break
         self.click_relative(0.81, 0.84, after_sleep=0.5)
-        while True:
+        for _ in range(100):
             self.click_relative(0.26, 0.91, after_sleep=0.5)  # 全选
             self.click_relative(0.78, 0.9, after_sleep=1)
             if not self.claim_handled:
@@ -140,3 +141,5 @@ class FiveToOneTask(BaseCombatTask):
             self.wait_ocr(match="获得声骸", box="top", raise_if_not_found=True, settle_time=1)
             self.click_relative(0.53, 0.05, after_sleep=0.5)
             self.click_relative(0.68, 0.91, after_sleep=0.5)  # 批量融合
+        else:
+            raise RuntimeError(f'FiveToOneTask exceeded 100 merge rounds in {set_name}')

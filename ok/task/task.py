@@ -11,7 +11,7 @@ from ok.core.notifications import alert_error
 from ok.feature.Box import find_boxes_by_name, find_boxes_within_boundary, Box, find_box_by_name, relative_box, \
     sort_boxes, find_highest_confidence_box
 from ok.feature.FeatureSet import adjust_coordinates, resize_image, scale_box, join_list_elements
-from ok.task.exceptions import HotkeyConfigException
+from ok.task.exceptions import FinishedException, HotkeyConfigException, TaskDisabledException
 from ok.util.color import calculate_color_percentage
 from ok.util.config import Config
 from ok.util.explorer import reveal_in_explorer
@@ -220,11 +220,11 @@ class ExecutorOperation:
         self.executor.interaction.mouse_down(x, y, name=name, key=key)
 
     def mouse_up(self, name=None, key="left"):
+        self.executor.interaction.mouse_up(key=key)
         communicate.emit_draw_box("mouse_up",
                                   self.box_of_screen(0.5, 0.5, width=0.01, height=0.01, name="mouse_up", confidence=-1),
                                   "green")
-        self.executor.interaction.mouse_up(key=key)
-        self.executor.reset_scene()
+        self.executor.reset_scene(check_enabled=False)
 
     def swipe_relative(self, from_x, from_y, to_x, to_y, duration=0.5, settle_time=0):
         """
@@ -510,8 +510,8 @@ class ExecutorOperation:
 
     def send_key_up(self, key, after_sleep=0):
         key = self.validate_key(key)
-        self.executor.reset_scene()
         self.executor.interaction.send_key_up(key)
+        self.executor.reset_scene(check_enabled=False)
         if after_sleep > 0:
             self.sleep(after_sleep)
 
@@ -1057,10 +1057,14 @@ class BaseTask(OCR):
 
     def run_task_by_class(self, cls):
         task = self.get_task_by_class(cls)
+        if task is None:
+            raise ValueError(f'Task not registered: {cls}')
         old_info = task.info
         task.info = self.info
         try:
             task.run()
+        except (TaskDisabledException, FinishedException):
+            raise
         except Exception as e:
             self.log_error(f'run_task_by_class {cls}', e)
             raise

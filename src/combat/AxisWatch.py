@@ -63,8 +63,10 @@ def start_enable_watch(task, logger=None):
                         logger.info('auto combat re-enabled -> opener re-armed')
                 was_on = now_on
                 time.sleep(ENABLE_POLL_INTERVAL)
-            except Exception:
-                return
+            except Exception as e:
+                if logger:
+                    logger.warning(f'AxisWatch enable watch error: {e}')
+                time.sleep(ENABLE_POLL_INTERVAL)
 
     threading.Thread(target=watch, name='coco_ww_enable_watch', daemon=True).start()
 
@@ -123,7 +125,11 @@ def start_f_watch(task, logger=None):
                         logger.info('physical F pressed, opener re-armed')
                 was_down = down
                 time.sleep(F_POLL_INTERVAL)
-            except Exception:
-                return
+            except Exception as e:
+                now = time.time()
+                if logger and now - last_log >= F_LOG_DEBOUNCE:
+                    last_log = now
+                    logger.warning(f'AxisWatch F watch error: {e}')
+                time.sleep(F_POLL_INTERVAL)
 
     threading.Thread(target=watch, name='coco_ww_f_watch', daemon=True).start()

@@ -9,6 +9,7 @@ import numpy as np
 from ok import Logger, Config
 from ok import color_range_to_bound
 from ok import safe_get
+from ok.task.exceptions import FinishedException, TaskDisabledException
 from src import text_white_color
 from src.char import BaseChar
 from src.char.BaseChar import SwitchPriority, dot_color  # noqa
@@ -185,23 +186,26 @@ class BaseCombatTask(CombatCheck):
         """
         start = time.time()
         animation_start = 0
-        while time.time() - start < total_wait:
-            if check_function():
-                if animation_start > 0:
-                    self._in_liberation = False
-                    logger.debug(f'animation ended')
-                    return
-                else:
-                    if time.time() - start > enter_animation_wait:
-                        logger.info(f'send_key_and_wait_animation failed to enter animation')
+        try:
+            while time.time() - start < total_wait:
+                if check_function():
+                    if animation_start > 0:
+                        self.in_liberation = False
+                        logger.debug(f'animation ended')
                         return
-                    logger.debug(f'animation not started send key {key}')
-                    self.send_key(key, after_sleep=0.1)
-            else:
-                if animation_start == 0:
-                    animation_start = time.time()
-                    logger.debug(f'animation started: {animation_start}')
-                self._in_liberation = True
+                    else:
+                        if time.time() - start > enter_animation_wait:
+                            logger.info(f'send_key_and_wait_animation failed to enter animation')
+                            return
+                        logger.debug(f'animation not started send key {key}')
+                        self.send_key(key, after_sleep=0.1)
+                else:
+                    if animation_start == 0:
+                        animation_start = time.time()
+                        logger.debug(f'animation started: {animation_start}')
+                    self.in_liberation = True
+        finally:
+            self.in_liberation = False
             self.next_frame()
         logger.info(f'send_key_and_wait_animation timed out {key}')
 
@@ -334,6 +338,8 @@ class BaseCombatTask(CombatCheck):
             self.revive_at_tower_and_heal()
             logger.info(f'revive_action success')
             return True
+        except (TaskDisabledException, FinishedException):
+            raise
         except Exception as e:
             logger.error(f'revive_action failed', e)
             return False
@@ -459,6 +465,9 @@ class BaseCombatTask(CombatCheck):
         self._abyss_timer_value = None
         self._relock_at = 0.0  # 上一次补锁的时刻(keep_target_locked)
         self._over_looked = 0.0  # 上一次在宏按键前看打完没有的时刻(stop_after_fight)
+        self._result_seen = False
+        self._team_change_streak = 0
+        self._team_change_sig = None
         return super().do_reset_to_false()
 
     def do_check_in_combat(self, target):
@@ -699,6 +708,7 @@ class BaseCombatTask(CombatCheck):
             wait_combat_time (int, optional): 等待进入战斗状态的超时时间 (秒)。默认为 200。
             raise_if_not_found (bool, optional): 如果未找到战斗状态是否抛出异常。默认为 True。
         """
+        result = None
         if wait_combat_time > 0:
             result = self.wait_combat(target=target, time_out=wait_combat_time, raise_if_not_found=raise_if_not_found)
         if self.switch_healer_enabled():
@@ -1104,6 +1114,10 @@ class BaseCombatTask(CombatCheck):
             if char:
                 char.reset_state()
         self._result_seen = False
+        self._abyss_combat_active = False
+        self._abyss_force_combat_until = 0
+        self.in_liberation = False
+        self.esc_count = 0
 
     def at_result(self):
         """自动打本(任务写了 fight_over)这一局打完、已经在结算页上了: 见过结算页(stop_at_result), 或者队伍 HUD 不在了。"""
@@ -1197,6 +1211,8 @@ class BaseCombatTask(CombatCheck):
         try:
             if self.frame is None:
                 return False
+        except (TaskDisabledException, FinishedException):
+            raise
         except Exception:
             return False
         chars = getattr(self, 'chars', None) or ()
@@ -1664,6 +1680,8 @@ class BaseCombatTask(CombatCheck):
         for i in range(len(self.chars)):
             char_index = i + 1
             char = self.chars[i]
+            if char is None:
+                continue
             if not char.is_current_char and char.ring_index >= 0 and not char._liberation_available:
                 box = self.get_box_by_name("lib_mark_char_{}".format(char_index))
                 match = self.find_one(lib_ready_templates[char.ring_index], box=box, threshold=0.8)

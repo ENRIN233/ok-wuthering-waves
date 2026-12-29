@@ -54,15 +54,20 @@ class MergeEchoTask(BaseWWTask):
         self.merge_echoes()
 
     def has_discard_merge_dialog(self):
-        return bool(self.find_one([
+        if not self.find_one([
             Labels.cancel_button_hcenter_vcenter,
             Labels.cancel_button_highlight_hcenter_vcenter,
-        ]))
+        ]):
+            return False
+        return bool(self.ocr(0.25, 0.30, 0.75, 0.65, match=re.compile(r'废弃|廢棄|融合|discard|merge', re.I)))
 
     def merge_echoes(self):
         self.open_merge_page()
-        while self.merge_full_batch():
-            pass
+        for _ in range(200):
+            if not self.merge_full_batch():
+                break
+        else:
+            raise RuntimeError('MergeEchoTask exceeded 200 batches without finishing')
 
         self.ensure_main()
 
@@ -88,7 +93,7 @@ class MergeEchoTask(BaseWWTask):
             self.log_info(self.tr('All full batches of discarded Echoes have been merged.'))
             return False
 
-        self.click_relative(0.782, 0.910)
+        self.click_relative(0.782, 0.910, after_sleep=0.5)
         self.wait_click_skip_dialog_confirm()
         self.sleep(3)
         self.click_relative(0.496, 0.972, after_sleep=1, hcenter=True)

@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## v4.0.1 (2026-12-29)
+- 正式リリース：`4.0.1-beta.1`〜`4.0.1-beta.3` を統合し、**31 ファイル**にわたる 3 バッチの挙動コード監査修正を収録（CI ポータブルパッケージをビルド）：基盤（`task.py`/`TaskExecutor.py`/`BaseWWTask.py`/`BaseCombatTask.py`/`CombatCheck.py`/`AxisWatch.py`）で `reset_scene(check_enabled=False)` 前のキー/マウス解放、`sys.exit(0)` の `FinishedException()` 置換、一時停止再開符号・タイムアウト修正、移動/メニュー操作の `try...finally` 徹底（`do_walk_to_box` の `Dodge Key` 誤解放修正）、月額カード/`ensure_main()`/熊音骸二重 `esc` 制限/`AxisWatch` 例外耐性を強化；日常/周回/音骸（12 ファイル）で `try_click_skip`/`GardenTask`/`TacetTask`/`EnhanceEchoTask`/`MergeEchoTask`/`FiveToOneTask`/`FarmEchoTask`/`FarmMapTask` の上限・ガード追加、`ChangeEchoTask` の `TypeError`、`RedeemCodeTask`、スタミナ判定、`DailyTask` 古いモンキーパッチ撤去を実施；エンドコンテンツ/複数アカウント/トリガー/キャラ（13 ファイル）で `TaskDisabledException` 伝播と `load_chars()`、`MatrixTask`/`WastesTask`/`MultiAccountDailyTask`/`MouseResetTask`（待機時 `4Hz`）、`BaseChar`/`Zani`/`Carlotta`/`Changli`/`Augusta`/`Phoebe`/`ShoreKeeper` のキー張り付き・無限ループを修正；あわせて `ensure_main()` 無限 `ESC` 防止＆HUD 診断、15 秒警告「今後表示しない」、GitHub ホスト別キャッシュ＆Web 版 Releases フォールバックを含みます。
+
 ## 4.0.1-beta.3 (2026-12-29)
 - GitHub プラグインの Web 版 Releases フォールバック＆ホスト別ルートキャッシュ ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`_prefer_direct` を `_prefer_direct_by_host` へ変更して `api.github.com` と `github.com` の経路キャッシュを分離；API がプロキシ `403` 制限や直連タイムアウト時は `releases/latest`（`allow_redirects=False`）→ `releases/expanded_assets/<tag>`（プレリリース `/releases` HTML フォールバック＆大小文字無視対応）へ自動切替；API/Web タイムアウトを `(6, 12)`/`(6, 15)` へ短縮し、`10054` 瞬断リトライと不要な `403` リトライ抑止を実装（`Ryshcyn/ok-cube-duel` `1.2.5` 実網検証済み）。
 

@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## v4.0.1 (2026-12-29)
+- 正式版發布：彙總 `4.0.1-beta.1`～`4.0.1-beta.3` 並整合 **31 個程式碼檔案**的三批行為程式碼全面排查修復（觸發 GitHub Actions CI 建置可攜包）：核心底座（`task.py`/`TaskExecutor.py`/`BaseWWTask.py`/`BaseCombatTask.py`/`CombatCheck.py`/`AxisWatch.py`）改為先釋放按鍵再 `reset_scene(check_enabled=False)`、以 `FinishedException()` 取代 `sys.exit(0)`、修復暫停符號反寫與超時邊界、為移動/開選單補全 `try...finally`（修正 `do_walk_to_box` 誤抬 `Dodge Key`）、加固月卡/秘境/`ensure_main()`/熊聲骸雙 `esc` 門控與 `AxisWatch` 守護執行緒；日常/刷本/聲骸（12 檔）為 `try_click_skip`/`GardenTask`/`TacetTask`/`EnhanceEchoTask`/`MergeEchoTask`/`FiveToOneTask`/`FarmEchoTask`/`FarmMapTask` 加上限與守衛、修復 `ChangeEchoTask` `TypeError`、`RedeemCodeTask`、`TacetTask`/`DomainTask` 體力判斷並移除 `DailyTask` 過期猴子補丁；自動打本/多帳號/觸發器/角色（13 檔）補齊 `TaskDisabledException` 透傳與 `load_chars()`、修復 `MatrixTask`/`WastesTask`/`MultiAccountDailyTask`/`MouseResetTask`（背景降頻 `4Hz`）及 `BaseChar`/`Zani`/`Carlotta`/`Changli`/`Augusta`/`Phoebe`/`ShoreKeeper` 卡鍵與無上限迴圈；並整合 `ensure_main()` 防無限 `ESC` 守衛與診斷、15 秒外掛提示可選「不再提示」及 GitHub 按網域路由快取與網頁版 Releases 自動回退。
+
 ## 4.0.1-beta.3 (2026-12-29)
 - GitHub 外掛網頁版 Releases 自動回退與按網域獨立路由快取測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：將全域 `_prefer_direct` 改為 `_prefer_direct_by_host`，避免 `api.github.com` 與 `github.com` 路由互擾；當 API 同時遭遇代理 `403` 限流與直連逾時時，自動改走 `releases/latest`（`allow_redirects=False`）→ `releases/expanded_assets/<tag>`（含預發布 `/releases` HTML 回退與不分大小寫比對）繞開 API 限流；收緊 API/網頁逾時至 `(6, 12)`/`(6, 15)`、支援單次 `10054` 重試並略過多餘 `403` 重試（實網驗證 `Ryshcyn/ok-cube-duel` `1.2.5` 下載通過）。
 

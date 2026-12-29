@@ -80,7 +80,7 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
             else:
                 open_entry()
                 current, back_up, total = self.get_stamina()
-            if total < self.stamina_once:
+            if total < self.stamina_once or (must_use <= 0 and current < self.stamina_once):
                 self.not_enough_stamina()
                 return stamina_spent
 
@@ -91,6 +91,7 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
             else:
                 enter_tacet()
             self.click_team_challenge()
+            claim_miss_retries = 0
             while True:
                 self.wait_in_team_and_world(time_out=120)
                 try:
@@ -107,9 +108,13 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
                 self.pick_f(handle_claim=False)
                 self.sleep(2)
                 if not self.has_claim_stamina():
+                    claim_miss_retries += 1
+                    if claim_miss_retries >= 3:
+                        raise RuntimeError('TacetTask: claim stamina dialog did not appear after 3 retries')
                     self.esc_cancel()
                     self.log_info(self.tr('is not claim treasure, restart challenge'))
                     continue
+                claim_miss_retries = 0
                 can_continue, used = self.use_stamina(once=self.stamina_once, must_use=must_use)
                 stamina_spent += used
                 self.info_incr('used stamina', used)

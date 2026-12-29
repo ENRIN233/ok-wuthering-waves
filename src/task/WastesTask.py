@@ -72,7 +72,7 @@ START_BOX = (0.70, 0.88, 0.95, 0.96)  # 右下「开启挑战」「再次挑战�
 RESULT_BOX = (0.05, 0.05, 0.95, 0.95)
 RESULT_TEXT = re.compile(r'挑战成功|挑戰成功|挑战失败|挑戰失敗|挑战结束|挑戰結束|本次积分|本次積分|结算|結算|时间耗尽|時間耗盡')
 RETURN_TEXT = re.compile(r'^\s*(返回|确认|確認|确定|確定|返回海墟|返回海域|返回地图|离开|離開)\s*$')
-DESTRUCTIVE_TEXT = re.compile(r'重置|清空|清除|放弃|放棄')
+DESTRUCTIVE_TEXT = re.compile(r'重置|清空|清除|放弃|放棄|重新挑战|重新挑戰')
 WORSE_TEXT = re.compile(r'低于|低於|不如|少于|少於|较低|較低')
 # 场内 esc 弹的「退出确认」(12-21 实机截图): 「返回海墟」清空当前进度并结束挑战, 「重新挑战」重新开启本轮挑战
 EXIT_TITLE = re.compile(r'退出确认|退出確認')
@@ -151,8 +151,10 @@ class WastesTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
     _over_checked = 0.0
 
     def keep_new_record(self, text):
-        """海墟问不问覆盖、框长什么样还没见过: 字上说这次更差才不覆盖(深塔是数印记)。"""
-        return not WORSE_TEXT.search(text)
+        """海墟覆盖弹窗版式未确认前默认保留原记录，仅在明确写着更高/新纪录时才覆盖。"""
+        if WORSE_TEXT.search(text or ''):
+            return False
+        return bool(re.search(r'高于|高於|超过|超過|新[纪紀]录|新[纪紀]錄|更高', text or ''))
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -925,8 +927,11 @@ class WastesTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
                 self.log_info('换队了(上半打完过图到下半)')
                 self.chars = [None, None, None]
                 self.reset_fallen()
+                self.load_chars()
                 note_program_f_press(self, pressed=False)  # 下半的持宏队伍从启动轴第一格开始(没按 F, 不用等怪)
                 self.lock_first_target()
+                if self.get_current_char() is None:
+                    self.sleep(0.5)
                 continue
             except CharDeadException as e:
                 self.log_info('有角色倒下')

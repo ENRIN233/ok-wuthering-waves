@@ -125,12 +125,17 @@ class EnhanceEchoTask(BaseWWTask, FindFeature):
                         raise Exception(self.tr('Enable simultaneous tuning in enhancement settings!'))
                     else:
                         raise Exception(self.tr('Cannot find Enhance and Tune!'))
-                while handle := self.wait_ocr(0.24, 0.18, 0.75, 0.98,
-                                              match=[re.compile('不再提示'), '调谐成功', re.compile('点击任')],
-                                              time_out=2):
-                    if handle[0].name in ['本次登录不再提示', '本次登入不再提示']:
-                        self.click_skip_dialog_confirm()
-                    elif handle[0].name in ['点击任意位置返回', '调谐成功']:
+                for _ in range(10):
+                    handle = self.wait_ocr(0.24, 0.18, 0.75, 0.98,
+                                           match=[re.compile('不再提示'), '调谐成功', re.compile('点击任')],
+                                           time_out=2)
+                    if not handle:
+                        break
+                    name = handle[0].name
+                    if '不再提示' in name:
+                        if not self.click_skip_dialog_confirm():
+                            self.click(handle, after_sleep=0.5)
+                    elif '点击任' in name or '调谐成功' in name:
                         self.click(handle, after_sleep=1)
                     else:
                         self.sleep(0.5)
@@ -165,10 +170,11 @@ class EnhanceEchoTask(BaseWWTask, FindFeature):
         paired_stats = []
         unmatched_values = values.copy()
         alternate = self.config.get('Alternate Substats')
-        # Recheck the first slot on every upgrade so a previously rejected group
-        # cannot become eligible when a later stat is revealed.
-        if alternate:
-            properties = sorted(properties, key=lambda prop: prop.y)
+        # Always sort by y so order-dependent rules never depend on arbitrary OCR box order.
+        properties = sorted(properties, key=lambda prop: prop.y)
+        if len(values) < len(properties):
+            self.log_warning(f'EnhanceEchoTask: OCR value count mismatch ({len(values)} < {len(properties)}), keep echo safely')
+            return True
         for prop in properties:
             matched_val_text = "0"
             if unmatched_values:

@@ -397,70 +397,75 @@ class BaseChar:
             the_time_out = SKILL_TIME_OUT
         else:
             the_time_out = time_out
-        while True:
-            if time.time() - start > the_time_out:
-                self.task.in_liberation = False
-                if the_time_out == 0:
-                    self.alert_skill_failed()
-                break
-            elif self.task.in_liberation and time.time() - start > 6:
-                self.task.in_liberation = False
-                break
-            if has_animation:
-                if not self.task.in_team()[0]:
-                    self.task.in_liberation = True
-                    now = time.time()
-                    if animation_start == 0:
-                        animation_start = now
-                    the_time_out = SKILL_TIME_OUT
-                    if now - resonance_click_time > 6:
-                        self.task.in_liberation = False
-                        self.logger.error(f'resonance animation too long, breaking')
-                    if (click_f and now - animation_start >= animation_min_duration
-                            and now - last_f_click >= 0.1):
-                        self.task.send_key('f')
-                        last_f_click = now
-                    self.task.next_frame()
-                    self.check_combat()
-                    continue
-                elif self.task.in_liberation:
+        try:
+            while True:
+                if time.time() - start > the_time_out:
                     self.task.in_liberation = False
-                    self.logger.debug(f'click_resonance animated break')
+                    if time_out == 0:
+                        self.alert_skill_failed()
                     break
+                elif self.task.in_liberation and time.time() - start > 6:
+                    self.task.in_liberation = False
+                    break
+                if has_animation:
+                    if not self.task.in_team()[0]:
+                        self.task.in_liberation = True
+                        now = time.time()
+                        if animation_start == 0:
+                            animation_start = now
+                        the_time_out = SKILL_TIME_OUT
+                        if resonance_click_time > 0 and now - resonance_click_time > 6:
+                            self.task.in_liberation = False
+                            self.logger.error(f'resonance animation too long, breaking')
+                            break
+                        if (click_f and now - animation_start >= animation_min_duration
+                                and now - last_f_click >= 0.1):
+                            self.task.send_key('f')
+                            last_f_click = now
+                        self.task.next_frame()
+                        self.check_combat()
+                        continue
+                    elif self.task.in_liberation:
+                        self.task.in_liberation = False
+                        self.logger.debug(f'click_resonance animated break')
+                        break
 
-            self.check_combat()
-            now = time.time()
-            if not self.resonance_available() and (
-                    not has_animation or now - start > animation_min_duration):
-                self.logger.debug(f'click_resonance not available break')
-                break
-            if (time_out == 0 and not has_animation and resonance_click_time != 0
-                    and now - resonance_click_time > RESONANCE_STILL_READY_TIME_OUT):
-                # The icon still reads as ready after pressing (a skill with charges, a
-                # follow-up form, or a press the game ignored). Waiting out
-                # SKILL_TIME_OUT here kept characters on field for 15s+.
-                self.logger.info(f'click_resonance still available '
-                                 f'{now - resonance_click_time:.1f}s after first press, stop')
-                break
-            self.logger.debug(f'click_resonance resonance_available click')
+                self.check_combat()
+                now = time.time()
+                if not self.resonance_available() and (
+                        not has_animation or now - start > animation_min_duration):
+                    self.logger.debug(f'click_resonance not available break')
+                    break
+                if (time_out == 0 and not has_animation and resonance_click_time != 0
+                        and now - resonance_click_time > RESONANCE_STILL_READY_TIME_OUT):
+                    # The icon still reads as ready after pressing (a skill with charges, a
+                    # follow-up form, or a press the game ignored). Waiting out
+                    # SKILL_TIME_OUT here kept characters on field for 15s+.
+                    self.logger.info(f'click_resonance still available '
+                                     f'{now - resonance_click_time:.1f}s after first press, stop')
+                    break
+                self.logger.debug(f'click_resonance resonance_available click')
 
-            if now - last_click > 0.1:
-                if send_click and last_op == 'resonance':
-                    self.task.click()
-                    last_op = 'click'
-                    continue
-                if self.resonance_available():
-                    if resonance_click_time == 0:
-                        clicked = True
-                        resonance_click_time = now
-                        self.record_resonance_use()
-                    last_op = 'resonance'
-                    self.send_resonance_key()
-                    if has_animation:  # sleep if there will be an animation like Jinhsi
-                        self.sleep(0.2, check_combat=False)
-                last_click = now
-            self.task.next_frame()
-        self.task.in_liberation = False
+                if now - last_click > 0.1:
+                    if send_click and last_op == 'resonance':
+                        self.task.click()
+                        last_op = 'click'
+                        last_click = now
+                        self.task.next_frame()
+                        continue
+                    if self.resonance_available():
+                        if resonance_click_time == 0:
+                            clicked = True
+                            resonance_click_time = now
+                            self.record_resonance_use()
+                        last_op = 'resonance'
+                        self.send_resonance_key()
+                        if has_animation:  # sleep if there will be an animation like Jinhsi
+                            self.sleep(0.2, check_combat=False)
+                    last_click = now
+                self.task.next_frame()
+        finally:
+            self.task.in_liberation = False
         if clicked:
             self.sleep(post_sleep)
         duration = time.time() - resonance_click_time if resonance_click_time != 0 else 0
@@ -498,8 +503,10 @@ class BaseChar:
             check_fun = self.is_forte_full
         if check_fun():
             self.task.mouse_down()
-            success = self.task.wait_until(lambda: not check_fun(), time_out=2)
-            self.task.mouse_up()
+            try:
+                success = self.task.wait_until(lambda: not check_fun(), time_out=2)
+            finally:
+                self.task.mouse_up()
             self.sleep(0.05)
             return success
 
@@ -654,30 +661,33 @@ class BaseChar:
                     if self.task.wait_until(lambda: not self.task.in_team()[0], time_out=0.1):
                         self.task.in_liberation = True
                         self.logger.debug(f'not in_team successfully casted liberation')
+                        break
                 if not self.task.in_liberation:
                     return False
         start = time.time()
         last_f_click = 0
-        while not self.task.in_team()[0]:
-            self.task.in_liberation = True
-            if not clicked:
-                clicked = True
-            if send_click:
-                self.click(interval=0.1)
-            now = time.time()
-            if (click_f and now - start >= animation_min_duration
-                    and now - last_f_click >= 0.1):
-                self.task.send_key('f')
-                last_f_click = now
-            if now - start > 7:
-                self.task.in_liberation = False
-                self.task.raise_not_in_combat('too long a liberation, the boss was killed by the liberation')
-            self.task.stop_after_fight()  # 自动打本: 大招打死了 Boss, 结算页出来了就不等满 7 秒
-            self.task.next_frame()
+        try:
+            while not self.task.in_team()[0]:
+                self.task.in_liberation = True
+                if not clicked:
+                    clicked = True
+                if send_click:
+                    self.click(interval=0.1)
+                now = time.time()
+                if (click_f and now - start >= animation_min_duration
+                        and now - last_f_click >= 0.1):
+                    self.task.send_key('f')
+                    last_f_click = now
+                if now - start > 7:
+                    self.task.in_liberation = False
+                    self.task.raise_not_in_combat('too long a liberation, the boss was killed by the liberation')
+                self.task.stop_after_fight()  # 自动打本: 大招打死了 Boss, 结算页出来了就不等满 7 秒
+                self.task.next_frame()
+        finally:
+            self.task.in_liberation = False
         duration = time.time() - start
         self.add_freeze_duration(start, duration)
         self.record_liberation_use()
-        self.task.in_liberation = False
         self._liberation_available = False
         if clicked:
             self.logger.info(f'click_liberation end {duration}')
@@ -910,12 +920,15 @@ class BaseChar:
         """
         if direction_key is not None:
             self.task.send_key_down(direction_key)
-            self.task.next_frame()
-        start = time.time()
-        while time.time() - start < duration:
-            self.task.click(interval=interval, key="right")
-        if direction_key is not None:
-            self.task.send_key_up(direction_key)
+        try:
+            if direction_key is not None:
+                self.task.next_frame()
+            start = time.time()
+            while time.time() - start < duration:
+                self.task.click(interval=interval, key="right")
+        finally:
+            if direction_key is not None:
+                self.task.send_key_up(direction_key)
 
     def normal_attack(self):
         """执行一次普通攻击。"""
@@ -932,8 +945,10 @@ class BaseChar:
         self.check_combat()
         self.logger.debug('heavy attack start')
         self.task.mouse_down()
-        self.sleep(duration)
-        self.task.mouse_up()
+        try:
+            self.sleep(duration)
+        finally:
+            self.task.mouse_up()
         self.sleep(0.01)
         self.logger.debug('heavy attack end')
 

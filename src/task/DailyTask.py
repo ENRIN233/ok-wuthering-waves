@@ -164,9 +164,6 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         if farm_all_nests or farm_daily_echo:
             nightmare_task = self.get_task_by_class(NightmareNestTask)
             try:
-                if not tacet_farmed:
-                    # Keep the guidebook open for the daily reward claim.
-                    nightmare_task.ensure_main = lambda *args, **kwargs: None
                 if farm_all_nests:
                     self.log_debug('Auto Farm all Nightmare Nest')
                     self.run_task_by_class(NightmareNestTask)
@@ -179,9 +176,6 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
                 self.log_error(self.tr('NightmareNestTask Failed'), e)
                 self.screenshot('NightmareNestTask')
                 self.ensure_main(time_out=180)
-            finally:
-                if not tacet_farmed:
-                    nightmare_task.__dict__.pop('ensure_main', None)
 
         if not tacet_farmed:
             self.claim_daily()

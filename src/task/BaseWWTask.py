@@ -9,6 +9,7 @@ import numpy as np
 from ok import BaseTask, Logger, find_boxes_by_name, og, find_color_rectangles, mask_white, Box
 from ok import CannotFindException
 from ok.core.events import communicate
+from ok.task.exceptions import FinishedException, TaskDisabledException
 import cv2
 
 from src import cloud_compat
@@ -187,8 +188,8 @@ class BaseWWTask(BaseTask):
     def set_check_monthly_card(self, next_day=False):
         if self.monthly_card_config.get('Check Monthly Card'):
             now = datetime.now()
-            hour = self.monthly_card_config.get('Monthly Card Time')
-            # Calculate the next 4 o'clock in the morning
+            hour = int(self.monthly_card_config.get('Monthly Card Time')) % 24
+            # Calculate the next check time (normalizing 24 -> 0)
             next_four_am = now.replace(hour=hour, minute=0, second=0, microsecond=0)
             if now >= next_four_am or next_day:
                 next_four_am += timedelta(days=1)
@@ -250,42 +251,42 @@ class BaseWWTask(BaseTask):
         last_direction = None
         start = time.time()
         no_echo_start = 0
-        while time.time() - start < time_out:
-            self.next_frame()
-            if self.pick_f():
-                self.log_debug('pick echo success')
-                self._stop_last_direction(last_direction)
-                return True
-            if self.in_combat():
-                self.log_debug('pick echo has_target return fail')
-                self._stop_last_direction(last_direction)
-                return False
-            echos = self.find_echos(threshold=echo_threshold)
-            if not echos:
-                if no_echo_start == 0:
-                    no_echo_start = time.time()
-                elif time.time() - no_echo_start > 3:
-                    self.log_debug(f'walk front to_echo, no echos found, break')
-                    break
-                next_direction = 'w'
-            else:
-                no_echo_start = 0
-                echo = echos[0]
-                center_distance = echo.center()[0] - self.width_of_screen(0.5)
-                threshold = 0.05 if not last_direction else 0.15
-                if abs(center_distance) < self.height_of_screen(threshold):
-                    if echo.y + echo.height > self.height_of_screen(0.65):
-                        next_direction = 's'
-                    else:
-                        next_direction = 'w'
-                elif center_distance > 0:
-                    next_direction = 'd'
+        try:
+            while time.time() - start < time_out:
+                self.next_frame()
+                if self.pick_f():
+                    self.log_debug('pick echo success')
+                    return True
+                if self.in_combat():
+                    self.log_debug('pick echo has_target return fail')
+                    return False
+                echos = self.find_echos(threshold=echo_threshold)
+                if not echos:
+                    if no_echo_start == 0:
+                        no_echo_start = time.time()
+                    elif time.time() - no_echo_start > 3:
+                        self.log_debug(f'walk front to_echo, no echos found, break')
+                        break
+                    next_direction = 'w'
                 else:
-                    next_direction = 'a'
-            last_direction = self._walk_direction(last_direction, next_direction)
-            if update_function is not None:
-                update_function()
-        self._stop_last_direction(last_direction)
+                    no_echo_start = 0
+                    echo = echos[0]
+                    center_distance = echo.center()[0] - self.width_of_screen(0.5)
+                    threshold = 0.05 if not last_direction else 0.15
+                    if abs(center_distance) < self.height_of_screen(threshold):
+                        if echo.y + echo.height > self.height_of_screen(0.65):
+                            next_direction = 's'
+                        else:
+                            next_direction = 'w'
+                    elif center_distance > 0:
+                        next_direction = 'd'
+                    else:
+                        next_direction = 'a'
+                last_direction = self._walk_direction(last_direction, next_direction)
+                if update_function is not None:
+                    update_function()
+        finally:
+            self._stop_last_direction(last_direction)
 
     def _walk_direction(self, last_direction, next_direction):
         if next_direction != last_direction:
@@ -320,73 +321,75 @@ class BaseWWTask(BaseTask):
         running = False
         last_target = None
         centered = False
-        while time.time() - start < time_out:
-            self.next_frame()
-            if end_condition:
-                ended = end_condition()
-                if ended:
-                    logger.info(f'do_walk_to_box ended {ended}')
-                    break
-            treasure_icon = find_function()
-            if isinstance(treasure_icon, list):
-                if len(treasure_icon) > 0:
-                    treasure_icon = treasure_icon[0]
+        try:
+            while time.time() - start < time_out:
+                self.next_frame()
+                if end_condition:
+                    ended = end_condition()
+                    if ended:
+                        logger.info(f'do_walk_to_box ended {ended}')
+                        break
+                treasure_icon = find_function()
+                if isinstance(treasure_icon, list):
+                    if len(treasure_icon) > 0:
+                        treasure_icon = treasure_icon[0]
+                    else:
+                        treasure_icon = None
+                if treasure_icon:
+                    last_target = treasure_icon
+                if last_target is None:
+                    next_direction = self.opposite_direction(last_direction)
+                    self.log_info(self.tr('find_function not found, change to opposite direction'))
                 else:
-                    treasure_icon = None
-            if treasure_icon:
-                last_target = treasure_icon
-            if last_target is None:
-                next_direction = self.opposite_direction(last_direction)
-                self.log_info(self.tr('find_function not found, change to opposite direction'))
-            else:
-                x, y = last_target.center()
-                y = max(0, y - self.height_of_screen(y_offset))
-                x_abs = abs(x - self.width_of_screen(0.5))
-                threshold = 0.04 if not last_direction else x_threshold
-                centered = centered or x_abs <= self.width_of_screen(threshold)
-                if not centered:
-                    if x > self.width_of_screen(0.5):
-                        next_direction = 'd'
+                    x, y = last_target.center()
+                    y = max(0, y - self.height_of_screen(y_offset))
+                    x_abs = abs(x - self.width_of_screen(0.5))
+                    threshold = 0.04 if not last_direction else x_threshold
+                    centered = centered or x_abs <= self.width_of_screen(threshold)
+                    if not centered:
+                        if x > self.width_of_screen(0.5):
+                            next_direction = 'd'
+                        else:
+                            next_direction = 'a'
                     else:
-                        next_direction = 'a'
+                        if last_direction == 's':
+                            center = 0.45
+                        elif last_direction == 'w':
+                            center = 0.6
+                        else:
+                            center = 0.5
+                        if y > self.height_of_screen(center):
+                            next_direction = 's'
+                        else:
+                            next_direction = 'w'
+                if next_direction != last_direction:
+                    if last_direction:
+                        self.send_key_up(last_direction)
+                        self.sleep(0.001)
+                    last_direction = next_direction
+                    if next_direction:
+                        self.send_key_down(next_direction)
+                if running:
+                    if not self.find_one('on_the_wall', threshold=0.7):
+                        self.log_info(self.tr('not on the wall, stop running'))
+                        self.mouse_up(key='right')
+                        running = False
                 else:
-                    if last_direction == 's':
-                        center = 0.45
-                    elif last_direction == 'w':
-                        center = 0.6
-                    else:
-                        center = 0.5
-                    if y > self.height_of_screen(center):
-                        next_direction = 's'
-                    else:
-                        next_direction = 'w'
-            if next_direction != last_direction:
-                if last_direction:
-                    self.send_key_up(last_direction)
-                    self.sleep(0.001)
-                last_direction = next_direction
-                if next_direction:
-                    self.send_key_down(next_direction)
+                    if next_direction == 'w' and self.find_one('on_the_wall', threshold=0.7):
+                        self.log_info(self.tr('on the wall, start running'))
+                        running = True
+                        self.mouse_down(key='right')
+                        self.sleep(0.1)
+                if use_hook and next_direction == 'w':
+                    if self.find_one('tool_teleport', 0.75):
+                        self.send_key(self.key_config['Tool Key'])
+                        self.sleep(3)
+                        continue
+        finally:
+            if last_direction:
+                self.send_key_up(last_direction)
             if running:
-                if not self.find_one('on_the_wall', threshold=0.7):
-                    self.log_info(self.tr('not on the wall, stop running'))
-                    self.mouse_up(key='right')
-            else:
-                if next_direction == 'w' and self.find_one('on_the_wall', threshold=0.7):
-                    self.log_info(self.tr('on the wall, start running'))
-                    running = True
-                    self.mouse_down(key='right')
-                    self.sleep(0.1)
-            if use_hook and next_direction == 'w':
-                if self.find_one('tool_teleport', 0.75):
-                    self.send_key(self.key_config['Tool Key'])
-                    self.sleep(3)
-                    continue
-        if last_direction:
-            self.send_key_up(last_direction)
-            self.sleep(0.001)
-        if running:
-            self.send_key_up(self.key_config.get('Dodge Key'))
+                self.mouse_up(key='right')
         if not end_condition:
             return last_direction is not None
         else:
@@ -453,32 +456,35 @@ class BaseWWTask(BaseTask):
                              key=key)
 
     def check_for_monthly_card(self):
-        if not getattr(self, 'in_sleep_check', False) and self.should_check_monthly_card():
-            start = time.time()
-            logger.info(f'check_for_monthly_card start check')
-            if self.in_combat():
-                logger.info(f'check_for_monthly_card in combat return')
-                return time.time() - start
-            if self.in_team_and_world():
-                logger.info(f'check_for_monthly_card in team send sleep until monthly card popup')
-                monthly_card = self.wait_until(self.handle_monthly_card, time_out=120, raise_if_not_found=False)
-                logger.info(f'wait monthly card end {monthly_card}')
-                cost = time.time() - start
-                return cost
+        if (not getattr(self, 'in_sleep_check', False)
+                and not getattr(self, '_checking_monthly_card', False)
+                and self.should_check_monthly_card()):
+            self._checking_monthly_card = True
+            try:
+                start = time.time()
+                logger.info(f'check_for_monthly_card start check')
+                if hasattr(self, 'in_combat') and self.in_combat():
+                    logger.info(f'check_for_monthly_card in combat return')
+                    return time.time() - start
+                if self.in_team_and_world():
+                    logger.info(f'check_for_monthly_card in team send sleep until monthly card popup')
+                    monthly_card = self.wait_until(self.handle_monthly_card, time_out=120, raise_if_not_found=False)
+                    logger.info(f'wait monthly card end {monthly_card}')
+                    return time.time() - start
+            finally:
+                self._checking_monthly_card = False
         return 0
 
     def in_realm(self):
-        return not bool(getattr(self, 'treat_as_not_in_realm', False)) and self.find_one('illusive_realm_exit',
-                                                                                         threshold=0.7,
-                                                                                         frame_processor=convert_bw) and self.in_team() and not self.find_one(
-            'world_earth_icon', threshold=0.55,
-            frame_processor=convert_bw)
+        return (not bool(getattr(self, 'treat_as_not_in_realm', False))
+                and self.find_one('illusive_realm_exit', threshold=0.7, frame_processor=convert_bw)
+                and self.in_team()[0]
+                and not self.find_one('world_earth_icon', threshold=0.55, frame_processor=convert_bw))
 
     def in_world(self):
-        return self.find_one('world_earth_icon', threshold=0.55,
-                             frame_processor=convert_bw) and self.in_team() and not self.find_one('illusive_realm_exit',
-                                                                                                  threshold=0.7,
-                                                                                                  frame_processor=convert_bw)
+        return (self.find_one('world_earth_icon', threshold=0.55, frame_processor=convert_bw)
+                and self.in_team()[0]
+                and not self.find_one('illusive_realm_exit', threshold=0.7, frame_processor=convert_bw))
 
     def in_illusive_realm(self):
         return self.find_one('new_realm_4') and self.in_realm() and self.find_one('illusive_realm_menu', threshold=0.6)
@@ -580,17 +586,20 @@ class BaseWWTask(BaseTask):
         if time_out <= 0:
             return
         self.send_key_down(direction)
-        if running:
-            self.sleep(0.1)
-            self.mouse_down(key='right')
-        f_found = self.wait_until(
-            lambda: self.find_f_with_text(target_text=target_text) or (check_combat and self.in_combat()),
-            time_out=time_out,
-            raise_if_not_found=False)
-        self.send_key_up(direction)
-        if running:
-            self.sleep(0.1)
-            self.mouse_up(key='right')
+        mouse_held = False
+        try:
+            if running:
+                self.sleep(0.1)
+                self.mouse_down(key='right')
+                mouse_held = True
+            f_found = self.wait_until(
+                lambda: self.find_f_with_text(target_text=target_text) or (check_combat and self.in_combat()),
+                time_out=time_out,
+                raise_if_not_found=False)
+        finally:
+            self.send_key_up(direction)
+            if mouse_held:
+                self.mouse_up(key='right')
         if not f_found:
             if raise_if_not_found:
                 raise CannotFindException(self.tr('cant find the f to enter'))
@@ -604,24 +613,27 @@ class BaseWWTask(BaseTask):
         if time_out <= 0:
             return
         self.send_key_down(direction)
-        if running:
-            self.sleep(0.1)
-            logger.debug(f'run_until condiction {condiction} direction {direction}')
-            self.mouse_down(key='right')
-        start = time.time()
+        mouse_held = False
         result = None
-        while time.time() - start < time_out:
-            if result := condiction():
-                break
-            if target:
-                self.middle_click(interval=0.5)
-            self.sleep(0.02)
-        if result and post_walk:
-            self.sleep(post_walk)
-        self.send_key_up(direction)
-        if running:
-            self.sleep(0.1)
-            self.mouse_up(key='right')
+        try:
+            if running:
+                self.sleep(0.1)
+                logger.debug(f'run_until condiction {condiction} direction {direction}')
+                self.mouse_down(key='right')
+                mouse_held = True
+            start = time.time()
+            while time.time() - start < time_out:
+                if result := condiction():
+                    break
+                if target:
+                    self.middle_click(interval=0.5)
+                self.sleep(0.02)
+            if result and post_walk:
+                self.sleep(post_walk)
+        finally:
+            self.send_key_up(direction)
+            if mouse_held:
+                self.mouse_up(key='right')
 
         if raise_if_not_found and not result:
             raise Exception(self.tr('wait condition failed while walking'))
@@ -873,6 +885,8 @@ class BaseWWTask(BaseTask):
         try:
             return bool(self.find_one(Labels.esc_setting, threshold=MAIN_ESC_MENU_THRESHOLD,
                                       horizontal_variance=0.006, vertical_variance=0.006))
+        except (TaskDisabledException, FinishedException):
+            raise
         except Exception:
             return False
 
@@ -946,6 +960,8 @@ class BaseWWTask(BaseTask):
                 snippet = ' | '.join(t.name for t in texts[:6] if getattr(t, 'name', ''))
                 if snippet:
                     ocr_note = f' ocr=[{snippet}]'
+            except (TaskDisabledException, FinishedException):
+                raise
             except Exception:
                 pass
         count = getattr(self, '_main_esc_count', 0)
@@ -979,6 +995,7 @@ class BaseWWTask(BaseTask):
             time_out = LOGIN_TIMEOUT
         # Finish each wait on an update frame so the framework never reports a
         # timeout during an update. Once progress disappears, login has its full budget.
+        update_rounds = 0
         while True:
             self._update_seen = False
             if not self.wait_until(lambda: self.is_main(esc=esc) or self._update_seen,
@@ -988,6 +1005,11 @@ class BaseWWTask(BaseTask):
                 raise Exception(self.tr('Please start in game world and in team!'))
             if not self._update_seen:
                 break
+            update_rounds += 1
+            if update_rounds >= 3:
+                if not self.logged_in:
+                    _login_timeout(self, self.login_screen_visible)
+                raise Exception(self.tr('Please start in game world and in team!'))
         self.sleep(0.5)
         self.info_set('current task', f'in main esc={esc}')
 
@@ -999,7 +1021,7 @@ class BaseWWTask(BaseTask):
             return False
         if self.in_team_and_world():
             self.logged_in = True
-            if self.in_realm():
+            if esc and self.in_realm():
                 self.esc_world_confirm()
             return True
         if self.wait_login() or self.login_screen_visible:
@@ -1072,12 +1094,12 @@ class BaseWWTask(BaseTask):
                 return False
             self.next_frame()
             if not was_esc_menu and self._is_esc_menu_open():
-                # 刚才那一下 ESC 直接从大世界打开了终端菜单, 说明大世界 HUD 未被识别
-                self.back(after_sleep=1.0, returning_to_main=True)
+                # 刚才那一下 ESC 直接从大世界打开了终端菜单, 绕过云游戏退格刹车立即关回大世界
+                super(BaseWWTask, self).back(after_sleep=1.0, returning_to_main=True)
                 self.next_frame()
                 if self.in_team_and_world():
                     self.logged_in = True
-                    if self.in_realm():
+                    if esc and self.in_realm():
                         self.esc_world_confirm()
                     return True
                 bounce = getattr(self, '_main_esc_menu_bounce', 0) + 1
@@ -1293,9 +1315,11 @@ class BaseWWTask(BaseTask):
 
             if minor_adjust:
                 self.send_key_down(minor_adjust)
-                self.sleep(0.1)
-                self.middle_click(down_time=0.1)
-                self.send_key_up(minor_adjust)
+                try:
+                    self.sleep(0.1)
+                    self.middle_click(down_time=0.1)
+                finally:
+                    self.send_key_up(minor_adjust)
                 self.sleep(0.01)
                 # Tell the caller to continue to the next loop iteration
                 return current_direction, current_adjust, True
@@ -1380,18 +1404,14 @@ class BaseWWTask(BaseTask):
         monthly_card = self.find_monthly_card()
         # self.screenshot('monthly_card1')
         if monthly_card is not None:
-            # self.screenshot('monthly_card1')
+            self.set_check_monthly_card(next_day=True)
             self.log_info(self.tr('monthly_card found click'))
             self.click_relative(0.50, 0.89)
-            self.sleep(2)
-            # self.screenshot('monthly_card2')
+            super().sleep(2)
             self.click_relative(0.50, 0.89)
-            self.sleep(2)
+            super().sleep(2)
             self.wait_until(self.in_team_and_world, time_out=10,
                             post_action=lambda: self.click_relative(0.50, 0.89, after_sleep=1))
-            # self.screenshot('monthly_card3')
-            self.set_check_monthly_card(next_day=True)
-        # logger.debug(f'check_monthly_card {monthly_card}')
         return monthly_card is not None
 
     @property
@@ -1412,9 +1432,11 @@ class BaseWWTask(BaseTask):
 
     def open_esc_menu(self):
         self.send_key_down('alt')
-        self.sleep(0.05)
-        self.click_relative(0.95, 0.04)
-        self.send_key_up('alt')
+        try:
+            self.sleep(0.05)
+            self.click_relative(0.95, 0.04)
+        finally:
+            self.send_key_up('alt')
         self.sleep(0.5)
 
     def open_boss_book(self, name, after_sleep=2):
@@ -1452,10 +1474,12 @@ class BaseWWTask(BaseTask):
         if self.in_team_and_world():
             self.log_info(self.tr('send f2 key mouse key to open the book'))
             self.send_key_down('alt')
-            self.sleep(0.05)
-            self.click_relative(0.77, 0.05)
-            self.sleep(0.02)
-            self.send_key_up('alt')
+            try:
+                self.sleep(0.05)
+                self.click_relative(0.77, 0.05)
+                self.sleep(0.02)
+            finally:
+                self.send_key_up('alt')
             self.sleep(4)
         gray_book_boss = self.wait_book(feature)
         if not gray_book_boss:

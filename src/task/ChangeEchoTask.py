@@ -45,13 +45,14 @@ class ChangeEchoTask(BaseWWTask, FindFeature):
 
     def run(self):
         self.info_set('成功声骸数量', 0)
+        self.info_set('失败声骸数量', 0)
         while True:
             enhance = self.find_echo_enhance()
             if not enhance:
                 raise Exception(self.tr("Start after filtering Echoes on the bag's Echo screen!"))
             current_level = self.is_0_level()
             if not current_level:
-                total = self.info_get('成功声骸数量') + self.info_get('失败声骸数量')
+                total = (self.info_get('成功声骸数量', 0) or 0) + (self.info_get('失败声骸数量', 0) or 0)
                 if self.debug:
                     self.screenshot('无可强化声骸')
                 self.log_info(self.tr('No more Echoes to modify. Finished! Enhanced: {total}, matching: {matching}').format(total=total, matching=self.info_get('成功声骸数量')),

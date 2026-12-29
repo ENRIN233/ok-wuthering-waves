@@ -187,7 +187,7 @@ class CombatCheck(BaseWWTask):
                 logger.debug(f'retarget enemy succeeded')
                 return self.scene.set_in_combat()
             if self.should_check_monthly_card() and self.handle_monthly_card():
-                return self.scene.set_in_combat()
+                return self.reset_to_false(reason='monthly card dismissed')
             logger.info('target_enemy failed, try recheck break out of combat')
             return self.reset_to_false(reason='target enemy failed')
         else:
@@ -320,7 +320,8 @@ class CombatCheck(BaseWWTask):
                                                [has_name, no_name],
                                                threshold=threshold)
             # 深塔、矩阵、海墟里 esc 是暂停菜单、会把结算页按掉, 不这样修
-            if best and self.esc_count == 0 and not getattr(self, '_abyss_combat_active', False):
+            if (best and self._in_combat and self.in_team()[0]
+                    and self.esc_count == 0 and not getattr(self, '_abyss_combat_active', False)):
                 if double_check:
                     logger.error(f'try fix bear echo')
                     self.send_key('esc', after_sleep=2)

@@ -69,23 +69,29 @@ class Augusta(BaseChar):
         return True
 
     def perform_majesty(self, time_out=0.6, wait_down=False):
-        self.task.send_key_down(self.get_liberation_key())
+        lib_key = self.get_liberation_key()
+        self.task.send_key_down(lib_key)
+        key_held = True
         self.task.in_liberation = True
-        if wait_down:
-            time_out = 0.2
-            self.task.wait_until(lambda: not self.task.in_team()[0] or not self.flying(), time_out=2)
-        self.task.wait_until(lambda: not self.task.in_team()[0], time_out=time_out)
-        start = time.time()
-        self.task.send_key_up(self.get_liberation_key())
-        if self.task.in_team()[0]:
-            self.logger.debug('Augusta performs majesty failed: not in animation')
+        try:
+            if wait_down:
+                time_out = 0.2
+                self.task.wait_until(lambda: not self.task.in_team()[0] or not self.flying(), time_out=2)
+            self.task.wait_until(lambda: not self.task.in_team()[0], time_out=time_out)
+            start = time.time()
+            self.task.send_key_up(lib_key)
+            key_held = False
+            if self.task.in_team()[0]:
+                self.logger.debug('Augusta performs majesty failed: not in animation')
+                return False
+            self.task.wait_until(lambda: self.task.in_team()[0], post_action=self.click, time_out=10)
+            self.add_freeze_duration(start, time.time() - start)
+            self.logger.info(f'click_liberation end {time.time() - start}')
+            return True
+        finally:
+            if key_held:
+                self.task.send_key_up(lib_key)
             self.task.in_liberation = False
-            return False
-        self.task.wait_until(lambda: self.task.in_team()[0], post_action=self.click, time_out=10)
-        self.add_freeze_duration(start, time.time() - start)
-        self.logger.info(f'click_liberation end {time.time() - start}')
-
-        return True
 
     def check_ascendancy(self):
         return False

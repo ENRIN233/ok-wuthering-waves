@@ -28,7 +28,7 @@ import win32api
 import win32con
 import win32gui
 
-from ok import Logger, PostMessageInteraction
+from ok import Logger, PostMessageInteraction, TaskDisabledException
 from src.endgame.axis_catalog import MODE_TOWER, build_catalog
 from src.endgame.characters import (
     DUAL_MODES, ELEMENT_ZH, ROVER, ROVER_FORM_ZH, char_info, member_zh, mode_by_team,
@@ -245,6 +245,8 @@ class TowerTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
                 return []
             fatigue, form = self.scan_fatigue(min(floors, key=lambda floor: floor.cost), roster)
             held = self.record_teams(floors, fatigue)
+        except TaskDisabledException:
+            raise
         except Exception as e:  # noqa: BLE001 读到哪算哪
             logger.warning(f'tower: scan failed: {e}')
             self.log_info(f'开打前没读全({e}), 没读到的照原来的排')
@@ -566,10 +568,12 @@ class TowerTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
         if self.in_team_and_world():
             # 和 openF2Book 一样: 按键没开就点右上角菜单里的索拉指南
             self.send_key_down('alt')
-            self.sleep(0.05)
-            self.click_relative(0.77, 0.05)
-            self.sleep(0.02)
-            self.send_key_up('alt')
+            try:
+                self.sleep(0.05)
+                self.click_relative(0.77, 0.05)
+                self.sleep(0.02)
+            finally:
+                self.send_key_up('alt')
             self.sleep(2.5)
         if self.wait_page(lambda page: page.kind != PAGE_WORLD, time_out=6) is None:
             raise RuntimeError(f'按 {book_key} 没打开索拉指南')
@@ -1125,6 +1129,7 @@ class TowerTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
             except TeamChangedException:
                 self.chars = [None, None, None]
                 self.reset_fallen()
+                self.load_chars()
             except CharDeadException as e:
                 self.log_info('有角色倒下')
                 self.note_fallen(e, dead=True)

@@ -4,6 +4,19 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v4.0.1 (2026-12-29)
+- 正式版发布：汇总 `4.0.1-beta.1`～`4.0.1-beta.3` 并合入 **31 个源码文件**的三批行为代码全面排查修复（触发 GitHub Actions CI 构建便携包）：
+  - **核心任务执行与取消安全**（`ok/task/task.py`、`ok/task/TaskExecutor.py`、`src/task/BaseWWTask.py`、`src/task/BaseCombatTask.py`、`src/combat/CombatCheck.py`、`src/combat/AxisWatch.py`）：
+    - `send_key_up()` / `mouse_up()` 改为先释放按键再 `reset_scene(check_enabled=False)`，修复停止任务时 `finally:` 抬键失效；`.frame`/`.sleep()` 改抛 `FinishedException()` 替代 `sys.exit(0)`，修复暂停恢复符号反写、负超时/`wait_condition()` 边界并透传 `TaskDisabledException`/`FinishedException`。
+    - 为 `do_walk_to_box`（修复误抬 `Dodge Key` 并复位 `running=False`）、`walk_to_yolo_echo`、`send_key_and_wait_f`、`run_until`、`_navigate_based_on_angle`、`open_esc_menu`、`openF2Book` 补全 `try...finally` 抬键；加固月卡检测（重入守卫、提前置 `next_day=True`、`super().sleep()`、`hasattr(self, 'in_combat')`、`hour % 24`）、`in_realm()`/`in_world()`、`ensure_main()`（`_update_seen` 上限 3 轮、关暂停菜单绕过云端 `BackBrake`、尊重 `esc=False`）；修复 `BaseCombatTask` `in_liberation` 残留与状态重置、`CombatCheck` 熊声骸双 `esc` 门控与月卡退出分支、`AxisWatch` 守护线程异常不再永久退出。
+  - **日常、刷本与声骸循环修复**（`src/task/SkipBaseTask.py`、`ChangeEchoTask.py`、`RedeemCodeTask.py`、`GardenTask.py`、`TacetTask.py`、`DomainTask.py`、`DailyTask.py`、`EnhanceEchoTask.py`、`MergeEchoTask.py`、`FiveToOneTask.py`、`FarmEchoTask.py`、`FarmMapTask.py`）：
+    - 为 `try_click_skip()`（5 次 / 2.5s）、`GardenTask`（补 `import time`、1800s / 120 次停滞 / 10 次重开、修 `is_garden_done()` 与 `not_interested[-1]`）、`TacetTask` 缺领取框 `esc_cancel()`（3 次）、`EnhanceEchoTask` 调谐弹窗（10 次且解析不足保守保留）、`MergeEchoTask`/`FiveToOneTask` 融合循环（200 / 100 + 弹窗文字校验 + `after_sleep`）及 `FarmEchoTask`/`FarmMapTask` 拾取与脱困加上限（接回 `self.stars = sort_stars(...)`、不吞 `CharDeadException`、透传 `TaskDisabledException`、海之女移除盲按 `esc`）。
+    - 修复 `ChangeEchoTask` 缺 `'失败声骸数量'` 必现 `TypeError`；统一 `TacetTask`/`DomainTask` 体力守卫；移除 `DailyTask` 过期 `nightmare_task.ensure_main` 猴子补丁；修复 `RedeemCodeTask`（`ctrl+a` `try...finally`、`input_text`、收窄 OCR 正文框、仅记成功码、复用 `DailyTask.claim_mail()`）。
+  - **自动打本、多账号、触发器与角色修复**（`src/task/TowerTask.py`、`MatrixTask.py`、`WastesTask.py`、`MultiAccountDailyTask.py`、`AutoCombatTask.py`、`MouseResetTask.py`、`src/char/{BaseChar,Zani,Carlotta,Changli,Augusta,Phoebe,ShoreKeeper}.py`）：
+    - `TowerTask`/`MatrixTask`/`AutoCombatTask` 补齐 `TaskDisabledException` 透传与 `None` 守卫，`TeamChangedException` 后补 `load_chars()`；修复 `MatrixTask` 错子模式结算退出/`on_result_page()`/`read_boosts_once()` 停止行为、`WastesTask` 破坏性文本与安全 `keep_new_record()`、`MultiAccountDailyTask` 登出复位与下拉失败中止、`MouseResetTask` 复检 `enabled` 与后台 `4Hz` 降频。
+    - 修复 `BaseChar`、`Zani`（`click_liber2` 10s 硬上限与 `finally`）、`Carlotta`（3s 上限、抬 `'w'`、`== -> =`）、`Changli`/`Augusta`（`finally` 复位）、`Phoebe`（5s 上限、`finally`、FFT `frequncy`、`<=`）与 `ShoreKeeper`（`click_resonance()[0]`）中的卡键、死分支与无上限循环。
+  - **汇总 `4.0.1-beta.1`～`4.0.1-beta.3`**：`ensure_main()` 暂停菜单误开守卫、`64×36` `A ↔ B` 往返/静止/`12` 次硬上限与 `_diagnose_main_hud()` 诊断截图；15 秒插件风险提示可选持久化「不再提示」（`skip_import_warning`）；GitHub 插件按域名独立路由缓存（`_prefer_direct_by_host`）、`github.com` 网页版 `expanded_assets` 自动回退与 `PluginTab` 错误日志。
+
 ## 4.0.1-beta.3 (2026-12-29)
 - GitHub 插件网页版 Releases 自动回退与按域名独立路由缓存测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **按域名独立缓存可用路由**（`ok/core/plugins.py`）：将全局 `_prefer_direct` 替换为 `_prefer_direct_by_host`，解决 `api.github.com` 与 `github.com` 在分流代理网络下可达性相反时相互干扰的问题。

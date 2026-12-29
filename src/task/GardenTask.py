@@ -1,4 +1,5 @@
 import re
+import time
 
 
 from ok import Logger, run_task
@@ -38,11 +39,17 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
             self.log_info(self.tr('Garden task completed; limit reached'), notify=True)
             return
         self.click(0.246, 0.486, after_sleep=1)
+        deadline = time.monotonic() + 1800
+        idle_ticks = 0
+        restarts = 0
         while True:
+            if time.monotonic() > deadline:
+                raise RuntimeError(self.tr('Garden task timed out without reaching weekly limit'))
             self.sleep(0.1)
             target = self.find_best_garden_feature()
             self.sleep(0.2)
             if target:
+                idle_ticks = 0
                 self.info_set("current task", target.name)
                 if target.name == 'garden_get_skip':
                     self.sleep(1)
@@ -52,23 +59,29 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
                     elif purple := self.find_one('garden_get_purple', horizontal_variance=0.9):
                         self.click(purple, after_sleep=1)
                     else:
-                        self.click(0.5, 0.2, after_sleep=1)
-                    self.click(self.get_box_by_name('garden_get_confirm_gray'), after_sleep=1)
+                        continue
+                    self.wait_click_feature('garden_get_confirm_gray', time_out=2, raise_if_not_found=False,
+                                            after_sleep=1)
                     continue
                 elif target.name == 'garden_not_interested':
                     not_interested = self.find_feature('garden_not_interested', vertical_variance=0.4)
+                    if not not_interested:
+                        continue
                     self.click(not_interested[-1], after_sleep=1)
-                    self.click(self.get_box_by_name('garden_not_interested_confirm'), after_sleep=1)
+                    self.wait_click_feature('garden_not_interested_confirm', time_out=2, raise_if_not_found=False,
+                                            after_sleep=1)
                     continue
                 elif target.name == 'garden_start_game':
                     # At Garden Entrance, choose blessing1
                     self._choose_first_blessing()
+                    target = self.find_one('garden_start_game') or target
                 self.log_info(self.tr('click {name} {confidence:.3f}').format(name=target.name, confidence=target.confidence))
                 self.click(target, after_sleep=1)
             else:
                 garden_restart = self.find_one('a_garden_restart')
                 garden_back = self.find_one('a_garden_back')
                 if garden_restart and garden_back:
+                    idle_ticks = 0
                     # 避免因点击太快，导致[挑战失败]页面中点击[返回主页]失败
                     self.sleep(2)
                     texts = self.ocr(0.373, 0.346, 0.859, 0.615)
@@ -81,8 +94,14 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
                             self.click(0.927, 0.893, after_sleep=2)
                             self.click(0.927, 0.893, after_sleep=1)
                         break
-                    else:
-                        self.click(garden_restart, after_sleep=1)
+                    restarts += 1
+                    if restarts >= 10:
+                        raise RuntimeError('Garden task exceeded restart cap without confirming completion')
+                    self.click(garden_restart, after_sleep=1)
+                else:
+                    idle_ticks += 1
+                    if idle_ticks >= 120:
+                        raise RuntimeError('Garden task stalled with no recognized state')
                 self.sleep(0.2)
         self.log_info(self.tr('Garden task completed; limit reached'), notify=True)
 
@@ -99,8 +118,12 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         return bool(current)
 
     def is_garden_done(self, texts):
-        text = " ".join(str(getattr(box, "name", box)) for box in texts)
-        return text.count(self.GARDEN_TARGET_POINTS.pattern) != 1
+        text = " ".join(str(getattr(box, "name", box)) for box in (texts or ()))
+        if not text.strip():
+            return False
+        if re.search(r'6000\s*/\s*6000|已[达達]上限|已[达達]到上限|limit\s+reached', text, re.I):
+            return True
+        return text.count(self.GARDEN_TARGET_POINTS.pattern) >= 2
 
     def find_best_garden_feature(self):
         matches = []
