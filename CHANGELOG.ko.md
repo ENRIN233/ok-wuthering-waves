@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.1-beta.2 (2026-12-29)
+- 플러그인 설치 UX 및 GitHub 다운로드 연결성 개선 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): 15초 경고 창에 기본 해제 상태의 다국어 '다시 표시하지 않음'을 추가(확인 시에만 `configs/ui_config.json`에 `skip_import_warning` 저장)하고 ZIP/GitHub/업데이트/`.okscript`를 `ImportWarningDialog.confirm_import()`로 통합; `ok/core/plugins.py`에 `User-Agent: ok-ww`와 시스템 프록시↔직결 자동 폴백(`10054` 등 `ConnectionError`/`Timeout`/`SSLError`/`ChunkedEncodingError`/`HTTP 403/429/5xx` 대응 및 성공 경로 캐시)을 추가하고 `PluginTab._job_finished()`에 실패 로그를 기록.
+
 ## 4.0.1-beta.1 (2026-12-29)
 - `ensure_main()` 무한 `ESC` 반복 방지 및 HUD 진단 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `ESC` 전후로 `esc_setting`(`threshold=0.75`, `variance=0.006`)을 확인해 3D 필드에서 일시정지 메뉴가 열리면 즉시 닫고 `in_team_and_world()`를 재확인(2회 연속 실패 시 메뉴를 닫고 진단 로그/스크린샷과 함께 중단하여 600초간 최대 300회 연타 방지; 메뉴가 열린 상태에서의 시작은 정상 처리). 또한 `64×36` 썸네일 기반 `A ↔ B` 왕복 감지(4회차 전 중단), 정지 화면 4회 시 일시 중지, 최대 12회 상한(클라우드 `BackBrake` 제외, 진행 시 초기화) 및 `_diagnose_main_hud()`(`char_1/2/3_text` 등의 점수·`(dx, dy)` 오프셋·1회 한정 `ensure_main_hud_miss` 캡처)를 추가.
 

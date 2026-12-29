@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.1-beta.2 (2026-12-29)
+- 外掛安裝體驗與 GitHub 下載連通性修復測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：15 秒外掛風險提示新增預設未勾選的多語言「不再提示」（僅於首次倒數並確認後持久化 `skip_import_warning` 至 `configs/ui_config.json`），統一 ZIP/GitHub/更新/`.okscript` 呼叫 `ImportWarningDialog.confirm_import()`；`ok/core/plugins.py` 新增 `User-Agent: ok-ww` 與 `_request_with_fallback()`，於 `ConnectionError`（含 `10054`）、`Timeout`、`SSLError`、`ChunkedEncodingError` 或 `HTTP 403/429/5xx` 時自動在系統代理與直連間切換重試並快取可用通道，並於 `PluginTab._job_finished()` 補齊失敗日誌。
+
 ## 4.0.1-beta.1 (2026-12-29)
 - 修復 `ensure_main()` 無限連按 `ESC` 死循環與補齊 HUD 診斷測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：新增 `esc_setting` 暫停選單誤開守衛（`threshold=0.75`、`variance=0.006`，從 3D 大世界誤開時立即關回並重檢，連續 2 次仍未識別隊伍 HUD 則乾淨關回並中止，不再於 `LOGIN_TIMEOUT=600s` 下盲按最多 300 次；選單內啟動不誤判）；新增 `64×36` 縮圖 `A ↔ B` 往返守衛（第 4 次按鍵前中止）、連續 `4` 次靜止畫面暫停、硬上限 `12` 次（雲端 `BackBrake` 不誤計，登入/月卡/重連/點擊繼續自動歸零）；並新增 `_diagnose_main_hud()` 輸出解析度、視窗幾何、`char_1/2/3_text`/`esc_setting`/`world_earth_icon` 的最高分與 `(dx, dy)` 偏移及單次 `ensure_main_hud_miss` 診斷截圖。
 

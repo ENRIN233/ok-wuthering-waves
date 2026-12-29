@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.1-beta.2 (2026-12-29)
+- プラグイン導入 UX および GitHub ダウンロード接続性修正ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：15 秒警告ダイアログに既定オフの多言語「今後表示しない」を追加（確認時のみ `configs/ui_config.json` の `skip_import_warning` を保存）し、ZIP/GitHub/更新/`.okscript` を `ImportWarningDialog.confirm_import()` に統一；`ok/core/plugins.py` に `User-Agent: ok-ww` とシステムプロキシ↔直連の自動フォールバック（`10054` 等の `ConnectionError`/`Timeout`/`SSLError`/`ChunkedEncodingError`/`HTTP 403/429/5xx` 対応、成功経路キャッシュ）を追加し、`PluginTab._job_finished()` にエラーログを記録。
+
 ## 4.0.1-beta.1 (2026-12-29)
 - `ensure_main()` の無限 `ESC` 連打防止＆HUD 診断ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`ESC` 前後で `esc_setting`（`threshold=0.75`、`variance=0.006`）を確認し、3D フィールドからポーズメニューを開いた場合は即座に閉じて `in_team_and_world()` を再検証（2 回連続失敗時はメニューを閉じて診断ログ・スクリーンショット付きで中止、600s 最大 300 回連打を防止；メニュー開状態からの起動は正常終了）。さらに `64×36` サムネイルによる `A ↔ B` 往復検出（4 回目の前に中止）、静止画面 4 回での一時停止、上限 12 回（クラウド `BackBrake` 除外、進行時リセット）、`_diagnose_main_hud()`（`char_1/2/3_text` 等のスコア・`(dx, dy)` ずれ・1 枚限りの `ensure_main_hud_miss` 撮影）を追加。
 

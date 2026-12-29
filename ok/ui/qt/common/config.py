@@ -73,6 +73,7 @@ class UiConfig(QObject):
         self.motion_mode = str(data.get("motion", DEFAULT_MOTION_MODE)).lower()
         if self.motion_mode not in MOTION_MODES:
             self.motion_mode = DEFAULT_MOTION_MODE
+        self.skip_import_warning = bool(data.get("skip_import_warning", False))
 
     def _read(self) -> dict:
         try:
@@ -90,7 +91,8 @@ class UiConfig(QObject):
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             with open(self.path, "w", encoding="utf-8") as file:
                 json.dump({"language": serialize_language(self.language), "theme": self.theme_mode,
-                           "backdrop": self.backdrop, "motion": self.motion_mode}, file, indent=4)
+                           "backdrop": self.backdrop, "motion": self.motion_mode,
+                           "skip_import_warning": self.skip_import_warning}, file, indent=4)
         except OSError as error:
             logger.error(f"Failed to save {self.path}", error)
 
@@ -124,6 +126,13 @@ class UiConfig(QObject):
         self.motion_mode = motion
         self.save()
         self.motion_changed.emit()
+
+    def set_skip_import_warning(self, skip: bool) -> None:
+        skip = bool(skip)
+        if skip == self.skip_import_warning:
+            return
+        self.skip_import_warning = skip
+        self.save()
 
 
 cfg = UiConfig(get_relative_path('configs', "ui_config.json"))

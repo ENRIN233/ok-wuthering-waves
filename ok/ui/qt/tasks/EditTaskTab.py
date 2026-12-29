@@ -1052,12 +1052,8 @@ class {class_name}({base_class}):
 
     def _show_import_warning(self, file_path):
         from ok.ui.qt.widget.ImportWarningDialog import ImportWarningDialog
-        dialog = ImportWarningDialog(self.window())
-        try:
-            if dialog.exec():
-                self._do_import(file_path)
-        finally:
-            dialog.deleteLater()
+        if ImportWarningDialog.confirm_import(self.window()):
+            self._do_import(file_path)
 
     def _do_import(self, file_path):
         from ok.ui.qt.util.Alert import alert_error

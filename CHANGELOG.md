@@ -4,6 +4,11 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## 4.0.1-beta.2 (2026-12-29)
+- Plugin install UX & GitHub download reliability beta (no release package built, appears in launcher under prerelease/test versions):
+  - **Optional "Don't show again" on the 15-second plugin warning** (`ok/ui/qt/common/config.py`, `ok/ui/qt/widget/ImportWarningDialog.py`, `ok/ui/qt/plugins/PluginTab.py`, `ok/ui/qt/tasks/EditTaskTab.py`): added persisted `skip_import_warning` (default `false`) in `configs/ui_config.json`, an opt-in localized checkbox (`不再提示` / `今後表示しない` / `다시 표시하지 않음` / `No volver a mostrar` / `Don't show again`, persisted only when checked and confirmed after the 15s countdown), and unified `ImportWarningDialog.confirm_import()` across ZIP, GitHub, plugin update, and `.okscript` import flows.
+  - **GitHub plugin proxy/direct fallback & error logging** (`ok/core/plugins.py`, `ok/ui/qt/plugins/PluginTab.py`): added `User-Agent: ok-ww` and `_request_with_fallback()` across `github_release_assets()` and `download_plugin()` to retry automatically between system proxy and direct routes on `ConnectionError` (including `10054` resets), `Timeout`, `SSLError`, `ChunkedEncodingError`, and HTTP `403`/`429`/`5xx`, caching the working route (`_prefer_direct`) for the session while failing fast on `404`/`401` and keeping explicit `session` callers unchanged; logged plugin operation failures in `PluginTab._job_finished()`.
+
 ## 4.0.1-beta.1 (2026-12-29)
 - `ensure_main()` infinite `ESC`-loop protection & HUD diagnostics beta (no release package built, appears in launcher under prerelease/test versions):
   - **Pause-menu toggle guard** (`src/task/BaseWWTask.py`): checks `Labels.esc_setting` (`threshold=0.75`, `variance=0.006`) before and after pressing `ESC`. When `ESC` opens the Pause menu from the 3D world (`was_esc_menu=False -> True`), immediately closes it cleanly and re-checks `in_team_and_world()`. Transient lag recovers on the first bounce; two consecutive bounces close the menu cleanly back to the world, emit full HUD diagnostics, save a diagnostic screenshot, and raise `CannotFindException` instead of spamming up to `LOGIN_TIMEOUT` (600s / 300 `ESC` presses). Starting inside an already-open Pause menu closes normally without false abort.

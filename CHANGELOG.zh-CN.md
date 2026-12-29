@@ -4,6 +4,11 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.1-beta.2 (2026-12-29)
+- 插件安装体验与 GitHub 插件下载连通性修复测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **15 秒插件风险提示支持可选「不再提示」**（`ok/ui/qt/common/config.py`、`ok/ui/qt/widget/ImportWarningDialog.py`、`ok/ui/qt/plugins/PluginTab.py`、`ok/ui/qt/tasks/EditTaskTab.py`）：在 `configs/ui_config.json` 新增 `skip_import_warning`（默认 `false`，兼容旧配置）；弹窗新增默认不勾选的多语言「不再提示」复选框（保留首次 15 秒倒计时与风险确认，仅勾选并点击确认后才保存）；本地 ZIP、GitHub 安装、插件更新与 `.okscript` 导入统一收口至 `ImportWarningDialog.confirm_import()`。
+  - **GitHub 插件下载自动代理/直连双路回退与错误留痕**（`ok/core/plugins.py`、`ok/ui/qt/plugins/PluginTab.py`）：统一添加 `User-Agent: ok-ww`；遇到 `ConnectionError`（含 `10054` 远程主机关闭连接）、`Timeout`、`SSLError`、`ChunkedEncodingError` 及 `HTTP 403/429/5xx` 自动在系统代理与直连间切换重试（并缓存当前进程可用通道 `_prefer_direct`，支持下载中途断流覆盖重下；`404`/`401` 快速失败，显式 `session` 保持原样）；在 `PluginTab._job_finished()` 补全 `logger.warning` 错误日志。
+
 ## 4.0.1-beta.1 (2026-12-29)
 - 修复 `ensure_main()` 无限连按 `ESC` 死循环与补齐 HUD 诊断测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **暂停菜单误开守卫**（`src/task/BaseWWTask.py`）：按 `ESC` 前后检测 `esc_setting`（`threshold=0.75`，`variance=0.006`）。若从 3D 大世界误按打开终端菜单，立即再按 1 次 `ESC` 干净关闭并重检 `in_team_and_world()`：瞬时延迟直接恢复；连续 2 次仍未认出队伍 HUD 则干净关回大世界、输出完整诊断与截图并抛出 `CannotFindException` 中止（不再在 `LOGIN_TIMEOUT=600s` 下盲按最多 300 次）。若启动时本身开着菜单则正常关闭不误判。

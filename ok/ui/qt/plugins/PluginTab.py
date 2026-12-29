@@ -26,6 +26,9 @@ from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
 from ok.ui.qt.kit.theme import set_style_property, theme
 from ok.ui.qt.tasks.tasks_page import monogram
 from ok.ui.qt.widget.ImportWarningDialog import ImportWarningDialog
+from ok.util.logger import Logger
+
+logger = Logger.get_logger(__name__)
 
 
 class _JobSignals(QObject):
@@ -294,6 +297,7 @@ class PluginTab(QWidget):
                 raise ValueError(error)
             callback(result)
         except Exception as failure:
+            logger.warning(f'Plugin operation failed: {failure}')
             self.status_label.setText(self.tr('Plugin operation failed: {}').format(failure))
 
     def add_local(self):
@@ -322,11 +326,7 @@ class PluginTab(QWidget):
             dialog.deleteLater()
 
     def _confirm_import(self):
-        dialog = ImportWarningDialog(self)
-        try:
-            return bool(dialog.exec())
-        finally:
-            dialog.deleteLater()
+        return ImportWarningDialog.confirm_import(self)
 
     def _select_release(self, assets, namespace=None):
         if len(assets) == 1:

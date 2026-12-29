@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## 4.0.1-beta.2 (2026-12-29)
+- Beta de UX de instalación de plugins y fiabilidad de descargas desde GitHub (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): añade la casilla opcional multilingüe «No volver a mostrar» al aviso de 15 s (solo se guarda `skip_import_warning` en `configs/ui_config.json` al confirmar) y unifica ZIP/GitHub/actualización/`.okscript` en `ImportWarningDialog.confirm_import()`; añade `User-Agent: ok-ww` y conmutación automática entre proxy del sistema y conexión directa en `ok/core/plugins.py` ante `ConnectionError` (incluido `10054`), `Timeout`, `SSLError`, `ChunkedEncodingError` o `HTTP 403/429/5xx` (cacheando la ruta funcional), y registra errores en `PluginTab._job_finished()`.
+
 ## 4.0.1-beta.1 (2026-12-29)
 - Beta de protección contra bucles infinitos de `ESC` en `ensure_main()` y diagnóstico HUD (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): comprueba `esc_setting` (`threshold=0.75`, `variance=0.006`) antes y después de pulsar `ESC`; si se abre el menú de pausa desde el mundo 3D, lo cierra inmediatamente y revalida `in_team_and_world()` (tras 2 fallos seguidos cierra el menú y detiene la tarea con diagnóstico y captura, evitando hasta 300 pulsaciones en `LOGIN_TIMEOUT=600s`; iniciar con el menú abierto cierra con normalidad). Añade detección de vaivén `A ↔ B` con miniaturas `64×36` (aborta antes del 4.º `ESC`), pausa tras 4 pantallas idénticas, límite máximo de `12` pulsaciones (ignorando frenos `BackBrake` en la nube y reiniciando al progresar) y `_diagnose_main_hud()` (puntuaciones, desvío `(dx, dy)` y 1 captura `ensure_main_hud_miss`).
 
