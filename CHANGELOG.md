@@ -4,6 +4,12 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## 4.0.3-beta.8 (2026-12-30)
+- Fix flashing top-level combo windows on EndgameTab, add adaptive `320ms` heavy-page fade, and raise `FrameClock` cap to `165 Hz` (no release package built, appears in launcher under prerelease/test versions):
+  - **Fix flashing combo pop-up windows in `EndgameTab`** (`src/gui/EndgameTab.py`): `4.0.3-beta.7` called `.show()` on newly created parentless `PickCombo`/`ComboBox` widgets before `table.setCellWidget()` reparented them, briefly opening and closing OS top-level windows when switching modes or building rows. Now calls `setCellWidget()` first and only invokes `.show()` when reusing an existing hidden cell widget (verified `TOP_LEVEL_FLASH_COUNT=0`).
+  - **Adaptive heavy-page fade duration** (`ok/ui/qt/kit/motion.py`): added `PAGE_HEAVY_FADE_DURATION = 320` ms for transitions involving heavy pages (`cache_snapshot=True` or snapshot `>= 8ms`), while lightweight pages remain crisp at `260ms`.
+  - **`165 Hz` `FrameClock` cap** (`ok/ui/qt/kit/spring.py`): raised `_FrameClock._sync_interval()` ceiling from `120 Hz` (`8ms`) to `165 Hz` (`6ms`) on high-refresh displays (idle remains `0%` CPU and yields while tasks run in background).
+
 ## 4.0.3-beta.7 (2026-12-30)
 - Character Code split animations, viewport-only diff, EndgameTab snapshot cache + row-hiding + idle warmup (no release package built, appears in launcher under prerelease/test versions):
   - **Character Code left sliding pill + right SIMD crossfade + viewport-only diff** (`src/plugins/character_code/tab.py`): restored smooth vertical `RectSpring` pill glide (`_TeamListRowIndicator`, `150ms`) behind `team_list` dots/labels (with transparent selected QSS and filter/scroll guards); added `_CodeCrossfadeOverlay` (`220ms smoothstep` via `_CrossfadeBlender`) on `editor_frame` for team and member switches (preserving `eff_dpr`, skipping cancelled switches, coordinating with `member_tabs`); cached builtin/diff line sets (12-slot LRU), deferred uncached diff past crossfade (`280ms`, fixing `_editor_text_changed` clobbering `_defer_diff`), and switched highlighting to viewport-only `ExtraSelections` (`3,000`-line diff apply reduced to **`4.64ms`** / `37` visible blocks, cached `3,000`-line switch `96.1ms` with instant visible diff).

@@ -30,6 +30,7 @@ from ok.ui.qt.kit.theme import theme
 INDICATOR_DURATION = 160
 PAGE_DURATION = 160
 PAGE_FADE_DURATION = 260
+PAGE_HEAVY_FADE_DURATION = 320
 PAGE_DISTANCE = 14
 QWIDGETSIZE_MAX = (1 << 24) - 1
 
@@ -655,7 +656,10 @@ class AnimatedStackedWidget(QStackedWidget):
         if previous >= 0:
             if use_fade:
                 if out_pix is not None:
-                    self._enter_crossfade(out_pix, rect)
+                    prev_heavy = prev_page is not None and (
+                        bool(prev_page.property("cache_snapshot")) or out_render_ms >= 8.0
+                    )
+                    self._enter_crossfade(out_pix, rect, heavy=prev_heavy)
             else:
                 horizontal = self._orientation == Qt.Orientation.Horizontal
                 sign = -1 if horizontal and index < previous else 1
@@ -677,7 +681,7 @@ class AnimatedStackedWidget(QStackedWidget):
             return
         self._enter(self._sign)
 
-    def _enter_crossfade(self, out_pix: QPixmap, rect: QRect) -> None:
+    def _enter_crossfade(self, out_pix: QPixmap, rect: QRect, *, heavy: bool = False) -> None:
         page = self.currentWidget()
         if not self._can_transition_page(page) or should_skip_motion(self):
             return
@@ -685,12 +689,15 @@ class AnimatedStackedWidget(QStackedWidget):
             return
         if page.size() != rect.size():
             page.resize(rect.size())
+        in_render_ms = 0.0
         in_pix = self._take_cached_page_snap(page, rect.size())
         if in_pix is None:
             lay = page.layout()
             if lay is not None:
                 lay.activate()
+            t0 = time.perf_counter()
             in_pix = _snapshot_widget_transparent(page, rect.size(), fill=theme.color("window"))
+            in_render_ms = (time.perf_counter() - t0) * 1000.0
         if in_pix is None:
             return
         self._page = page
@@ -699,7 +706,8 @@ class AnimatedStackedWidget(QStackedWidget):
         self._overlay.set_crossfade(out_pix, in_pix, rect, clip_radius=self._clip_radius())
         if self._page is not page:
             return
-        self._fade.start(duration_ms=PAGE_FADE_DURATION)
+        is_heavy = heavy or bool(page.property("cache_snapshot")) or in_render_ms >= 8.0
+        self._fade.start(duration_ms=PAGE_HEAVY_FADE_DURATION if is_heavy else PAGE_FADE_DURATION)
 
     def _enter(self, sign: int, carry_vel: float = 0.0) -> None:
         page = self.currentWidget()

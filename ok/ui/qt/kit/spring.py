@@ -158,8 +158,8 @@ class _FrameClock(QObject):
         rate = screen.refreshRate() if screen is not None else 0.0
         if not rate or rate <= 0.0:
             rate = 60.0
-        target_fps = max(60.0, min(120.0, float(rate)))
-        interval = max(8, min(16, round(1000.0 / target_fps)))
+        target_fps = max(60.0, min(165.0, float(rate)))
+        interval = max(6, min(16, round(1000.0 / target_fps)))
         if timer.interval() != interval:
             timer.setInterval(interval)
 

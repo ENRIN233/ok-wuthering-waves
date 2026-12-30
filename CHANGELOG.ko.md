@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.3-beta.8 (2026-12-30)
+- `EndgameTab` 전환 시 작은 창 깜빡임 수정·무거운 페이지 `320ms` 적응형 페이드·`FrameClock` `165 Hz` 상향 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `src/gui/EndgameTab.py`에서 `setCellWidget()` 이후에만 기존 숨김 위젯에 `.show()` 호출(`TOP_LEVEL_FLASH_COUNT=0`); `ok/ui/qt/kit/motion.py`에 `PAGE_HEAVY_FADE_DURATION = 320` ms 추가(일반 페이지 `260ms` 유지); `ok/ui/qt/kit/spring.py`의 `_FrameClock` 상한을 `120 Hz`(`8ms`)에서 `165 Hz`(`6ms`)로 상향.
+
 ## 4.0.3-beta.7 (2026-12-30)
 - 캐릭터 코드 좌측 슬라이드/우측 페이드·뷰포트 diff 및 엔드게임 스냅샷 캐시/유휴 예열/행 숨김 최적화 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `src/plugins/character_code/tab.py`에서 좌측 목록 `150ms RectSpring` 슬라이드 필 복원, 우측 `editor_frame` `220ms smoothstep` SIMD 크로스페이드, diff 캐시 및 가시 영역 전용 강조(`3,000`행 `4.64ms`); `motion.py`/`MainWindow.py`/`EndgameTab.py`에 opt-in LRU 캐시·유휴 예열(첫 진입 `154.0ms → 45.1ms`, 재진입 `14.9ms`), `setRowHidden()` 재사용(`matrix → tower` `162.94ms → 28.18ms`), `excluded_table` 지연 생성, `_deferred_replan` `320ms` 적용.
 

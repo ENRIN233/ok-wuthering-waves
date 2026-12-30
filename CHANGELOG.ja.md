@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.3-beta.8 (2026-12-30)
+- `EndgameTab` 切替時の小ウィンドウ一瞬表示修正・重ページ `320ms` 適応フェード・`FrameClock` `165 Hz` 対応ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`src/gui/EndgameTab.py` で `setCellWidget()` 後にのみ既存非表示セルへ `.show()` を呼ぶよう修正（`TOP_LEVEL_FLASH_COUNT=0`）；`ok/ui/qt/kit/motion.py` に `PAGE_HEAVY_FADE_DURATION = 320` ms を追加（軽量ページは `260ms` 維持）；`ok/ui/qt/kit/spring.py` で `_FrameClock` 上限を `120 Hz`（`8ms`）から `165 Hz`（`6ms`）へ引き上げ。
+
 ## 4.0.3-beta.7 (2026-12-30)
 - キャラコード左スライド/右フェード＆可視行 diff、エンドコンテンツ スナップショットキャッシュ/アイドル事前ウォーム/行非表示最適化ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`src/plugins/character_code/tab.py` で左リストに `150ms RectSpring` スライドピルを復元し、右 `editor_frame` に `220ms smoothstep` SIMD クロスフェードを導入、diff キャッシュと可視行限定ハイライト化（`3,000` 行 `4.64ms`）；`motion.py`/`MainWindow.py`/`EndgameTab.py` で opt-in LRU キャッシュ＆アイドル事前ウォーム（初回 `154.0ms → 45.1ms`、再切替 `14.9ms`）、`setRowHidden()` によるセル再利用（`matrix → tower` `162.94ms → 28.18ms`）、`excluded_table` 遅延生成、`_deferred_replan` `320ms` 化を実施。
 

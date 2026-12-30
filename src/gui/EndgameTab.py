@@ -2563,39 +2563,39 @@ class EndgameTab(CustomTab):
                 if not (isinstance(team_existing, PickCombo) and getattr(team_existing, '_cell_kind', None) == 'team'):
                     team_existing = None
                 team_widget = self._team_combo(item, ratio, team_existing)
-                if team_widget.isHidden():
-                    team_widget.show()
                 if team_widget is not team_existing:
                     table.setCellWidget(row, TEAM_COLUMN, team_widget)
+                elif team_widget.isHidden():
+                    team_widget.show()
 
                 axis_existing = table.cellWidget(row, AXIS_COLUMN)
                 if not (isinstance(axis_existing, PickCombo) and getattr(axis_existing, '_cell_kind', None) == 'axis'):
                     axis_existing = None
                 axis_widget = self._pick_combo(item, axis_existing)
-                if axis_widget.isHidden():
-                    axis_widget.show()
                 if axis_widget is not axis_existing:
                     table.setCellWidget(row, AXIS_COLUMN, axis_widget)
+                elif axis_widget.isHidden():
+                    axis_widget.show()
 
                 if isinstance(item, TeamPick) and item.key[0] == MODE_MATRIX:
                     buff_existing = table.cellWidget(row, BUFF_COLUMN)
                     if not (isinstance(buff_existing, ComboBox) and getattr(buff_existing, '_cell_kind', None) == 'buff'):
                         buff_existing = None
                     buff_widget = self._buff_combo(item, buff_existing)
-                    if buff_widget.isHidden():
-                        buff_widget.show()
                     if buff_widget is not buff_existing:
                         table.setCellWidget(row, BUFF_COLUMN, buff_widget)
+                    elif buff_widget.isHidden():
+                        buff_widget.show()
                     row_height_sig.append(('matrix', slot_text, kind_text_val, hint_text))
                 elif isinstance(item, TeamPick) and item.key[0] == MODE_WASTES:
                     token_existing = table.cellWidget(row, BUFF_COLUMN)
                     if not (isinstance(token_existing, ComboBox) and getattr(token_existing, '_cell_kind', None) == 'token'):
                         token_existing = None
                     token_widget = self._token_combo(item, token_existing)
-                    if token_widget.isHidden():
-                        token_widget.show()
                     if token_widget is not token_existing:
                         table.setCellWidget(row, BUFF_COLUMN, token_widget)
+                    elif token_widget.isHidden():
+                        token_widget.show()
                     row_height_sig.append(('wastes', slot_text, kind_text_val, hint_text))
                 else:
                     cw = table.cellWidget(row, BUFF_COLUMN)

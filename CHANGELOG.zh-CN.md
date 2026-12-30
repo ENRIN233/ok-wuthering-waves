@@ -4,6 +4,12 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.3-beta.8 (2026-12-30)
+- 修复「自动打本」切换时闪现大量小窗口，新增重页面 `320ms` 自适应渐变与 `165 Hz` 帧率上限测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **修复 `EndgameTab` 顶层小窗闪现**（`src/gui/EndgameTab.py`）：`4.0.3-beta.7` 在 `table.setCellWidget()` 之前对无父控件的新建 `PickCombo`/`ComboBox` 调用 `.show()`，导致 Qt 短暂弹出并立刻关闭多个顶层小窗。现改为先 `setCellWidget()` 挂载（自动显示），仅复用隐藏的已有子控件时才 `.show()`（全局探针验证 `TOP_LEVEL_FLASH_COUNT=0`）。
+  - **重页面自适应 `320ms` 渐入渐出**（`ok/ui/qt/kit/motion.py`）：新增 `PAGE_HEAVY_FADE_DURATION = 320` ms，涉及重页面（`cache_snapshot=True` 或单次快照 `>= 8ms`）时过渡更柔和细腻，轻量页面保持 `260ms` 干脆响应。
+  - **`_FrameClock` 帧率上限提至 `165 Hz`**（`ok/ui/qt/kit/spring.py`）：将刷新上限由 `120 Hz`（`8ms`）放宽至 `165 Hz`（`6ms`），在高刷屏上让平移胶囊、开关、按压微交互及窗口化渐变更跟手（闲置仍 `0%` CPU，任务运行时自动让路）。
+
 ## 4.0.3-beta.7 (2026-12-30)
 - 角色代码左平移/右渐变与视口 diff、自动打本快照缓存/空闲预热/行隐藏优化测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **角色代码左栏平移胶囊 + 右栏 SIMD 渐变 + 视口级差异高亮**（`src/plugins/character_code/tab.py`）：恢复 `team_list` 底层圆角胶囊平移（`_TeamListRowIndicator`，`150ms RectSpring` + 纵向拉伸，`item:selected` 透明底不遮圆点与文字，支持筛选隐藏与滚动紧贴且不打断平移）；右栏 `editor_frame` 挂载 `_CodeCrossfadeOverlay`（`220ms smoothstep` SIMD 交叉渐变，切队/切人同步生效、1:1 高分屏对齐、取消未保存弹窗时跳过）；新增 12 槽 diff 缓存并推迟未缓存 diff 至渐变后（`280ms`，修复 `_editor_text_changed` 覆盖 `_defer_diff`），高亮改为**仅视口可见行**（`3,000` 行差异应用仅 **`4.64ms`** / `37` 条选区，缓存切人 `96.1ms` 即时呈现）。
