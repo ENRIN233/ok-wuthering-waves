@@ -4,6 +4,14 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.2-beta.1 (2026-12-30)
+- 云游戏 `ESC` / `F2` / 无音区标签点击可靠性与 `too many` 刷屏修复测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **延长浏览器 `ESC` 按键时长**（`ok/device/interaction_methods/browser.py`）：重写 `BrowserInteraction.back()` 为 `down_time=0.08`（由 `20ms` 拉长至 `80ms`），避免 WebRTC 云游戏帧边界吞掉 `ESC`（战斗热键保持 `20ms`）。
+  - **终端菜单右上角 `X` 关闭兜底与诊断改进**（`src/task/BaseWWTask.py`）：在 `is_main()` 中新增 `_has_esc_menu_close_button()` 与 `ESC_MENU_CLOSE_POS = (0.942, 0.058)`（上限 `2` 次），当已处于终端菜单（`esc_setting >= 0.75`）但按 `ESC` 未能关闭时直接点击右上角 `X` 恢复大世界，避免 `claim_mail()` 卡死 `20s` 超时跳过邮件；`_diagnose_main_hud()` 在云游戏模式下输出 `mode=browser browser_hwnd=<hwnd>`；`use_stamina()` 改为打印 `current={current}, total={total}`。
+  - **云游戏 `openF2Book()` 去 `Alt` 化与 `wait_book()` 提阈值**（`src/task/BaseWWTask.py`）：云游戏按 `book_key` 使用 `80ms` 长按并改为 `wait_until(not in_team_and_world)` 响应等待；未打开时浏览器改走 `_open_book_from_terminal()`（按 `ESC` → OCR `索拉指南`/多语言标题 → 点击图标上方），消除 `Alt+Click` 导致 `Alt` 浮层滞留与 `找不到boss列表`；PC 端对齐 `Alt` 时序（`0.15s`/`0.1s`）与实测坐标 `(0.7745, 0.0471)`；`wait_book()` 阈值从 `0.3` 提高至 `0.5`（拦截 `0.31` 垃圾误配，远低于真实最低分 `0.70`）。
+  - **消除多别名 `too many 2` 刷屏**（`src/task/BaseWWTask.py`）：新增 `_find_best_feature()`，替换 `click_dialog_right_button()`、`click_dialog_left_button()`、`click_skip_dialog_confirm()` 与 `click_on_book_target()` 的多候选 `find_one()` 调用（保留单模板真重复警告）。
+  - **无音区侧边栏漏点重试**（`src/task/TacetTask.py`）：`openF2Book("gray_book_boss")` 后先用 `get_stamina(time_out=2.5, screenshot_on_fail=False)` 快检，未读到体力时立即重点击 `gray_book_boss`（兜底坐标修正为 `(0.04, 0.297)`，不再使用旧版 `(0.04, 0.4)`），随后再执行完整 `10s` 读取。
+
 ## v4.0.1 (2026-12-29)
 - 正式版发布：汇总 `4.0.1-beta.1`～`4.0.1-beta.3` 并合入 **31 个源码文件**的三批行为代码全面排查修复（触发 GitHub Actions CI 构建便携包）：
   - **核心任务执行与取消安全**（`ok/task/task.py`、`ok/task/TaskExecutor.py`、`src/task/BaseWWTask.py`、`src/task/BaseCombatTask.py`、`src/combat/CombatCheck.py`、`src/combat/AxisWatch.py`）：

@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.2-beta.1 (2026-12-30)
+- 클라우드 게임 `ESC` / `F2` / 무음 구역 탭 안정성 및 `too many` 로그 폭주 수정 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `BrowserInteraction.back()`을 `down_time=0.08`로 늘려 WebRTC `ESC` 누락을 방지; `BaseWWTask.py`에 터미널 닫기 `X` 폴백(`(0.942, 0.058)`, 최대 `2`회), 클라우드 진단 `mode=browser browser_hwnd=<hwnd>`, `use_stamina()` 잔여량 로그 개선을 추가; `openF2Book()`은 클라우드에서 `Alt+Click`을 제거하고 `_open_book_from_terminal()`(`ESC` → `索拉指南`/다국어 제목 OCR)을 사용하며 PC 타이밍과 좌표 `(0.7745, 0.0471)` 정렬 및 `wait_book()` 임계값 `0.3 -> 0.5` 상향; `_find_best_feature()`로 다중 별칭 `too many 2` 스팸을 제거; `TacetTask.py`에서 `2.5s` 내 스태미나 미감지 시 `gray_book_boss`를 재클릭(폴백 좌표 `(0.04, 0.297)` 수정).
+
 ## v4.0.1 (2026-12-29)
 - 정식 릴리스: `4.0.1-beta.1`~`4.0.1-beta.3`을 통합하고 **31개 소스 파일**의 3배치 동작 코드 전수 감사 수정을 반영(CI 포터블 패키지 빌드): 코어(`task.py`/`TaskExecutor.py`/`BaseWWTask.py`/`BaseCombatTask.py`/`CombatCheck.py`/`AxisWatch.py`)에서 `reset_scene(check_enabled=False)` 이전 키/마우스 해제, `sys.exit(0)`의 `FinishedException()` 교체, 일시정지 복구 부호 및 타임아웃 수정, 이동/메뉴 `try...finally` 보강(`do_walk_to_box` `Dodge Key` 오해제 수정), 월정액/`ensure_main()`/곰 에코 이중 `esc` 가드/`AxisWatch` 복구성을 강화; 일상/파밍/에코(12개 파일)에서 `try_click_skip`/`GardenTask`/`TacetTask`/`EnhanceEchoTask`/`MergeEchoTask`/`FiveToOneTask`/`FarmEchoTask`/`FarmMapTask` 상한 및 가드 추가, `ChangeEchoTask` `TypeError`/`RedeemCodeTask`/스태미나 가드 수정 및 `DailyTask` 몽키패치 제거; 엔드게임/다중계정/트리거/캐릭터(13개 파일)에서 `TaskDisabledException` 전파 및 `load_chars()`, `MatrixTask`/`WastesTask`/`MultiAccountDailyTask`/`MouseResetTask`(비활성 `4Hz`), `BaseChar`/`Zani`/`Carlotta`/`Changli`/`Augusta`/`Phoebe`/`ShoreKeeper` 입력 고착·무한 루프를 수정; `ensure_main()` 무한 `ESC` 방지 및 HUD 진단, 15초 경고 '다시 표시하지 않음', GitHub 호스트별 라우팅 캐시 및 웹 Releases 폴백을 포함합니다.
 

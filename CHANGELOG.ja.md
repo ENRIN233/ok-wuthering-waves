@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.2-beta.1 (2026-12-30)
+- クラウド版 `ESC` / `F2` / 無音区タブ操作の信頼性向上＆`too many` 警告抑制ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`BrowserInteraction.back()` を `down_time=0.08` に延長して WebRTC の `ESC` 取りこぼしを防止；`BaseWWTask.py` でターミナル閉じ忘れ時の右上 `X` クリック補完（`(0.942, 0.058)`、上限 `2` 回）、クラウド時の `mode=browser browser_hwnd=<hwnd>` 診断ログ、`use_stamina()` ログ明確化を実施；`openF2Book()` はクラウドで `Alt+Click` を廃止し `_open_book_from_terminal()`（`ESC` → `索拉指南`/多言語タイトル OCR）へ変更、PC 時序と座標 `(0.7745, 0.0471)` を調整し `wait_book()` の閾値を `0.3 -> 0.5` へ引き上げ；`_find_best_feature()` で複数エイリアスの `too many 2` 連発を解消；`TacetTask.py` で初回 `2.5s` スタミナ未検出時に `gray_book_boss` を再クリック（予備座標を `(0.04, 0.297)` へ修正）。
+
 ## v4.0.1 (2026-12-29)
 - 正式リリース：`4.0.1-beta.1`〜`4.0.1-beta.3` を統合し、**31 ファイル**にわたる 3 バッチの挙動コード監査修正を収録（CI ポータブルパッケージをビルド）：基盤（`task.py`/`TaskExecutor.py`/`BaseWWTask.py`/`BaseCombatTask.py`/`CombatCheck.py`/`AxisWatch.py`）で `reset_scene(check_enabled=False)` 前のキー/マウス解放、`sys.exit(0)` の `FinishedException()` 置換、一時停止再開符号・タイムアウト修正、移動/メニュー操作の `try...finally` 徹底（`do_walk_to_box` の `Dodge Key` 誤解放修正）、月額カード/`ensure_main()`/熊音骸二重 `esc` 制限/`AxisWatch` 例外耐性を強化；日常/周回/音骸（12 ファイル）で `try_click_skip`/`GardenTask`/`TacetTask`/`EnhanceEchoTask`/`MergeEchoTask`/`FiveToOneTask`/`FarmEchoTask`/`FarmMapTask` の上限・ガード追加、`ChangeEchoTask` の `TypeError`、`RedeemCodeTask`、スタミナ判定、`DailyTask` 古いモンキーパッチ撤去を実施；エンドコンテンツ/複数アカウント/トリガー/キャラ（13 ファイル）で `TaskDisabledException` 伝播と `load_chars()`、`MatrixTask`/`WastesTask`/`MultiAccountDailyTask`/`MouseResetTask`（待機時 `4Hz`）、`BaseChar`/`Zani`/`Carlotta`/`Changli`/`Augusta`/`Phoebe`/`ShoreKeeper` のキー張り付き・無限ループを修正；あわせて `ensure_main()` 無限 `ESC` 防止＆HUD 診断、15 秒警告「今後表示しない」、GitHub ホスト別キャッシュ＆Web 版 Releases フォールバックを含みます。
 

@@ -85,6 +85,10 @@ class BrowserInteraction(BaseInteraction):
 
         self._run_action(_act())
 
+    def back(self):
+        # Cloud WebRTC streams drop 20ms Escape taps at frame boundaries; hold slightly longer.
+        self.send_key('esc', down_time=0.08)
+
     def send_key_down(self, key):
         mapped_key = self._map_key(key)
 

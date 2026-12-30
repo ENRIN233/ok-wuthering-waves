@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.2-beta.1 (2026-12-30)
+- 雲端遊戲 `ESC` / `F2` / 無音區分頁點擊可靠性與 `too many` 洗版修復測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：重寫 `BrowserInteraction.back()` 為 `down_time=0.08`（避免 WebRTC 幀邊界吞掉 `ESC`）；`BaseWWTask.py` 新增終端選單右上角 `X` 關閉兜底（`(0.942, 0.058)`，上限 `2` 次）解決 `claim_mail()` 後 `ESC` 關不掉逾時問題、`_diagnose_main_hud()` 雲端改輸出 `mode=browser browser_hwnd=<hwnd>`、`use_stamina()` 修正剩餘體力日誌；`openF2Book()` 雲端改用 `80ms` 按鍵與回應等待並在未開啟時改走 `_open_book_from_terminal()`（去除 `Alt+Click` 滯留問題）、PC 端對齊時序與 `(0.7745, 0.0471)`、`wait_book()` 門檻提至 `0.5`；新增 `_find_best_feature()` 消除多別名 `too many 2` 洗版；`TacetTask.py` 體力首檢 `2.5s` 失敗即重按 `gray_book_boss`（備援座標改為 `(0.04, 0.297)`）。
+
 ## v4.0.1 (2026-12-29)
 - 正式版發布：彙總 `4.0.1-beta.1`～`4.0.1-beta.3` 並整合 **31 個程式碼檔案**的三批行為程式碼全面排查修復（觸發 GitHub Actions CI 建置可攜包）：核心底座（`task.py`/`TaskExecutor.py`/`BaseWWTask.py`/`BaseCombatTask.py`/`CombatCheck.py`/`AxisWatch.py`）改為先釋放按鍵再 `reset_scene(check_enabled=False)`、以 `FinishedException()` 取代 `sys.exit(0)`、修復暫停符號反寫與超時邊界、為移動/開選單補全 `try...finally`（修正 `do_walk_to_box` 誤抬 `Dodge Key`）、加固月卡/秘境/`ensure_main()`/熊聲骸雙 `esc` 門控與 `AxisWatch` 守護執行緒；日常/刷本/聲骸（12 檔）為 `try_click_skip`/`GardenTask`/`TacetTask`/`EnhanceEchoTask`/`MergeEchoTask`/`FiveToOneTask`/`FarmEchoTask`/`FarmMapTask` 加上限與守衛、修復 `ChangeEchoTask` `TypeError`、`RedeemCodeTask`、`TacetTask`/`DomainTask` 體力判斷並移除 `DailyTask` 過期猴子補丁；自動打本/多帳號/觸發器/角色（13 檔）補齊 `TaskDisabledException` 透傳與 `load_chars()`、修復 `MatrixTask`/`WastesTask`/`MultiAccountDailyTask`/`MouseResetTask`（背景降頻 `4Hz`）及 `BaseChar`/`Zani`/`Carlotta`/`Changli`/`Augusta`/`Phoebe`/`ShoreKeeper` 卡鍵與無上限迴圈；並整合 `ensure_main()` 防無限 `ESC` 守衛與診斷、15 秒外掛提示可選「不再提示」及 GitHub 按網域路由快取與網頁版 Releases 自動回退。
 

@@ -72,10 +72,14 @@ class TacetTask(WWOneTimeTask, BaseCombatTask):
         while True:
             self.sleep(1)
             if open_entry is None:
-                self.openF2Book("gray_book_boss")
-                current, back_up, total = self.get_stamina()
+                gray_book_boss = self.openF2Book("gray_book_boss")
+                current, back_up, total = self.get_stamina(time_out=2.5, screenshot_on_fail=False)
                 if current == -1:
-                    self.click_relative(0.04, 0.4, after_sleep=1)
+                    self.log_warning('TacetTask: stamina not visible after opening gray_book_boss, clicking tab again')
+                    if gray_book_boss:
+                        self.click_box(gray_book_boss, after_sleep=1.5)
+                    else:
+                        self.click_relative(0.04, 0.297, after_sleep=1.5)
                     current, back_up, total = self.get_stamina()
             else:
                 open_entry()

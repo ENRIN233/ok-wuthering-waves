@@ -6,7 +6,7 @@ from typing import List
 
 import numpy as np
 
-from ok import BaseTask, Logger, find_boxes_by_name, og, find_color_rectangles, mask_white, Box
+from ok import BaseTask, Logger, find_boxes_by_name, find_highest_confidence_box, og, find_color_rectangles, mask_white, Box
 from ok import CannotFindException
 from ok.core.events import communicate
 from ok.task.exceptions import FinishedException, TaskDisabledException
@@ -70,7 +70,13 @@ MAIN_MAX_ESC_COUNT = 12
 MAIN_SAME_SCREEN_LIMIT = 4
 MAIN_ESC_MENU_THRESHOLD = 0.75
 MAIN_ESC_MENU_MAX_BOUNCE = 2
+MAIN_ESC_CLOSE_CLICK_LIMIT = 2
+ESC_MENU_CLOSE_POS = (0.942, 0.058)
 MAIN_DIAG_SEARCH_VARIANCE = 0.02
+GUIDEBOOK_TITLE_PATTERN = re.compile(
+    r'索拉指南|索拉指引|Guidebook|ソラガイド|솔라\s*가이드|Gu[ií]a',
+    re.IGNORECASE,
+)
 
 
 def _main_frame_signature(frame):
@@ -521,11 +527,12 @@ class BaseWWTask(BaseTask):
                 back_up = int(match.group(1))
         return current, back_up, has_stamina
 
-    def get_stamina(self):
-        boxes = self.wait_ocr(0.49, 0.0, 0.92, 0.10, raise_if_not_found=False,
+    def get_stamina(self, time_out=0, screenshot_on_fail=True):
+        boxes = self.wait_ocr(0.49, 0.0, 0.92, 0.10, time_out=time_out, raise_if_not_found=False,
                               match=[number_re, stamina_re])
         if not boxes:
-            self.screenshot('stamina_error')
+            if screenshot_on_fail:
+                self.screenshot('stamina_error')
             return -1, -1, -1
         current, back_up, has_stamina = self._parse_stamina_boxes(boxes)
         # 云游戏偶发 OCR 漏读高位数字（如 120/240 读成 1/240），小值时复读一次确认
@@ -572,11 +579,11 @@ class BaseWWTask(BaseTask):
         must_use -= used
         total -= used
         if total < once:
-            logger.info(f"current stamina: {current} not enough to continue")
+            logger.info(f"stamina not enough to continue: current={current}, total={total}, once={once}")
             can_continue = False
         elif must_use <= 0 and current < once:
             can_continue = False
-            logger.info(f"current stamina: {current} must_use completed, no need to use back_up")
+            logger.info(f"must_use completed, no need to use back_up: current={current}, total={total}")
         else:
             can_continue = True
         return can_continue, used
@@ -825,8 +832,12 @@ class BaseWWTask(BaseTask):
         self.click_dialog_right_button()
         self.wait_in_team_and_world(time_out=120)
 
+    def _find_best_feature(self, feature_names, **kwargs):
+        boxes = self.find_feature(feature_names, **kwargs)
+        return find_highest_confidence_box(boxes) if boxes else None
+
     def click_dialog_right_button(self):
-        confirm = self.find_one([
+        confirm = self._find_best_feature([
             Labels.confirm_btn_hcenter_vcenter,
             Labels.confirm_btn_highlight_hcenter_vcenter,
         ])
@@ -842,7 +853,7 @@ class BaseWWTask(BaseTask):
         self.wait_in_team_and_world(time_out=120)
 
     def click_dialog_left_button(self) -> Box:
-        cancel = self.find_one([
+        cancel = self._find_best_feature([
             Labels.cancel_button_hcenter_vcenter,
             Labels.cancel_button_highlight_hcenter_vcenter,
         ])
@@ -878,8 +889,20 @@ class BaseWWTask(BaseTask):
         self._main_esc_count = 0
         self._main_same_streak = 0
         self._main_esc_frames = []
+        self._main_esc_close_clicks = 0
         self._main_pause_warned = False
         self._main_cap_warned = False
+
+    def _has_esc_menu_close_button(self):
+        frame = getattr(self, 'frame', None)
+        if frame is None or getattr(frame, 'ndim', 0) < 3 or getattr(frame, 'size', 0) == 0:
+            return False
+        h, w = frame.shape[:2]
+        roi = frame[int(0.036 * h):int(0.082 * h), int(0.928 * w):int(0.956 * w), :3]
+        if roi.size == 0:
+            return False
+        white_pct = float(((roi[:, :, 0] > 200) & (roi[:, :, 1] > 200) & (roi[:, :, 2] > 200)).mean())
+        return 0.06 <= white_pct <= 0.35
 
     def _is_esc_menu_open(self):
         try:
@@ -931,13 +954,19 @@ class BaseWWTask(BaseTask):
     def _diagnose_main_hud(self, reason, extra_ocr=False):
         frame = getattr(self, 'frame', None)
         shape = f'{frame.shape[1]}x{frame.shape[0]}' if frame is not None and getattr(frame, 'ndim', 0) >= 2 else 'None'
-        hw = getattr(getattr(getattr(self, 'executor', None), 'device_manager', None), 'hwnd_window', None)
-        vis_flag = getattr(hw, 'visible', None) if hw is not None else None
-        geom = ''
-        if hw is not None:
-            geom = (f' pos=({getattr(hw, "x", None)},{getattr(hw, "y", None)})'
-                    f' client={getattr(hw, "client_width", None)}x{getattr(hw, "client_height", None)}'
-                    f' win={getattr(hw, "window_width", None)}x{getattr(hw, "window_height", None)}')
+        if self.is_browser():
+            dm = getattr(getattr(self, 'executor', None), 'device_manager', None)
+            cap = getattr(dm, 'capture_method', None)
+            geom = f' mode=browser browser_hwnd={getattr(cap, "hwnd", None)}'
+            vis_flag = 'n/a'
+        else:
+            hw = getattr(getattr(getattr(self, 'executor', None), 'device_manager', None), 'hwnd_window', None)
+            vis_flag = getattr(hw, 'visible', None) if hw is not None else None
+            geom = ''
+            if hw is not None:
+                geom = (f' pos=({getattr(hw, "x", None)},{getattr(hw, "y", None)})'
+                        f' client={getattr(hw, "client_width", None)}x{getattr(hw, "client_height", None)}'
+                        f' win={getattr(hw, "window_width", None)}x{getattr(hw, "window_height", None)}')
         probes = []
         for name, proc in (
             ('char_1_text', None),
@@ -988,6 +1017,7 @@ class BaseWWTask(BaseTask):
         self._main_esc_frames = []
         self._main_same_streak = 0
         self._main_esc_menu_bounce = 0
+        self._main_esc_close_clicks = 0
         self._main_diag_saved = False
         self._main_pause_warned = False
         self._main_cap_warned = False
@@ -1113,6 +1143,24 @@ class BaseWWTask(BaseTask):
                     )
                 self._diagnose_main_hud('esc_menu_opened_retry')
                 self.sleep(0.5)
+                return False
+            if (was_esc_menu
+                    and getattr(self, '_main_esc_close_clicks', 0) < MAIN_ESC_CLOSE_CLICK_LIMIT
+                    and self._is_esc_menu_open()
+                    and self._has_esc_menu_close_button()):
+                close_clicks = getattr(self, '_main_esc_close_clicks', 0) + 1
+                self._main_esc_close_clicks = close_clicks
+                self.log_warning(
+                    f'ensure_main: ESC did not close terminal menu; clicking close button '
+                    f'{ESC_MENU_CLOSE_POS} ({close_clicks}/{MAIN_ESC_CLOSE_CLICK_LIMIT})'
+                )
+                self.click_relative(*ESC_MENU_CLOSE_POS, after_sleep=1.0, name='esc_menu_close')
+                self.next_frame()
+                if self.in_team_and_world():
+                    self.logged_in = True
+                    if esc and self.in_realm():
+                        self.esc_world_confirm()
+                    return True
                 return False
             return False
 
@@ -1462,25 +1510,47 @@ class BaseWWTask(BaseTask):
             raise Exception(self.tr('unknown_lang {name}').format(name=name))
         self.click_relative(x, y, after_sleep=after_sleep, name=name)
 
+    def _terminal_guidebook_entry(self):
+        if not self._is_esc_menu_open():
+            return None
+        entries = self.ocr(0.38, 0.20, 0.96, 0.88, match=GUIDEBOOK_TITLE_PATTERN, log=False)
+        return entries[0] if len(entries) == 1 else None
+
+    def _open_book_from_terminal(self):
+        self.log_info(self.tr('send f2 key mouse key to open the book'))
+        self.send_key('esc', down_time=0.08, after_sleep=1.0)
+        entry = self.wait_until(self._terminal_guidebook_entry, time_out=5, settle_time=0.3,
+                                raise_if_not_found=False)
+        if not entry:
+            return False
+        cx, cy = entry.center()
+        self.click(cx, max(round(self.height * 0.12), cy - round(self.height * 0.085)), after_sleep=0.5)
+        return bool(self.wait_until(lambda: not self._is_esc_menu_open(), time_out=3.5, raise_if_not_found=False))
+
     def openF2Book(self, feature="gray_book_all_monsters", *, select_tab=True):
         if hasattr(self, 'reset_to_false'):
             self.reset_to_false('opening book')
         self.ensure_main()
         book_key = self.key_config.get('Guidebook Key', self.key_config.get('索拉指南', 'f2'))
+        key_down = 0.08 if self.is_browser() else 0.02
         self.log_info(self.tr('click {book_key} to open the book').format(book_key=book_key))
         if self.in_team_and_world():
-            self.send_key(book_key, after_sleep=4)
+            self.send_key(book_key, down_time=key_down, after_sleep=1.0)
             self.log_info(self.tr('send {book_key} key to open').format(book_key=book_key))
+            self.wait_until(lambda: not self.in_team_and_world(), time_out=3.5, raise_if_not_found=False)
         if self.in_team_and_world():
-            self.log_info(self.tr('send f2 key mouse key to open the book'))
-            self.send_key_down('alt')
-            try:
-                self.sleep(0.05)
-                self.click_relative(0.77, 0.05)
-                self.sleep(0.02)
-            finally:
-                self.send_key_up('alt')
-            self.sleep(4)
+            if self.is_browser():
+                self._open_book_from_terminal()
+            else:
+                self.log_info(self.tr('send f2 key mouse key to open the book'))
+                self.send_key_down('alt')
+                try:
+                    self.sleep(0.15)
+                    self.click_relative(0.7745, 0.0471)
+                    self.sleep(0.1)
+                finally:
+                    self.send_key_up('alt')
+                self.wait_until(lambda: not self.in_team_and_world(), time_out=3.5, raise_if_not_found=False)
         gray_book_boss = self.wait_book(feature)
         if not gray_book_boss:
             self.log_error(self.tr("can't find gray_book_boss, make sure f2 is the hotkey for book"), notify=True)
@@ -1519,7 +1589,7 @@ class BaseWWTask(BaseTask):
             time_out=timeout)
 
     def click_skip_dialog_confirm(self):
-        skip_dialog_confirm = self.find_one(
+        skip_dialog_confirm = self._find_best_feature(
             ['confirm_btn_hcenter_vcenter', 'confirm_btn_highlight_hcenter_vcenter'],
             horizontal_variance=0.1,
             vertical_variance=0.1,
@@ -1574,7 +1644,7 @@ class BaseWWTask(BaseTask):
     def wait_book(self, feature="gray_book_all_monsters", time_out=3):
         gray_book_boss = self.wait_until(
             lambda: self.find_one(feature, box='box_gray_book',
-                                  threshold=0.3),
+                                  threshold=0.5),
             time_out=time_out, settle_time=1)
         logger.info(f'found gray_book_boss {gray_book_boss}')
         # if self.debug:
@@ -1667,8 +1737,9 @@ class BaseWWTask(BaseTask):
             target = max(btns, key=lambda box: box.y)
         self.draw_boxes(boxes=target, color="red")
         self.click(target, after_sleep=1)
-        feature = self.wait_feature(['fast_travel_custom', 'gray_teleport', 'remove_custom', *TEAM_SCREEN_FEATURES],
-                                    time_out=10, settle_time=0.5, raise_if_not_found=True)
+        feature = self.wait_until(
+            lambda: self._find_best_feature(['fast_travel_custom', 'gray_teleport', 'remove_custom', *TEAM_SCREEN_FEATURES]),
+            time_out=10, settle_time=0.5, raise_if_not_found=True)
         return feature.name in TEAM_SCREEN_FEATURES
 
     def change_time_to_night(self):

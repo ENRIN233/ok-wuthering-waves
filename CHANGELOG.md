@@ -4,6 +4,14 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## 4.0.2-beta.1 (2026-12-30)
+- Cloud-game `ESC` / `F2` / Tacet-tab reliability & warning-spam fix beta (no release package built, appears in launcher under prerelease/test versions):
+  - **Longer browser `ESC` press** (`ok/device/interaction_methods/browser.py`): overrode `BrowserInteraction.back()` to hold `esc` for `80ms` (`down_time=0.08`) instead of `20ms` so WebRTC cloud-game frame boundaries do not swallow `ESC` presses (combat keys remain `20ms`).
+  - **Terminal menu close-button fallback & browser diagnostics** (`src/task/BaseWWTask.py`): added `_has_esc_menu_close_button()` and `ESC_MENU_CLOSE_POS = (0.942, 0.058)` (capped at `2` clicks) in `is_main()` so when `ESC` fails to close an open Terminal menu (`esc_setting >= 0.75`), it clicks the top-right `X` cleanly instead of stalling or timing out `claim_mail()`; updated `_diagnose_main_hud()` to log `mode=browser browser_hwnd=<hwnd>` on cloud runs; clarified `use_stamina()` remaining-stamina log (`current={current}, total={total}`).
+  - **Cloud-safe `openF2Book()` & `wait_book()` floor** (`src/task/BaseWWTask.py`): holds `book_key` for `80ms` on browser with reactive `wait_until(not in_team_and_world)`, replaces browser `Alt+Click` (which could leave the `Alt` overlay stuck and fail to open the guidebook) with `_open_book_from_terminal()` (`ESC` → OCR `索拉指南`/localized title → click icon above label), aligns PC `Alt+Click` timing (`0.15s`/`0.1s`) and coordinate `(0.7745, 0.0471)`, and raises `wait_book()` `threshold` from `0.3` to `0.5` (blocking `0.31` false hits while keeping real `0.70+` matches).
+  - **Eliminate multi-alias `too many 2` warning spam** (`src/task/BaseWWTask.py`): added `_find_best_feature()` and switched `click_dialog_right_button()`, `click_dialog_left_button()`, `click_skip_dialog_confirm()`, and `click_on_book_target()` away from `find_one()` on multi-alias candidate lists (keeping single-feature duplicate warnings intact).
+  - **Tacet Suppression tab-click retry** (`src/task/TacetTask.py`): added a fast `get_stamina(time_out=2.5, screenshot_on_fail=False)` probe after `openF2Book("gray_book_boss")`; if stamina is missing (dropped click during fade-in), re-clicks `gray_book_boss` (fallback `(0.04, 0.297)` instead of stale `(0.04, 0.4)`) before running the full `10s` stamina read.
+
 ## v4.0.1 (2026-12-29)
 - Formal release consolidating `4.0.1-beta.1`–`4.0.1-beta.3` and a 3-batch full behavior-code audit fix across **31 source files** (triggers GitHub Actions CI portable package build):
   - **Core task execution & cancellation safety** (`ok/task/task.py`, `ok/task/TaskExecutor.py`, `src/task/BaseWWTask.py`, `src/task/BaseCombatTask.py`, `src/combat/CombatCheck.py`, `src/combat/AxisWatch.py`):
