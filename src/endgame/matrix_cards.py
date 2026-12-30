@@ -62,7 +62,7 @@ _DURATION_RE = re.compile(r'持续\d+(?:\.\d+)?秒')
 _CONDITIONS = (
     (ENEMY_ANOMALY, re.compile(r'敌人(?:身上)?(?:拥有|处于|带有)((?:(?:%s)(?:效应)?[和与或及、]?)+)(?:效应)?(?:状态)?时'
                                % ANOMALY_KINDS)),
-    (ENEMY_TUNE, re.compile(r'敌人(?:身上)?处于((?:(?:%s)(?:偏移|干涉)(?:状态)?[和与或及、]?)+)(?:状态)?时'
+    (ENEMY_TUNE, re.compile(r'(?:敌人|其|目标)(?:身上)?处于((?:(?:%s)(?:偏移|干涉)(?:状态)?[和与或及、]?)+)(?:状态)?(?:时|下)'
                             % TUNE_KINDS)),
     (APPLY_ANOMALY, re.compile(r'附加(异常效应|(?:(?:%s)(?:效应)?[和与或及、]?)+)(?:效应)?时' % ANOMALY_KINDS)),
     (APPLY_TUNE, re.compile(r'附加((?:(?:%s)(?:偏移|干涉)(?:状态)?[和与或及、]?)+)(?:状态)?时' % TUNE_KINDS)),
@@ -196,6 +196,8 @@ def parse_sentence(sentence, conditions=_CONDITIONS, worth=None):
         amount = _AMOUNT_RE.search(clause)
         if amount is None:
             if _OTHER_CONDITION.search(clause) and not _DURATION_RE.search(clause) and '清空' not in clause:
+                if when == ENEMY_TUNE and '谐度破坏命中' in clause:
+                    continue
                 when, kinds = UNKNOWN, ()
                 unknown.append(clause)
             continue

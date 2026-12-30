@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.3-beta.1 (2026-12-30)
+- 雙上游全量增量同步（`okww v4.0.2 → v4.0.3`、`ok-script 3.0.35 → 3.0.37`、`coco-ww v4.0.11 → v4.0.15`）+ 本地 P1/P2/P3 日誌修復測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：整合 `ok-script 3.0.37`（WGC 重開與 SDR 跳過 HDR、ADB 解耦、顯式結束碼、子會話已連線重試、`pointer_lock_mode` 與 `editor_factory`/`on_form_ready()`，保留 `ESC 80ms` 與 Apple-design UI）；整合 `okww v4.0.3`（`GardenTask`/`CultivationTask`/`DailyTask`/`BaseWWTask`/`TacetTask` `[1,4,5,5,7]`/`ChangeEchoTask`/`EnhanceEchoTask` 修復，新增 `MainQuestTask`、`boss_picker`/`TargetEditor`、`guide_targets`/`GuideTargetPicker`、`standard_fusion`、`cloud_restart`、`Mouse Lock Mode` 及 5 語系 `i18n` 增量）；整合 `coco-ww v4.0.15`（自動矩陣 S3 圓頭像與金箭頭強化、`TowerTask`/`WastesTask` 場地防誤點「重新挑戰」、4C 副本重開、懸浮大地圖與路線工坊/測試中游標、`_drop_wheel_filter()`）；並保留本地秘境離境守衛、`is_con_full` `5.0s` 節流、`matrix_cards.py` 海維夏詞條與錯字修正。
+
 ## v4.0.2 (2026-12-30)
 - 正式版發布：彙總 `4.0.2-beta.1` 並整合角色程式碼工坊崩潰修復、陣亡隊友切換備援與內建莫寧補協奏最佳化（觸發 GitHub Actions CI 建置可攜包）：`src/gui/CharacterCodeTab.py` 補回缺失的 `import threading`，修復 `_open_workshop()`（避免工坊按鈕永久停用）與 `_import_workshop_code()` 的 `NameError`；`src/task/BaseCombatTask.py` 新增 `_is_char_portrait_dead()`（取 `box_char_{i+1}` 內圈，`mean_chroma < 4.0 and p90 < 6.0`），切換目標逾 `2.0s` 且連續 `2` 幀純灰時自動改切其他存活隊友（僅剩自己時就地繼續戰鬥）並為 `wait_switch()` 補齊 `10s` 逾時保護；`src/char/Mornye.py` 於空中 `2s` 補協奏迴圈優先釋放 `R` 並避開擊飛後補放聲骸；另整合 `4.0.2-beta.1` 之雲端 `ESC` `80ms`、終端 `X` 關閉備援、去 `Alt` 開指南、`wait_book()` 門檻 `0.5`、消除 `too many 2` 洗版與 `TacetTask` 重試。
 

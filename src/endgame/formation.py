@@ -123,14 +123,25 @@ RECORD_MIN_MARGIN = 0.1
 # 队伍页「角色编队」那条: 三个圆头像(一二三号位, 认法同预览; 圆底下有「⚡1」牌子挡一点, 截图上认准 0.74~0.81),
 # 空位是深灰圆里一个「+」。右边方格是增幅回路(空的也是「+」)
 TEAM_CIRCLES = ((1535, 1008), (1708, 1008), (1883, 1008))
+TEAM_CIRCLE_RADIUS = 62
+TEAM_CIRCLE_CUT = 34  # 圆心往下这么多就是牌子了
+TEAM_CIRCLE_SIZES = tuple(range(150, 193, 6))
+TEAM_CIRCLE_ROUGH = (156, 168, 180)
+TEAM_CIRCLE_SHORTLIST = 8
+TEAM_CIRCLE_PAD = 20
+TEAM_CIRCLE_BACK = (33, 34, 30)
+TEAM_CIRCLE_MIN_SCORE = 0.80
+TEAM_CIRCLE_MIN_MARGIN = 0.10
 CIRCLE_PROBE_RADIUS = 55  # 量空没空: 圆心周围这么大(躲开中间的「+」)
 CIRCLE_FILLED_STD = 15  # 空圆亮度几乎一样(标准差 0~1), 有头像的 47~69
 BUFF_SLOT_BOX = (2185, 960, 2280, 1058)
 BUFF_CROSS_HALF = 10  # 「+」横竖两笔的半宽: 量的时候躲开
 BUFF_FILLED_MIN = 0.05  # 躲开「+」以后亮像素(V>170)占比: 空的 0, 有图标的 0.4 左右
 # 增幅回路页(12-09 实机): 四张卡左边框 x 85 / 709 / 1333 / 1957, 卡宽约 594。点卡身选中(点上面的图标不算),
-# 选中(还没确认)的那张边框变亮白: 竖着量的列平均实测 255, 别的卡 105~125, 鼠标停着的 168;
-# 同时右下「确认」从灰(平均 43)变白(237)。卡右上角「已选择」是这队已经装上的那张, 不是刚点中的
+# S3 起多了「通常回路」「特殊回路」两个页签, 选着的底色亮(240 左右), 没选的 60 左右
+BUFF_TAB_NORMAL, BUFF_TAB_SPECIAL = '通常回路', '特殊回路'
+BUFF_TAB_SPOTS = {BUFF_TAB_NORMAL: (100, 180, 160, 215), BUFF_TAB_SPECIAL: (530, 180, 590, 215)}
+BUFF_TAB_ON = 190
 BUFF_CARD_LEFTS = (85, 709, 1333, 1957)
 BUFF_CARD_WIDTH = 594
 BUFF_BORDER_SPAN = (400, 1000)  # 量边框的那一段高度(躲开卡上的标题条)
@@ -139,6 +150,11 @@ BUFF_CONFIRM_REF = (2100, 1270, 2400, 1330)
 BUFF_CONFIRM_ON = 150
 # 角色列表卡上的疲劳牌子(相对普通卡头像框左上角): 够的是黄闪电 + 白字, 用光了是红色「⚡0」(卡也变灰)
 MATRIX_FATIGUE_BOX = (112, 128, 186, 180)
+# 疲劳牌子上面的金色箭头 = 这期「共鸣者强化」有他
+BOOST_ARROW_BOX = (132, 84, 184, 138)
+BOOST_ARROW_SHAPE = ((26, 13), (39, 29), (31, 29), (31, 42), (22, 42), (22, 29), (13, 29))
+BOOST_ARROW_HSV = ((17, 80, 205), (30, 255, 255))
+BOOST_ARROW_MIN = 0.5
 # 深塔的卡写「⚡10 ❯ ⚡6」: 现在剩 10, 打完这层剩 6; 只写一个「⚡2」的是这层记录里的人(重打这层不另扣), 写在右边。
 # 左右两个数各读各的(12-17 实机 5 页 3 种分辨率, 合着读箭头、闪电老被认成数字)
 TOWER_FATIGUE_BOXES = ((30, 134, 102, 180), (118, 134, 182, 180))
@@ -307,6 +323,16 @@ def _make_template(image, size, kind):
     return bgr, cv2.merge([mask, mask, mask])
 
 
+def _on_circle(image, size, pad):
+    head = cv2.resize(image, (size, size), interpolation=cv2.INTER_AREA).astype(np.float32)
+    alpha = head[:, :, 3:] / 255
+    back = np.array(TEAM_CIRCLE_BACK, np.float32)
+    out = np.empty((size + 2 * pad, size + 2 * pad, 3), np.uint8)
+    out[:] = TEAM_CIRCLE_BACK
+    out[pad:pad + size, pad:pad + size] = head[:, :, :3] * alpha + back * (1 - alpha)
+    return out
+
+
 class _Template(NamedTuple):
     """缩放好的一张头像模板。floor: 比出来低于这个分当没比(截的 / 学到的卡面是 FACE_MIN_SCORE)。"""
     bgr: np.ndarray
@@ -323,14 +349,17 @@ class HeadLibrary:
     而且分数到 FACE_MIN_SCORE 才算。
     cards: 皮肤头像素材和列表卡面差太多(今汐的只有 0.75 分, 1080p 下和第二像分不开), 直接截 2K 卡面补的。"""
 
-    def __init__(self, folder=HEAD_FOLDER, variant_folder=None, learned_folder=None, card_folder=None):
+    def __init__(self, folder=HEAD_FOLDER, variant_folder=None, learned_folder=None, card_folder=None,
+                 circle_folder=None):
         self.folder = Path(folder)
         self.variant_folder = Path(variant_folder) if variant_folder is not None else self.folder / 'variants'
         self.card_folder = Path(card_folder) if card_folder is not None else self.folder / 'cards'
+        self.circle_folder = Path(circle_folder) if circle_folder is not None else self.folder / 'circles'
         self.learned_folder = Path(learned_folder) if learned_folder is not None else None
         self._images = {}
         self._variants = {}
         self._templates = {}
+        self._circles = {}
         self._fast_templates = {}
         self._shape_masks = {}
 
@@ -381,6 +410,18 @@ class HeadLibrary:
             self._templates[key] = [_Template(*_make_template(image, size, kind), FACE_MIN_SCORE if learned else -1.0)
                                     for image, learned in images]
         return self._templates[key]
+
+    def circle_images(self, name, size, pad):
+        """认矩阵队伍页圆圈用: name 的默认头像、皮肤头像、补的圆头像, 各缩到 size 见方、贴在圆的底色上、四周垫 pad 像素。"""
+        key = (name, size, pad)
+        if key not in self._circles:
+            images = [self.image(name)] if self.has(name) else []
+            images += [image for image, learned in self.variant_images(name) if not learned]
+            extra = _read_png(self.circle_folder / f'{name}.png')
+            if extra is not None:
+                images.append(extra)
+            self._circles[key] = [_on_circle(image, size, pad) for image in images]
+        return self._circles[key]
 
     def fast_templates(self, name, size, kind):
         """[(template, zero_mean_unit_f32)] 用于快筛; 按 (name, size, kind) 缓存。"""
@@ -1160,15 +1201,69 @@ def circle_filled(frame, center, radius=CIRCLE_PROBE_RADIUS):
     return bool(ring.any()) and float(value[ring].std()) >= CIRCLE_FILLED_STD
 
 
+def card_boosted(frame, card_left, card_top):
+    """矩阵: 这张卡(头像框左上角, 画面像素)疲劳牌子上面有没有金色箭头 = 这期「共鸣者强化」有他。"""
+    return boost_arrow_score(frame, card_left, card_top) >= BOOST_ARROW_MIN
+
+
+def boost_arrow_score(frame, card_left, card_top):
+    """箭头形状里金色占的比例 - 外面一圈金色占的比例。"""
+    k = frame_scale(frame)
+    x1, y1, x2, y2 = BOOST_ARROW_BOX
+    region, _origin = _region(frame, card_left / k + x1, card_top / k + y1, card_left / k + x2, card_top / k + y2,
+                              scale=1)
+    if region.size == 0:
+        return 0.0
+    size = x2 - x1, y2 - y1
+    low, high = (np.array(value, np.uint8) for value in BOOST_ARROW_HSV)
+    gold = cv2.inRange(cv2.cvtColor(cv2.resize(region, size), cv2.COLOR_BGR2HSV), low, high) > 0
+    arrow = np.zeros((size[1], size[0]), np.uint8)
+    cv2.fillPoly(arrow, [np.array(BOOST_ARROW_SHAPE, np.int32)], 1)
+    ring = (cv2.dilate(arrow, np.ones((15, 15), np.uint8)) > 0) & (cv2.dilate(arrow, np.ones((7, 7), np.uint8)) == 0)
+    return float(gold[arrow > 0].mean() - gold[ring].mean())
+
+
+def rank_circle(frame, center, names, library):
+    """矩阵队伍页一个圆圈里最像谁, 从高到低: [(分, 名字)]。"""
+    k, scale = frame_scale(frame), match_scale(frame)
+    unit = k * scale
+    (cx, cy), radius = center, TEAM_CIRCLE_RADIUS
+    face, _origin = _region(frame, cx - radius, cy - radius, cx + radius, cy + radius, scale=scale)
+    if face.size == 0:
+        return []
+    height, width = face.shape[:2]
+    ys, xs = np.mgrid[0:height, 0:width]
+    px, py = xs - (width - 1) / 2, ys - (height - 1) / 2
+    mask = ((px ** 2 + py ** 2 <= (width / 2) ** 2) & (py < TEAM_CIRCLE_CUT * unit)).astype(np.uint8) * 255
+    mask = cv2.merge([mask, mask, mask])
+    pad = int(round(TEAM_CIRCLE_PAD * unit))
+
+    def best_of(name, sizes, best=-1.0):
+        for size in sizes:
+            for head in library.circle_images(name, max(8, int(round(size * unit))), pad):
+                result = _match(head, (face, mask))
+                if result is not None:
+                    best = max(best, float(result.max()))
+        return best
+
+    rough = sorted(((best_of(name, TEAM_CIRCLE_ROUGH), name) for name in names), key=lambda item: -item[0])
+    rest = [size for size in TEAM_CIRCLE_SIZES if size not in TEAM_CIRCLE_ROUGH]
+    ranked = [(best_of(name, rest, score), name) for score, name in rough[:TEAM_CIRCLE_SHORTLIST] if score > -1]
+    return sorted(ranked, key=lambda item: -item[0])
+
+
 def read_team_circles(frame, names, library):
     """矩阵队伍页三个圆头像(一二三号位): (类名 / None = 空位 / UNKNOWN_MEMBER = 有人但认不出) ×3。"""
-    preview = read_preview(frame, names, library, centers=TEAM_CIRCLES)
     result = []
-    for center, item in zip(TEAM_CIRCLES, preview):
-        if item is not None:
-            result.append(item.name)
-        else:
-            result.append(UNKNOWN_MEMBER if circle_filled(frame, center) else None)
+    for center in TEAM_CIRCLES:
+        if not circle_filled(frame, center):
+            result.append(None)
+            continue
+        ranked = rank_circle(frame, center, names, library)
+        score, name = ranked[0] if ranked else (-1.0, '')
+        margin = score - (ranked[1][0] if len(ranked) > 1 else 0.0)
+        sure = score >= TEAM_CIRCLE_MIN_SCORE and margin >= TEAM_CIRCLE_MIN_MARGIN
+        result.append(name if sure else UNKNOWN_MEMBER)
     return tuple(result)
 
 
@@ -1184,6 +1279,15 @@ def buff_slot_filled(frame):
     cx, cy = (x1 + x2) / 2 * k - left, (y1 + y2) / 2 * k - top
     off_cross = (np.abs(xs - cx) > BUFF_CROSS_HALF * k) & (np.abs(ys - cy) > BUFF_CROSS_HALF * k)
     return bool(off_cross.any()) and float(bright[off_cross].mean()) >= BUFF_FILLED_MIN
+
+
+def buff_tab(frame):
+    """增幅回路页上面选着哪个页签: BUFF_TAB_NORMAL / BUFF_TAB_SPECIAL; 没有页签(S3 以前的版式)None。"""
+    for tab, spot in BUFF_TAB_SPOTS.items():
+        region, _origin = _region(frame, *spot, scale=1)
+        if region.size and float(cv2.cvtColor(region, cv2.COLOR_BGR2GRAY).mean()) >= BUFF_TAB_ON:
+            return tab
+    return None
 
 
 def buff_pending(frame):

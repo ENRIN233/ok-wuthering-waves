@@ -14,6 +14,7 @@ class Globals:
         self.mini_map_arrow = None
         self.logged_in = False
         self.key_bar = None
+        self.map_overlay = None
         # DeviceManager shares this browser config and reads it when creating capture.
         if og.config.get('browser'):
             from src.cloud_compat import apply_browser_settings
@@ -65,9 +66,22 @@ class Globals:
         except Exception as e:
             logger.error(f'悬浮按键框没建起来: {e}')
 
+    def create_map_overlay(self):
+        # 同上只建一次; 开关开着才会起悬浮大地图的进程
+        if self.map_overlay is not None:
+            return
+        try:
+            from PySide6.QtWidgets import QApplication
+            from src.mapoverlay.host import MapOverlay
+            self.map_overlay = MapOverlay()
+            QApplication.instance().aboutToQuit.connect(self.map_overlay.dispose)
+        except Exception as e:
+            logger.error(f'悬浮大地图没建起来: {e}')
+
     def on_show_main_window(self, window):
         """把「自动打本」从游戏板块移到运行板块（不改 vendored ok/）。"""
         self.create_key_bar()
+        self.create_map_overlay()
         try:
             from ok.ui.qt.MainWindow import SECTION_RUN
             endgame = getattr(window, '_endgame_tab', None)

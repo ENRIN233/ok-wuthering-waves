@@ -58,9 +58,10 @@ from src.endgame.axis_catalog import KIND_ADVANCED, MODE_MATRIX, build_catalog
 from src.endgame.characters import DUAL_MODES, ROVER, all_characters, char_info, match_member, member_zh
 from src.endgame.damage_profile import missing_profiles, team_damage
 from src.endgame.formation import (
-    BUFF_SLOT_BOX, LEARNED_FOLDER, LIST_TAB_CENTERS, MATRIX_MODE_BUTTON, MODE_TITLE_BOX, REF_WIDTH,
+    BUFF_SLOT_BOX, BUFF_TAB_SPECIAL, LEARNED_FOLDER, LIST_TAB_CENTERS, MATRIX_MODE_BUTTON, MODE_TITLE_BOX, REF_WIDTH,
     SCROLLBAR_END_SLACK, SCROLLBAR_SPAN, SCROLLBAR_X, TAB_OWN, TAB_TEMPLATE, TEAM_CIRCLES, UNKNOWN_MEMBER, HeadLibrary,
-    buff_pending, buff_slot_filled, card_click_point, card_crop, card_element, card_exhausted, fatigue_box,
+    buff_pending, buff_slot_filled, buff_tab, card_boosted, card_click_point, card_crop, card_element, card_exhausted,
+    fatigue_box,
     fatigue_mask_image, fatigue_ocr_image, find_card, is_selected_card, level_box, list_scrollbar, list_tab,
     matrix_mode_button_shown, parse_fatigue, parse_level, read_team_circles, scan_cards, scrollbar_page_down,
     selected_cards, unknown_cards,
@@ -69,7 +70,7 @@ from src.endgame.last_runs import save_last_run
 from src.endgame.matrix_run import (
     BOOSTS_TITLE_RE, FULL_LEVEL, LOW_CHOICES, LOW_TEMPLATE, MATRIX_TITLE_RE, OVERWRITE_RE, PAGE_BOOSTS, PAGE_BUFF,
     PAGE_DIALOG, PAGE_HUB, PAGE_LIST, PAGE_MAIN, PAGE_MATRIX, PAGE_OVERWRITE, PAGE_PERIODIC, PAGE_RESULT, PAGE_TEAM,
-    PAGE_WORLD, PORTRAIT_Y, RECHALLENGE_RE, RETRY_CARD, RETRY_COCO, RETRY_FLOOR, RETRY_LUCK, RETRY_SAME, Attempt,
+    PAGE_UNKNOWN, PAGE_WORLD, PORTRAIT_Y, RECHALLENGE_RE, RETRY_CARD, RETRY_COCO, RETRY_FLOOR, RETRY_LUCK, RETRY_SAME, Attempt,
     MatrixResult, Page, any_team_left, check_team_score, coco_of, coco_step,
     choose_team, fill_result, find_team_row, is_low, next_try, parse_current_score, parse_members, parse_overwrite,
     parse_page, parse_result, parse_sub, parse_team_info, parse_total_score, portrait_x, refund, resist_zh,
@@ -81,8 +82,8 @@ from src.endgame.matrix_buffs import (
 from src.endgame.matrix_affixes import chip_titles
 from src.endgame.matrix_cards import close_second, describe_ranking, parse_card
 from src.endgame.matrix_model import (
-    FightRecord, MatrixState, MatrixStore, Progress, advance, broken, card_for, find_enemy, lead_of, misread,
-    parse_boost, parse_enemy, parse_strip, profile_key, recorded_chains, team_systems,
+    FightRecord, MatrixState, MatrixStore, Progress, advance, broken, card_boost, card_for, find_enemy, lead_of, misread,
+    parse_enemy, parse_strip, profile_key, recorded_chains, team_systems,
 )
 from src.endgame.matrix_model import fight as simulate_fight
 from src.endgame.planner import (
@@ -131,13 +132,9 @@ ENEMY_COUNT = 5  # 每轮几只怪
 # 共鸣者强化(12-14 实机): 编队页点右上角关两次到险境强袭页, 右下「共鸣者强化」; 进去左边两列头像(名字在头像下),
 # 右边选中那个人的名字、标签、「⚡+1 … 疲劳值增加1点」、强化技能说明。列表没有滚动条, 后台滚轮能滚(一格约 14 像素)
 CLOSE_REF = (2410, 84)  # 右上角关闭
-BOOST_ENTRY_BOX = (0.74, 0.70, 0.98, 0.90)
+BOOST_ENTRY_BOX = (0.74, 0.70, 0.98, 0.90)  # 险境强袭页右下「敌方图鉴」「共鸣者强化」两个入口
 HUB_PANEL_BOX = (0.74, 0.25, 0.97, 0.70)  # 险境强袭页右边 稳态协议 / 奇点扩张 两块
-BOOST_LIST_BOX = (0.04, 0.10, 0.23, 0.96)
-BOOST_NAME_BOX = (0.51, 0.12, 0.80, 0.20)
-BOOST_TEXT_BOX = (0.51, 0.19, 0.97, 0.62)
-BOOST_LIST_POINT_REF = (340, 800)  # 滚轮落点
-BOOST_PAGES = 6
+BOOST_DETAIL_BOX = (0.42, 0.32, 0.96, 0.62)  # 角色编队页右边: 「洛可可已获得强化」和下面的说明
 GO_BOX = (0.70, 0.85, 0.99, 0.95)  # 右下「⚡1 前往」
 GO_POINT = (0.863, 0.90)
 LIST_CONFIRM_BOX = (0.75, 0.85, 0.99, 0.97)  # 角色编队页右下「确定」
@@ -149,8 +146,13 @@ BUFF_CARD_Y = 0.55  # 点卡身(下半截的说明): 点上面的图标不算选
 BUFF_TAG_BOX = (0.02, 0.15, 0.99, 0.24)  # 卡右上角「已选择」(这队已经装上的那张)那一行
 BUFF_TITLE_BOX = (0.02, 0.37, 0.99, 0.43)  # 四张卡的名字那一行(「通用强化」…; 12-09 实机截图 4 张都读得出)
 BUFF_TEXT_BOX = (0.02, 0.43, 0.99, 0.84)  # 卡名下面的说明(到「确认」那排按钮上面; 每期第一次进来读一次)
-BUFF_CONFIRM_BOX = (0.75, 0.85, 0.99, 0.95)
+BUFF_CONFIRM_BOX = (0.75, 0.85, 0.99, 0.98)
 BUFF_CONFIRM_POINT = (0.879, 0.899)
+# 有「通常回路」「特殊回路」页签的新版式(S3): 卡和「确认」整个往下挪
+BUFF_TABBED_TITLE_BOX = (0.02, 0.39, 0.99, 0.45)
+BUFF_TABBED_TEXT_BOX = (0.02, 0.45, 0.99, 0.84)
+BUFF_TABBED_CONFIRM_POINT = (0.865, 0.944)
+BUFF_NORMAL_TAB_POINT = (0.107, 0.137)  # 「通常回路」页签
 BUFF_OPEN_TRIES = 2  # 点编队页的方块打不开增幅回路, 一共点几次
 RESULT_LEFT_BOX = (0.03, 0.18, 0.35, 0.45)  # 结算页左边 队伍得分 / 当前总积分 / 挑战进度
 RESULT_BUTTON_BOX = (0.55, 0.85, 0.99, 0.96)  # 结算页右下「返回」「下一队伍」(左下的「重新挑战」不在框里)
@@ -176,7 +178,7 @@ SUB_TITLE_TEXT = re.compile(r'稳态协议|穩態協議|奇点扩张|奇點擴�
 NEXT_TEXT = re.compile(r'下一队伍|下一隊伍')
 RESULT_RETURN_TEXT = re.compile(r'^\s*返回\s*$')
 MAIN_START_TEXT = re.compile(r'^\s*(前往|开始挑战|開始挑戰|继续挑战|繼續挑戰|开始|開始)\s*$')  # 「重新挑战」「重置全部」对不上
-BUFF_TAG_TEXT = re.compile(r'已选择|已選擇')
+BUFF_TAG_TEXT = re.compile(r'^\W*已')  # 第 4 张卡右边露不全, 只剩「已选」, 会读成「已达」「已送」
 CANCEL_TEXT = re.compile(r'^\s*取消\s*$')
 DESTRUCTIVE_TEXT = re.compile(r'重新挑战|重新挑戰|重置|清空|清除')  # 确认框里写着这些的一律取消
 
@@ -270,6 +272,9 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
     # 深塔任务里和深塔页面无关的几段直接借来用: 索拉指南、等页面、场内开战点(角色列表翻页不借: 矩阵点滚动条)
     wait_page = TowerTask.wait_page
     open_book_periodic = TowerTask.open_book_periodic
+    in_arena = TowerTask.in_arena
+    esc_world_confirm = TowerTask.esc_world_confirm
+    check_screen = TowerTask.check_screen
     ref_box = TowerTask.ref_box
     click_ref = TowerTask.click_ref
     wheel_at = TowerTask.wheel_at
@@ -386,6 +391,7 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
         self.scanned = False
         self.listed = set()
         self.reset_model()
+        self.check_screen()
         self.info_set(self.name, '准备配队')
         try:
             self.prepare()
@@ -576,8 +582,15 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
         center = _join(self.ocr(*DIALOG_BOX, name='matrix_dialog'))
         bottom = _join(self.ocr(*BOTTOM_BOX, name='matrix_bottom')) if MATRIX_TITLE_RE.search(title) else ''
         page = parse_page(title, bottom, center)
+        if page.kind == PAGE_UNKNOWN and self.on_hub():
+            page = Page(PAGE_HUB)
         logger.debug(f'matrix page {page} title={title!r} bottom={bottom!r}')
         return page
+
+    def on_hub(self):
+        """是不是险境强袭页(矩阵封面)。标题每季会换、还是艺术字, 所以看右边入口和两块卡片。"""
+        return bool(self.ocr(*BOOST_ENTRY_BOX, match=BOOST_ENTRY_TEXT, name='matrix_boost_entry')
+                    and self.ocr(*HUB_PANEL_BOX, match=SUB_TITLE_TEXT, name='matrix_hub_cards'))
 
     def wrong_sub(self, page):
         return bool(page.sub) and page.sub != self.sub
@@ -735,8 +748,6 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
                 self.store.fill_chains(self.roster)
             if self.season is None:
                 self.season = self.read_season()
-                if self.season is not None and self.season.boosts is None:
-                    self.read_boosts_once()
             progress = self.read_progress(info) if self.season is not None else None
             progress = self.check_progress(progress)
             self.finish_pending(progress)
@@ -1013,11 +1024,8 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
             logger.warning(f'matrix model: flush failed: {e}')
 
     def read_circles(self):
-        """编队页三个圆圈各是谁。只在角色列表上见过的人里认(12-14 实机: 用户没有的露西比心还像, 心被认成露西)。"""
-        names = self.heads.all_names()
-        if self.listed:
-            names = [name for name in names if name in self.listed]
-        return read_team_circles(self.next_frame(), names, self.heads)
+        """编队页三个圆圈各是谁。"""
+        return read_team_circles(self.next_frame(), self.heads.all_names(), self.heads)
 
     def setup_team(self, index):
         """在编队页: 读队号和怪的抗性 → 挑队 → 在角色编队页换人 → 核对圆圈 → 切模态 → 选增幅。
@@ -1136,12 +1144,15 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
         complete = False
         from_selected = set()  # 等级是从金框卡上读的(可能是模板卡): 再看到他的卡还要读
         seen = set()  # 看到了能上的卡的人(疲劳数字没读出来也算还有)
+        boosts = {} if self.season is not None and self.season.boosts is None else None
+        missed = set()  # 有金箭头、强化说明没读出来的人
         if not self.switch_tab(TAB_OWN):
             self.log_info('没认出「角色选择」页签选上了没有, 照当前列表读')
         self.scroll_list_to_top()
         frame = self.next_frame()
         for _ in range(LIST_MAX_PAGES):
-            for card in scan_cards(frame, names, self.heads):
+            cards = scan_cards(frame, names, self.heads)
+            for card in cards:
                 if card.insufficient:
                     if card.name:
                         self.fatigue[card.name] = 0
@@ -1164,6 +1175,8 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
                             from_selected.add(card.name)
                         else:
                             from_selected.discard(card.name)
+            if boosts is not None:
+                self.read_card_boosts(frame, cards, boosts, missed)
             bar = list_scrollbar(frame)
             if bar is not None and scrollbar_page_down(bar) is None:
                 complete = True  # 滑块到底了
@@ -1174,6 +1187,8 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
         self.scroll_list_to_top()
         self.scanned = True
         self.listed = seen
+        if boosts is not None and complete:
+            self.save_boosts(boosts, missed)
         summary = ', '.join(f'{member_zh(name)} {value}' for name, value in sorted(
             self.fatigue.items(), key=lambda item: (-item[1], member_zh(item[0]))))
         self.log_info(f'剩余疲劳: {summary or "一个都没读到(都当 1 点)"}')
@@ -1193,6 +1208,37 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
         zero = settle_unseen(self.fatigue, self.pool_members(), unknown_elements, self.target_element, seen)
         if zero:
             self.log_info('列表上没有能上的卡, 当疲劳用光: ' + '、'.join(member_zh(name) for name in sorted(zero)))
+
+    def read_card_boosts(self, frame, cards, boosts, missed):
+        """这屏带金箭头(这期共鸣者强化有他)的卡一张张点开, 读右边的强化说明, 记进 boosts {类名: Boost}。"""
+        k = self.width / REF_WIDTH
+        for card in cards:
+            if not card.name or card.name in boosts or not card_boosted(frame, card.card_left, card.card_top):
+                continue
+            self.click(card.x, card.y, after_sleep=0.8)
+            after = self.next_frame()
+            found = card_boost(self.ocr(*BOOST_DETAIL_BOX, name='matrix_boost_detail'), k)
+            if is_selected_card(after, card.card_left / k, card.card_top / k) != card.selected:
+                self.click(card.x, card.y, after_sleep=0.8)
+            logger.info(f'matrix boost {card.name}: {found}')
+            if found is not None and any(alias in found[0] for alias in char_info(card.name).aliases):
+                boosts[card.name] = found[1]
+                missed.discard(card.name)
+            else:
+                missed.add(card.name)
+
+    def save_boosts(self, boosts, missed):
+        """列表翻完一遍读到的共鸣者强化存进学习文件; 有人没读出来就先用着, 不存(下次开打再读)。"""
+        self.season.boosts = dict(boosts)
+        if not missed:
+            try:
+                self.store.set_boosts(self.season, boosts)
+                self.store.save()
+            except Exception as e:  # noqa: BLE001 存不上只记日志
+                logger.warning(f'matrix boosts: save failed: {e}')
+        self.log_info('这期共鸣者强化(你有的角色): ' + ('; '.join(
+            f'{member_zh(name)} {boost.describe()}' for name, boost in boosts.items()) or '没有')
+            + (f'; 没读出来: {"、".join(member_zh(name) for name in sorted(missed))}(下次开打再读)' if missed else ''))
 
     def read_fatigue(self, frame, card, k):
         """卡上「⚡1」的数字: 放大了读, 读不出再只留黄字读一次。都读不出 None。"""
@@ -1413,7 +1459,8 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
 
     def read_buff_titles(self):
         """增幅回路页四张卡的名字(读不出的是 ''); 读到了就存一份给页面的「增幅」下拉显示。"""
-        boxes = self.ocr(*BUFF_TITLE_BOX, name='matrix_buff_titles')
+        tabbed = buff_tab(self.next_frame()) is not None
+        boxes = self.ocr(*(BUFF_TABBED_TITLE_BOX if tabbed else BUFF_TITLE_BOX), name='matrix_buff_titles')
         titles = titles_from_boxes(boxes, self.width, BUFF_CARD_XS, BUFF_CARD_HALF)
         try:
             save_titles(self.sub, titles)
@@ -1429,7 +1476,8 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
         if not wanted:
             return
         self.cards_read.update(wanted)
-        boxes = self.ocr(*BUFF_TEXT_BOX, name='matrix_buff_texts')
+        tabbed = buff_tab(self.next_frame()) is not None
+        boxes = self.ocr(*(BUFF_TABBED_TEXT_BOX if tabbed else BUFF_TEXT_BOX), name='matrix_buff_texts')
         texts = texts_from_boxes(boxes, self.width, BUFF_CARD_XS, BUFF_CARD_HALF)
         self.capture('cards_texts')
         found = {}
@@ -1506,6 +1554,7 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
                               + (f', 要换的「{wanted}」没换上' if wanted and wanted != self.buff_title else ''))
                 return True, ''
             return False, '打不开增幅回路'
+        self.to_normal_buffs()
         titles = self.read_buff_titles()
         known = load_titles(self.sub)
         try:
@@ -1549,7 +1598,8 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
             if buttons:
                 self.click_box(buttons[0], after_sleep=1.2)
             elif self.read_page().kind == PAGE_BUFF:  # 认不出字: 确实还在增幅回路页才点位置(编队页那儿是「前往」)
-                self.click_relative(*BUFF_CONFIRM_POINT, after_sleep=1.2)
+                tabbed = buff_tab(self.next_frame()) is not None
+                self.click_relative(*(BUFF_TABBED_CONFIRM_POINT if tabbed else BUFF_CONFIRM_POINT), after_sleep=1.2)
         if self.wait_page(lambda page: page.kind == PAGE_TEAM, time_out=6) is None:
             return False, '选了增幅回路没回到编队页'
         if not buff_slot_filled(self.next_frame()):
@@ -1559,6 +1609,11 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
         self.log_info(f'增幅回路选了第 {chosen} 个' + (f'「{title}」' if title else '')
                       + ('(这队本来就装着)' if chosen == equipped else ''))
         return True, ''
+
+    def to_normal_buffs(self):
+        """增幅回路页停在「特殊回路」就切回「通常回路」。"""
+        if buff_tab(self.next_frame()) == BUFF_TAB_SPECIAL:
+            self.click_relative(*BUFF_NORMAL_TAB_POINT, after_sleep=0.8)
 
     def equipped_buff(self):
         """增幅回路页哪张卡右上角有「已选择」(这队已经装上的): 1~4; 都没有 None。"""

@@ -5,6 +5,7 @@ styled by the kit stylesheet and are used directly. This module adds the
 inputs that need structure beyond a stylesheet.
 """
 
+import shiboken6
 from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QPainter, QPalette
 from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QListView, QSpinBox,
@@ -42,8 +43,19 @@ def require_focus_for_wheel(widget: QWidget) -> None:
     global _focused_wheel_filter
     if _focused_wheel_filter is None:
         _focused_wheel_filter = _FocusedWheelFilter()
+        app = QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(_drop_wheel_filter)
     widget.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
     widget.installEventFilter(_focused_wheel_filter)
+
+
+def _drop_wheel_filter() -> None:
+    """Detach the filter from every widget once the event loop ends (a deleted filter is dropped by Qt)."""
+    global _focused_wheel_filter
+    if _focused_wheel_filter is not None and shiboken6.isValid(_focused_wheel_filter):
+        shiboken6.delete(_focused_wheel_filter)
+    _focused_wheel_filter = None
 
 
 class _ComboItemDelegate(QStyledItemDelegate):

@@ -578,9 +578,17 @@ class ChildSessionTab(QWidget):
             self.start_session()
 
     def _on_start_requested(self):
-        """A task start needs the agent: start the child session if it is not running."""
+        """Recover a failed ping without signing out a connected desktop."""
+        if self._disposed:
+            return
         if not self.view.is_connected:
             self.start_session()
+            return
+        if self._stopping or self._launching_agent:
+            return
+        self._launch_generation += 1
+        self._clear_error_toast()
+        self._start_agent_launcher()
 
     # --- viewer events --------------------------------------------------------
 

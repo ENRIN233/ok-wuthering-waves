@@ -73,6 +73,10 @@ MAIN_ESC_MENU_MAX_BOUNCE = 2
 MAIN_ESC_CLOSE_CLICK_LIMIT = 2
 ESC_MENU_CLOSE_POS = (0.942, 0.058)
 MAIN_DIAG_SEARCH_VARIANCE = 0.02
+FIELD_BOSS_COUNT = 25
+BOOK_SCROLL_X = 0.9730
+BOOK_SCROLL_BOTTOM = 0.8806
+BOOK_VISIBLE_ROWS = 4
 GUIDEBOOK_TITLE_PATTERN = re.compile(
     r'索拉指南|索拉指引|Guidebook|ソラガイド|솔라\s*가이드|Gu[ií]a',
     re.IGNORECASE,
@@ -1672,6 +1676,56 @@ class BaseWWTask(BaseTask):
         self.draw_boxes(boxes=bar, color="red")
         return bar.y / self.height
 
+    def _field_boss_target(self, serial_number):
+        # F2 4.0.1, normalized to 1080p. Section breaks add ~68px to the
+        # usual 153px pitch. A track click aligns the near edge of the thumb.
+        headers = sum(serial_number >= row for row in (2, 3, 5, 9, 16, 17))
+        row_y = 357 + (serial_number - 1) * 153 + headers * 68
+
+        def locate(frame):
+            if frame is None:
+                return None
+            height, width = frame.shape[:2]
+            if abs(width / height - 16 / 9) > .02:
+                return None
+            track = cv2.resize(frame[:, :, :3], (1920, 1080))[214:951, 1867:1871]
+            bright = np.flatnonzero(track.min(axis=2).mean(axis=1) > 165)
+            if not 120 <= len(bright) <= 129 or bright[-1] - bright[0] > len(bright) + 3:
+                return None
+            expected = row_y - bright[0] * 5.81
+            if 240 <= expected <= 950:
+                buttons = self.find_feature('boss_proceed', box=self.box_of_screen(.9113, .217, .9613, .881),
+                                            threshold=.8, frame=frame)
+                matches = [b for b in buttons if abs((b.y + b.height / 2) * 1080 / height - expected) < 53]
+                if len(matches) == 1:
+                    return matches[0], None
+                if len(matches) > 1:
+                    return None, None
+            edge = bright[-1] if expected > 590 else bright[0]
+            return None, float(np.clip(214 + edge + (expected - 590) / 5.81, 216, 950))
+
+        frame = self.frame
+        initial = locate(frame)
+        if initial is None:
+            return None
+        button, destination = initial
+        if destination is not None:
+            self.click(BOOK_SCROLL_X, destination / 1080, move=True, after_sleep=.5)
+            frame = self.frame
+            button, _ = locate(frame) or (None, None)
+        if button is not None:
+            fresh = self.next_frame()
+            confirmed, _ = locate(fresh) or (None, None)
+            if confirmed is not None and frame.shape == fresh.shape and abs(button.y - confirmed.y) <= 3:
+                return confirmed
+        raise Exception(self.tr("can't find boss_proceed after scroll"))
+
+    def _wait_book_destination(self, serial_number, structure):
+        feature = self.wait_until(
+            lambda: self._find_best_feature(['fast_travel_custom', 'gray_teleport', 'remove_custom', *TEAM_SCREEN_FEATURES]),
+            time_out=10, settle_time=0.5, raise_if_not_found=True)
+        return feature.name in TEAM_SCREEN_FEATURES
+
     def click_on_book_target(self, serial_number: int, total_number: int, structure: list[int] = None):
         def get_cross_count(structure, sn):
             current_sum = 0
@@ -1693,54 +1747,55 @@ class BaseWWTask(BaseTask):
         target_index = -1
 
         bar_top = self._find_book_scroll_top()
+        target = None
+        if structure is None and total_number == FIELD_BOSS_COUNT:
+            target = self._field_boss_target(serial_number)
 
-        if serial_number <= container_max_rows:
-            target_index = serial_number - 1
-        else:
-            calib_cross = get_cross_count(structure, serial_number) if structure else 0
-            calib_container_h = (bar_bottom - bar_top - (len(structure) - 1) * header_h) if structure else (
-                        bar_bottom - bar_top)
-            calib_item_h = calib_container_h / total_number if total_number else 0
-            calib_y = min(bar_top + calib_item_h * serial_number + calib_cross * header_h, bar_bottom)
-            to_click_y = calib_y
-            item_h = calib_item_h
-            self.click(bar_x, to_click_y, after_sleep=1)
-        btns = self.find_feature('boss_proceed', box=self.box_of_screen(0.9113, 0.229, 0.9613, 0.861), threshold=0.8)
-        # adaptive retry: closed-loop correction for residual underscroll (found 3/4 with low max_y)
-        if not target_index > -1 and btns and len(btns) in (3, 4) and structure and serial_number > container_max_rows:
-            max_y = max(b.y / self.height for b in btns)
-            if max_y < 0.73:
-                retry_y = min(to_click_y + item_h * 0.55, bar_bottom) if 'item_h' in locals() and item_h else min(
-                    to_click_y + 0.018, bar_bottom)
-                self.click(bar_x, retry_y, after_sleep=1)
-                btns = self.find_feature('boss_proceed', box=self.box_of_screen(0.9113, 0.229, 0.9613, 0.861),
-                                         threshold=0.8)
-        if not btns:
-            raise Exception(self.tr("can't find boss_proceed"))
-        if target_index > -1:
-            if target_index < len(btns):
-                target = btns[target_index]
+        if target is None:
+            if serial_number <= container_max_rows:
+                target_index = serial_number - 1
             else:
-                # Fallback: not enough visible rows, scroll with calibrated header
-                calib_cross2 = get_cross_count(structure, serial_number) if structure else 0
-                calib_h2 = (bar_bottom - bar_top - (len(structure) - 1) * header_h) if structure else (
+                calib_cross = get_cross_count(structure, serial_number) if structure else 0
+                calib_container_h = (bar_bottom - bar_top - (len(structure) - 1) * header_h) if structure else (
                             bar_bottom - bar_top)
-                calib_y2 = min(bar_top + (calib_h2 / total_number) * serial_number + calib_cross2 * header_h,
-                               bar_bottom) if total_number else bar_bottom
-                self.click(bar_x, calib_y2, after_sleep=1)
-                btns = self.find_feature('boss_proceed', box=self.box_of_screen(0.9113, 0.229, 0.9613, 0.861),
-                                         threshold=0.8)
-                if not btns:
-                    raise Exception(self.tr("can't find boss_proceed after scroll"))
+                calib_item_h = calib_container_h / total_number if total_number else 0
+                calib_y = min(bar_top + calib_item_h * serial_number + calib_cross * header_h, bar_bottom)
+                to_click_y = calib_y
+                item_h = calib_item_h
+                self.click(bar_x, to_click_y, after_sleep=1)
+            btns = self.find_feature('boss_proceed', box=self.box_of_screen(0.9113, 0.229, 0.9613, 0.861), threshold=0.8)
+            # adaptive retry: closed-loop correction for residual underscroll (found 3/4 with low max_y)
+            if not target_index > -1 and btns and len(btns) in (3, 4) and structure and serial_number > container_max_rows:
+                max_y = max(b.y / self.height for b in btns)
+                if max_y < 0.73:
+                    retry_y = min(to_click_y + item_h * 0.55, bar_bottom) if 'item_h' in locals() and item_h else min(
+                        to_click_y + 0.018, bar_bottom)
+                    self.click(bar_x, retry_y, after_sleep=1)
+                    btns = self.find_feature('boss_proceed', box=self.box_of_screen(0.9113, 0.229, 0.9613, 0.861),
+                                             threshold=0.8)
+            if not btns:
+                raise Exception(self.tr("can't find boss_proceed"))
+            if target_index > -1:
+                if target_index < len(btns):
+                    target = btns[target_index]
+                else:
+                    # Fallback: not enough visible rows, scroll with calibrated header
+                    calib_cross2 = get_cross_count(structure, serial_number) if structure else 0
+                    calib_h2 = (bar_bottom - bar_top - (len(structure) - 1) * header_h) if structure else (
+                                bar_bottom - bar_top)
+                    calib_y2 = min(bar_top + (calib_h2 / total_number) * serial_number + calib_cross2 * header_h,
+                                   bar_bottom) if total_number else bar_bottom
+                    self.click(bar_x, calib_y2, after_sleep=1)
+                    btns = self.find_feature('boss_proceed', box=self.box_of_screen(0.9113, 0.229, 0.9613, 0.861),
+                                             threshold=0.8)
+                    if not btns:
+                        raise Exception(self.tr("can't find boss_proceed after scroll"))
+                    target = max(btns, key=lambda box: box.y)
+            else:
                 target = max(btns, key=lambda box: box.y)
-        else:
-            target = max(btns, key=lambda box: box.y)
         self.draw_boxes(boxes=target, color="red")
         self.click(target, after_sleep=1)
-        feature = self.wait_until(
-            lambda: self._find_best_feature(['fast_travel_custom', 'gray_teleport', 'remove_custom', *TEAM_SCREEN_FEATURES]),
-            time_out=10, settle_time=0.5, raise_if_not_found=True)
-        return feature.name in TEAM_SCREEN_FEATURES
+        return self._wait_book_destination(serial_number, structure)
 
     def change_time_to_night(self):
         logger.info('change time to night')

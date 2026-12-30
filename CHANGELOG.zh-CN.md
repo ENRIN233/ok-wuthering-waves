@@ -4,6 +4,13 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.3-beta.1 (2026-12-30)
+- 双上游全量增量同步（`okww v4.0.2 → v4.0.3`、`ok-script 3.0.35 → 3.0.37`、`coco-ww v4.0.11 → v4.0.15`）+ 本地 P1/P2/P3 日志修复测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **`ok-script 3.0.35 → 3.0.37`（12 个 `ok/` 文件三方精确合并）**：WGC 静默会话重开与 SDR 跳过 HDR 回退（`#170`）；ADB 刷新失败与 PC/浏览器发现解耦及 `request_close_captured_window()`（`#174`）；一次性任务报错尊重显式退出（`#177`）；子会话桌面已连接时重试拉起 agent 与 `AGENT_TIMEOUT_SECONDS=300`（`#178`，保留 Apple-design `child_session_tab`）；浏览器指针锁定模式与分步移动（`#159`，保留 WebRTC 退避日志与 `back()` `down_time=0.08`）；自定义配置编辑器 `editor_factory`/`on_form_ready()`（`#168`，保留 `optionChip`/`keycapEdit`）。
+  - **`okww v4.0.2 → v4.0.3`（75 个新增 + 14 个更新 + `coco_annotations.json` 无损增量 + 5 语种 `i18n`）**：修复 `GardenTask` 周常游历值与 6000 上限、`CultivationTask` 末卡截断与 `game_lang`、`DailyTask` `game_lang`、`BaseWWTask` F2 强敌/战歌定位（保留 `_find_best_feature`）、`TacetTask` `[1, 4, 5, 5, 7]` 新联邦首组偏移（保留页签重试）、`ChangeEchoTask` 勾选框暗像素比及 `EnhanceEchoTask` 不清空共享 `screenshots/`；新增 `MainQuestTask` 自动主线（+22 个 `quest_*.py`）、`boss_picker.py`/`TargetEditor.py`（4C 头像选择、重启保留 `#1998`、芬莱克拾取）、`guide_targets.py`/`GuideTargetPicker.py`（图标多选聚落/单选无音区）、`standard_fusion.py` 手动标准融合、`cloud_restart.py` 云游戏 4C 出错重启（默认 `0`）与 `Mouse Lock Mode`（保留 `2560x1440`）。
+  - **`coco-ww v4.0.11 → v4.0.15`（110 个新增 + 9 个更新）**：自动矩阵 S3 适配与场地守卫（`formation.py` 保留两阶段快筛并新增 `rank_circle`/`Baizhi.png`/`card_boosted`/`buff_tab`、`matrix_affixes.py`、`matrix_model.py`、`MatrixTask.py` 保留 `build_overrides_with_fallback`/`walk_to_marker`/`load_chars` 并改在角色列表读金色箭头强化、`TowerTask.py`/`WastesTask.py` 新增 `check_screen`/`in_arena`/防误点「重新挑战」）；4C 副本重开（`FarmEchoTask.py` 使用 `self._boss_profile()` 兼容头像选择）；新增「其他 → 悬浮大地图」+ 预装 8 条路线 + 路线工坊 + 画面光标（测试中，`src/mapoverlay/mouse.py` 已适配 `src.plugins.axis_recorder`）；`ok/ui/qt/kit/inputs.py` 补齐退出拆卸 `_drop_wheel_filter()` 与非 16:9 提示 `hint`。
+  - **本地 P1/P2/P3 日志修复**：`TowerTask.open_book_periodic()` 新增 `in_realm()` 离境守卫并对齐云端去 `Alt`/`0.08s` 流程；`BaseCombatTask` 对 `is_con_full` 溢出警告加 `5.0s` 节流（保留面积法 `count_rings`）；`matrix_cards.py` 支持解析海维夏词条（`unknown=()`）；修正中文 `ok.po`/`ok.mo` 错别字「按键设置是否正确!」。
+
 ## v4.0.2 (2026-12-30)
 - 正式版发布：汇总 `4.0.2-beta.1` 并合入角色代码工坊崩溃修复、阵亡队友切换兜底与内置莫宁补协奏优化（触发 GitHub Actions CI 构建便携包）：
   - **修复角色代码页「工坊」必现崩溃**（`src/gui/CharacterCodeTab.py`）：补回缺失的 `import threading`，消除 `_open_workshop()`（原异常还会导致工坊按钮永久置灰）与 `_import_workshop_code()` 的 `NameError` 崩溃。

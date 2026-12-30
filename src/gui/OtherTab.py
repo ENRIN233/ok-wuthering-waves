@@ -6,9 +6,11 @@ from ok.ui.qt.kit.motion import AnimatedStackedWidget
 from ok.ui.qt.kit.tabs import TabStrip
 from ok.ui.qt.widget.CustomTab import CustomTab
 from src.gui.GachaPanel import GachaPanel
+from src.gui.MapPanel import MapPanel
 
 # (键, 子页签名, 内容)
-SECTIONS = (('gacha', '抽卡记录', GachaPanel),)
+SECTIONS = (('gacha', '抽卡记录', GachaPanel),
+            ('map', '悬浮大地图', MapPanel))
 
 
 class OtherTab(CustomTab):

@@ -1609,8 +1609,11 @@ class BaseCombatTask(CombatCheck):
         if percent != 1 and full_area > 0:
             percent = max_area / full_area
         if not max_is_full and percent >= 1:
-            self.logger.warning(
-                f'is_con_full not full but percent greater than 1, set to 0.99, {percent} {max_is_full}')
+            now = time.monotonic()
+            if now - getattr(self, '_last_con_overflow_warn_at', 0.0) >= 5.0:
+                self._last_con_overflow_warn_at = now
+                self.logger.warning(
+                    f'is_con_full not full but percent greater than 1, set to 0.99, {percent} {max_is_full}')
             percent = 0.99
         if percent > 1:
             self.logger.error(f'is_con_full percent greater than 1, set to 1, {percent} {max_is_full}')

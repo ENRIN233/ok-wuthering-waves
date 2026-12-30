@@ -175,10 +175,15 @@ cloud_config_option = ConfigOption('Cloud Game', {
     'Screen Resolution': '1920x1080',
     'Hide System Cursor': True,
     'Middle Click Without Moving': True,
+    'Mouse Lock Mode': 'Fake Lock (legacy)',
 }, config_type={
     'Screen Resolution': {
         'type': 'drop_down',
         'options': ['2560x1440', '1920x1080', '1600x900', '1280x720'],
+    },
+    'Mouse Lock Mode': {
+        'type': 'drop_down',
+        'options': ['Real Pointer Lock', 'Absolute Coordinates', 'Fake Lock (legacy)'],
     },
 }, config_description={
     'Enable Cloud Game': 'Turn off to remove the browser from the device list. Restart OK-WW to apply.',
@@ -186,6 +191,7 @@ cloud_config_option = ConfigOption('Cloud Game', {
     'Screen Resolution': 'Browser viewport size. Restart OK-WW to apply.',
     'Hide System Cursor': 'Hide the pointer over the cloud game until you switch devices or disable this option.',
     'Middle Click Without Moving': 'Keep the pointer in place when centering the camera in cloud games.',
+    'Mouse Lock Mode': 'How the cloud game page is allowed to lock the mouse. Fake Lock (legacy) is the default and keeps the previous behaviour. Real Pointer Lock: let the page lock it, so the platform hides its in-game pointer and camera input is exact; the window must stay in the foreground. Absolute Coordinates: refuse the lock, the pointer always follows the page coordinates and the in-game pointer stays visible.',
 }, show_at_tab=False)
 
 tray_notification_config_option = ConfigOption('Tray Notification', {
@@ -310,7 +316,8 @@ config = {
     'supported_resolution': {
         'ratio': '16:9',
         'resize_to': [(2560, 1440), (1920, 1080), (1600, 900), (1280, 720)],
-        'min_size': (1280, 720)
+        'min_size': (1280, 720),
+        'hint': '推荐在游戏设置里改成 1920x1080 窗口模式',
     },
     'links': {
         'default': {
@@ -346,6 +353,7 @@ config = {
     'version': version,
     'onetime_tasks': [  # tasks to execute
         ["src.task.DailyTask", "DailyTask"],
+        ["src.task.MainQuestTask", "MainQuestTask"],
         ["src.task.RedeemCodeTask", "RedeemCodeTask"],
         ["src.task.GalGameTask", "GalGameTask"],
         ["src.task.RahaiBlocksTask", "RahaiBlocksTask"],

@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.3-beta.1 (2026-12-30)
+- デュアル上流デルタ同期（`okww v4.0.2 → v4.0.3`、`ok-script 3.0.35 → 3.0.37`、`coco-ww v4.0.11 → v4.0.15`）＆ローカル P1/P2/P3 ログ修正ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`ok-script 3.0.37`（WGC 再開・HDR フォールバック抑止、ADB 分離、明示終了コード、子セッション再試行、`pointer_lock_mode`、`editor_factory`/`on_form_ready()`）を `ESC 80ms`・Apple-design UI を維持したまま適用；`okww v4.0.3` の 7 修正および `MainQuestTask`・`boss_picker`/`TargetEditor`・`guide_targets`・`standard_fusion`・`cloud_restart`・`Mouse Lock Mode`・5 言語 `i18n` 差分を統合；`coco-ww v4.0.15` の S3 マトリックス対応・会場内「再挑戦」誤クリック防止・4C 秘境リスタート・フローティングマップ＆ルート工房（`mouse.py` を `src.plugins.axis_recorder` に適合）・`_drop_wheel_filter()` を収録し、ローカルの秘境離脱ガード・`is_con_full` 警告間引き・`matrix_cards.py` 解析修正を維持。
+
 ## v4.0.2 (2026-12-30)
 - 正式リリース：`4.0.2-beta.1` を統合し、ワークショップ起動クラッシュ修正・戦闘不能メンバー切替フォールバック・内蔵モーニェ協奏補充改善を収録（CI ポータブルパッケージをビルド）：`src/gui/CharacterCodeTab.py` に不足していた `import threading` を追加し、`_open_workshop()`（ボタン永久無効化を含む）と `_import_workshop_code()` の `NameError` を解消；`src/task/BaseCombatTask.py` に `_is_char_portrait_dead()`（`box_char_{i+1}` 内側、`mean_chroma < 4.0 and p90 < 6.0`）を追加し、`2.0s` 未切替かつ `2` フレーム連続グレースケール時は生存メンバーへ自動フォールバック（単独生存時は続行）、`wait_switch()` にも `10s` タイムアウト保護を追加；`src/char/Mornye.py` の空中 `2s` 協奏補充ループで解放 `R` を優先；あわせてクラウド `ESC` `80ms`・ターミナル `X` 閉じ補完・`Alt` レスガイドブック・`wait_book()` 閾値 `0.5`・`too many 2` 抑制・`TacetTask` 再クリックを含みます。
 

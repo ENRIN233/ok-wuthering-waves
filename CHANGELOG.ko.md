@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.3-beta.1 (2026-12-30)
+- 듀얼 업스트림 델타 동기화(`okww v4.0.2 → v4.0.3`, `ok-script 3.0.35 → 3.0.37`, `coco-ww v4.0.11 → v4.0.15`) 및 로컬 P1/P2/P3 로그 수정 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `ok-script 3.0.37`(WGC 재오픈/SDR HDR 생략, ADB 분리, 명시적 종료 코드, 자식 세션 재시도, `pointer_lock_mode`, `editor_factory`/`on_form_ready()`)을 `ESC 80ms` 및 Apple-design UI 유지 하에 병합; `okww v4.0.3` 수정 7건과 `MainQuestTask`, `boss_picker`/`TargetEditor`, `guide_targets`, `standard_fusion`, `cloud_restart`, `Mouse Lock Mode`, 5개 언어 `i18n` 증분 추가; `coco-ww v4.0.15`의 S3 매트릭스 대응, 경기장 내 '재도전' 오클릭 방지, 4C 비경 재시작, 플로팅 대지도/경로 워크숍(`mouse.py`를 `src.plugins.axis_recorder`로 어댑트), `_drop_wheel_filter()` 및 로컬 비경 탈출 가드/`is_con_full` 경고 스로틀/`matrix_cards.py` 파싱 수정을 통합.
+
 ## v4.0.2 (2026-12-30)
 - 정식 릴리스: `4.0.2-beta.1`을 통합하고 워크숍 크래시 수정, 전투불능 팀원 교체 폴백, 내장 모르니 협주 보충 개선을 반영(CI 포터블 패키지 빌드): `src/gui/CharacterCodeTab.py`에 누락된 `import threading`을 복원해 `_open_workshop()`(버튼 영구 비활성화 포함)과 `_import_workshop_code()`의 `NameError`를 해결; `src/task/BaseCombatTask.py`에 `_is_char_portrait_dead()`(`box_char_{i+1}` 내부 영역, `mean_chroma < 4.0 and p90 < 6.0`)를 추가해 `2.0s` 이상 미전환 및 `2`프레임 연속 회색조 시 생존 팀원으로 자동 전환(단독 생존 시 계속 전투)하고 `wait_switch()`에 `10s` 타임아웃 가드를 추가; `src/char/Mornye.py`의 공중 `2s` 협주 보충 루프에서 해방 `R`을 우선 시전; 클라우드 `ESC` `80ms`, 터미널 `X` 닫기 폴백, `Alt` 없는 가이드북 열기, `wait_book()` 임계값 `0.5`, `too many 2` 스팸 제거 및 `TacetTask` 재클릭을 포함합니다.
 

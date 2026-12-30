@@ -77,3 +77,7 @@ working_images/
 repo/
 
 assets/result.json
+
+# 悬浮大地图: 玩家自己的设置、拼好的底图和标记
+/configs/MapOverlay.json
+/configs/map_overlay/
