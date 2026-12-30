@@ -139,6 +139,7 @@ class UpdateCard(QWidget):
         # A checkout's test versions include its branches and pull requests,
         # which is what someone running the code from git wants to see.
         self.test_version_checkbox.setChecked(self.local_checkout)
+        self.test_version_checkbox.toggled.connect(self._on_test_version_toggled)
         self.test_version_label = Label(self.tr("Check Test Version"), "secondary", self)
         self.check_progress = ProgressRing(16, parent=self)
         self.check_progress.hide()
@@ -193,6 +194,10 @@ class UpdateCard(QWidget):
 
         self._versions_loaded.connect(self._apply_versions)
         self._update_finished.connect(self._apply_update_result)
+
+    def _on_test_version_toggled(self, _checked):
+        if self.isVisible() and not self._busy:
+            self.check_for_updates()
 
     def check_for_updates(self, automatic=False):
         """Load the version list; ``automatic`` checks announce a newer version."""
@@ -443,6 +448,11 @@ class UpdateCard(QWidget):
     def _compare_versions(self, left, right):
         if left == right:
             return 0
+        from ok.util.version import compare_versions
+        try:
+            return compare_versions(left, right)
+        except ValueError:
+            pass
         is_greater = getattr(self.pyappify_module, "is_greater_version", None)
         if callable(is_greater):
             if is_greater(left, right):

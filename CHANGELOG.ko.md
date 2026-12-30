@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.3-beta.3 (2026-12-30)
+- 테스트 버전 업데이트 감지 수정 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `pyappify/versions.py`의 `is_greater_version()`이 `version_tag_key()`(`alpha < beta < rc < release` 및 번호)를 우선 사용하도록 수정해 `4.0.3-beta.2` vs `4.0.3-beta.1` 비교 실패로 최신 버전으로 오인되는 문제를 해결; `ok/ui/qt/about/UpdateCard.py` 및 `ok/ui/qt/util/pyappify_startup.py`도 `ok.util.version.compare_versions()`를 우선 사용하며, '테스트 버전 확인' 토글 시 목록을 즉시 다시 불러옵니다.
+
 ## 4.0.3-beta.2 (2026-12-30)
 - 플로팅 대지도 경량 OpenCV 크래시 수정 및 캐릭터 코드 페이지 무탄성 크로스페이드 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `src/mapoverlay/look.py`에 `HAS_OPTFLOW` 가드를 추가해 `ok-opencv-minimal 5.1.0`에 없는 `OPTFLOW_USE_INITIAL_FLOW`/`calcOpticalFlowPyrLK` 시작 크래시 해결(대지도 본체·기본 8개 경로·워크숍 정상, 기본 꺼짐 화면 커서는 좌우 방향만 표시로 안전 강등); `ok/ui/qt/kit/motion.py` 및 `src/plugins/character_code/tab.py`에서 캐릭터 코드 페이지 전환을 `200ms` `ease-out cubic` 불투명 이중 `QPixmap` 크로스페이드(무탄성·깜빡임/QGraphicsOpacityEffect 없음·중단 가능)로 교체.
 

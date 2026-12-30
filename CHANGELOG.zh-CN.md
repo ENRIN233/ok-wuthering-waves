@@ -4,6 +4,11 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.3-beta.3 (2026-12-30)
+- 测试版更新检测逻辑修复测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **修复预发布版本号比较失效**（`pyappify/versions.py`）：`is_greater_version()` 改为优先使用同文件已有的 `version_tag_key()`（支持 `alpha < beta < rc < release` 与 `.N` 序号，与启动器 Rust 规则一致），解决 `4.0.3-beta.2` 与 `4.0.3-beta.1` 因纯数字解析抛 `ValueError` 返回 `False`、导致界面误报「无可用更新」且更新按钮置灰的问题；非标准 tag 保留纯数字回退。
+  - **增强 `UpdateCard` 与启动对比容错 + 开关自动重检**（`ok/ui/qt/about/UpdateCard.py`、`ok/ui/qt/util/pyappify_startup.py`）：优先调用内置 `ok.util.version.compare_versions()`（回退至 `pyappify.is_greater_version`），兼容旧版启动器注入模块并修复重启后「已更新」判定；页面可见且非忙时切换「检查测试版本」开关立即自动刷新版本列表。
+
 ## 4.0.3-beta.2 (2026-12-30)
 - 悬浮大地图精简版 OpenCV 闪退修复 & 角色代码页无弹性交叉渐变测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **修复悬浮大地图启动即崩**（`src/mapoverlay/look.py`）：内置精简版 `ok-opencv-minimal 5.1.0` 不含光流模块（`cv2.OPTFLOW_USE_INITIAL_FLOW` / `cv2.calcOpticalFlowPyrLK`），新增 `HAS_OPTFLOW` 安全探测并在缺失时跳过光流跟踪（修复连续 4 次 `AttributeError` 闪退）。悬浮大地图主体、8 条预装路线、路线工坊与 `Alt+J` 完全恢复正常；默认关闭的测试功能「画面里的光标」自动降级为仅指左右方向（`sure=False`）。

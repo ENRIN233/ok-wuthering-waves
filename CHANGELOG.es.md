@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## 4.0.3-beta.3 (2026-12-30)
+- Beta de corrección de detección de actualizaciones de prueba (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `is_greater_version()` en `pyappify/versions.py` ahora prioriza `version_tag_key()` (`alpha < beta < rc < release` y sufijos numéricos), corrigiendo el fallo al comparar `4.0.3-beta.2` vs `4.0.3-beta.1` que mostraba erróneamente «sin actualizaciones»; `ok/ui/qt/about/UpdateCard.py` y `ok/ui/qt/util/pyappify_startup.py` priorizan `ok.util.version.compare_versions()` y activan recarga automática al alternar «Comprobar versión de prueba».
+
 ## 4.0.3-beta.2 (2026-12-30)
 - Beta de corrección del cierre del mapa flotante con OpenCV mínimo y fundido cruzado sin rebote en la página de códigos de personaje (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `src/mapoverlay/look.py` añade `HAS_OPTFLOW` para evitar el `AttributeError` por ausencia de `OPTFLOW_USE_INITIAL_FLOW`/`calcOpticalFlowPyrLK` en `ok-opencv-minimal 5.1.0` (mapa, 8 rutas integradas y taller operativos; cursor experimental desactivado por defecto degradado a solo dirección horizontal); `ok/ui/qt/kit/motion.py` y `src/plugins/character_code/tab.py` sustituyen el deslizamiento elástico de `14px` por un fundido cruzado opaco de `200ms` (`ease-out cubic`, doble `QPixmap`, sin rebote, sin parpadeo negro, sin `QGraphicsOpacityEffect` e interrumpible).
 

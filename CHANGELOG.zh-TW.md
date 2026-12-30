@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.3-beta.3 (2026-12-30)
+- 測試版更新偵測邏輯修復測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`pyappify/versions.py` 的 `is_greater_version()` 改為優先使用 `version_tag_key()`（支援 `alpha < beta < rc < release` 與序號），修復 `4.0.3-beta.2` 與 `4.0.3-beta.1` 比較失敗誤報「已是最新」問題；`ok/ui/qt/about/UpdateCard.py` 與 `ok/ui/qt/util/pyappify_startup.py` 優先使用 `ok.util.version.compare_versions()`，並於切換「檢查測試版本」開關時自動重新整理清單。
+
 ## 4.0.3-beta.2 (2026-12-30)
 - 懸浮大地圖精簡版 OpenCV 閃退修復與角色程式碼頁無彈性交叉漸變測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`src/mapoverlay/look.py` 新增 `HAS_OPTFLOW` 偵測，避免 `ok-opencv-minimal 5.1.0` 缺少 `OPTFLOW_USE_INITIAL_FLOW`/`calcOpticalFlowPyrLK` 造成啟動即崩（懸浮地圖本體、8 條預裝路線與工坊恢復正常，預設關閉的畫面游標降級為僅指左右）；`ok/ui/qt/kit/motion.py` 與 `src/plugins/character_code/tab.py` 將角色程式碼頁切換改為 `200ms` `ease-out cubic` 不透明雙層 `QPixmap` 交叉漸變（無彈性、零閃黑、無 `QGraphicsOpacityEffect`、可中斷），其餘頁面保留原滑入動效。
 

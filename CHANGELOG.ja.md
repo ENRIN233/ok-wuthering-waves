@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.3-beta.3 (2026-12-30)
+- プレリリース版更新判定修正ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`pyappify/versions.py` の `is_greater_version()` を `version_tag_key()` 優先（`alpha < beta < rc < release` および番号対応）に変更し、`4.0.3-beta.2` と `4.0.3-beta.1` の比較失敗で「最新です」と誤表示される不具合を解消；`ok/ui/qt/about/UpdateCard.py` と `ok/ui/qt/util/pyappify_startup.py` も `ok.util.version.compare_versions()` を優先し、「テスト版を確認」切替時に自動再取得するように改善。
+
 ## 4.0.3-beta.2 (2026-12-30)
 - フローティングマップの軽量 OpenCV クラッシュ修正＆キャラコードページのバウンスなしクロスフェード ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`src/mapoverlay/look.py` に `HAS_OPTFLOW` 判定を追加し、`ok-opencv-minimal 5.1.0` で欠落している `OPTFLOW_USE_INITIAL_FLOW`/`calcOpticalFlowPyrLK` による起動クラッシュを解消（マップ本体・8 本の同梱ルート・工房は正常動作、既定オフの画面カーソルは左右方向のみへ安全降格）；`ok/ui/qt/kit/motion.py` と `src/plugins/character_code/tab.py` でキャラコードページの切替を `200ms` `ease-out cubic` 不透明 2 層 `QPixmap` クロスフェード（バウンス・黒フラッシュ・`QGraphicsOpacityEffect` なし、割り込み対応）へ変更。
 

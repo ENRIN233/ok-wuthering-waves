@@ -4,6 +4,11 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## 4.0.3-beta.3 (2026-12-30)
+- Prerelease/beta update-detection fix (no release package built, appears in launcher under prerelease/test versions):
+  - **Fix prerelease version comparison** (`pyappify/versions.py`): `is_greater_version()` now uses `version_tag_key()` first (`alpha < beta < rc < release` and numeric suffixes), fixing `ValueError` on `4.0.3-beta.2` vs `4.0.3-beta.1` that caused test versions to appear equal ("no updates available", update button disabled); falls back to plain numeric comparison for non-tag formats.
+  - **Resilient `UpdateCard` & startup comparison + auto-recheck** (`ok/ui/qt/about/UpdateCard.py`, `ok/ui/qt/util/pyappify_startup.py`): `_compare_versions()` and `_is_greater_version()` now prefer built-in `ok.util.version.compare_versions()` (falling back to `pyappify.is_greater_version`), so prerelease upgrades and post-restart "updated" notices work even under legacy launcher modules; toggling "Check Test Version" while the page is visible immediately refreshes the version list.
+
 ## 4.0.3-beta.2 (2026-12-30)
 - Floating map overlay OpenCV crash fix & zero-bounce crossfade for Character Code page (no release package built, appears in launcher under prerelease/test versions):
   - **Floating map overlay startup crash fix** (`src/mapoverlay/look.py`): guarded missing `cv2.calcOpticalFlowPyrLK` and `cv2.OPTFLOW_USE_INITIAL_FLOW` under bundled `ok-opencv-minimal 5.1.0` (`HAS_OPTFLOW` flag). Fixes immediate `AttributeError` crash on startup (4× restart loop); map overlay, 8 preloaded routes, route workshop, and `Alt+J` all work normally, while the experimental default-off in-game cursor degrades cleanly to yaw-only (`sure=False`) without pitch optical flow.

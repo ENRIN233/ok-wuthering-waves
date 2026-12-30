@@ -51,6 +51,11 @@ def _get_pyappify_value(pyappify_module, attr_name, env_name):
 
 
 def _is_greater_version(pyappify_module, version1, version2):
+    try:
+        return compare_versions(version1, version2) > 0
+    except ValueError:
+        pass
+
     compare = getattr(pyappify_module, "is_greater_version", None)
     if callable(compare):
         try:
@@ -60,11 +65,7 @@ def _is_greater_version(pyappify_module, version1, version2):
                 "pyappify_startup:get_startup_version_change failed to compare versions with pyappify",
                 exc_info=True,
             )
-
-    try:
-        return compare_versions(version1, version2) > 0
-    except ValueError:
-        return False
+    return False
 
 
 def _get_update_state(pyappify_module, from_version, to_version):

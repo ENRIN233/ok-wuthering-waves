@@ -70,6 +70,10 @@ def is_greater_version(version1, version2):
               False otherwise or if parsing fails.
     """
     try:
+        key1 = version_tag_key(version1)
+        key2 = version_tag_key(version2)
+        if key1 is not None and key2 is not None:
+            return key1 > key2
         version1 = version1.lstrip('v')
         version2 = version2.lstrip('v')
         v1_parts = [int(p) for p in version1.split('.')]
