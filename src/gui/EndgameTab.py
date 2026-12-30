@@ -1479,6 +1479,7 @@ class EndgameTab(CustomTab):
         self._last_task_info = {}
         self._last_row_height_sig = None
         self._last_plan_table_h = None
+        self._plan_visible_rows = 0
         self._pending_excluded = ()
         self._last_excluded_sig = None
         self.setProperty('cache_snapshot', True)
@@ -1889,6 +1890,8 @@ class EndgameTab(CustomTab):
         self.plan_table.setColumnWidth(KIND_COLUMN, 185)
         header.setSectionResizeMode(HINT_COLUMN, QHeaderView.ResizeMode.Stretch)
         self.plan_table.setMinimumHeight(300)
+        # 窗口变窄/列宽变化时横向滚动条才出现: 跟着重算表高, 免得最后一行压在滚动条下面
+        self.plan_table.horizontalScrollBar().rangeChanged.connect(self._refit_plan_table_height)
         layout.addWidget(self.plan_table)
         bottom = QHBoxLayout()
         bottom.setSpacing(8)
@@ -2351,8 +2354,14 @@ class EndgameTab(CustomTab):
         self.hero_download_button.setVisible(bool(download_count))
         self.hero_download_button.setEnabled(bool(download_count) and not self.busy)
 
+    def _refit_plan_table_height(self, *_args):
+        if self._plan_visible_rows > 0:
+            self._fit_plan_table_height(self.plan_table, self._plan_visible_rows)
+
     def _fit_plan_table_height(self, table, visible_rows):
-        header_h = table.horizontalHeader().height() or 34
+        self._plan_visible_rows = visible_rows
+        header = table.horizontalHeader()
+        header_h = max(header.height(), header.sizeHint().height()) or 34
         rows_h = sum(table.rowHeight(r) for r in range(visible_rows))
         hscroll_h = table.horizontalScrollBar().sizeHint().height() if table.horizontalScrollBar().maximum() > 0 else 0
         target_h = max(300, min(560, header_h + rows_h + hscroll_h + 6))
@@ -2361,19 +2370,29 @@ class EndgameTab(CustomTab):
             table.setFixedHeight(target_h)
 
     def _settle_scroll_layout(self):
+        try:
+            # 先把表格延迟的列宽/滚动条范围结算掉, 横向滚动条出没引起的表高变化也算进渐变终帧
+            self.plan_table.updateGeometries()
+        except (AttributeError, RuntimeError):
+            pass
+        # 自底向上刷子布局(特别是 FlowLayout / Card 的 heightForWidth 缓存), 避免 view 算高滞后把工具栏撑高
+        widgets = [self.view] + [w for w in self.view.findChildren(QWidget) if not w.isHidden()]
+        for w in reversed(widgets):
+            w_lay = w.layout()
+            if w_lay is not None:
+                w_lay.invalidate()
+                QApplication.sendPostedEvents(w, QEvent.Type.LayoutRequest)
         lay = self.view.layout()
-        if lay is not None:
-            lay.invalidate()
-            lay.activate()
-        QApplication.sendPostedEvents(self.view, QEvent.Type.LayoutRequest)
-        QApplication.sendPostedEvents(self, QEvent.Type.LayoutRequest)
         vp = self.viewport()
         if vp.width() > 0 and lay is not None:
+            lay.invalidate()
+            lay.activate()
             need_h = lay.totalHeightForWidth(vp.width()) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
             want_h = max(vp.height(), need_h)
             if self.view.width() != vp.width() or self.view.height() != want_h:
                 self.view.resize(vp.width(), want_h)
             lay.activate()
+        QApplication.sendPostedEvents(self, QEvent.Type.LayoutRequest)
 
     def _mode_fade_rect(self):
         vp = self.viewport()
@@ -2491,6 +2510,8 @@ class EndgameTab(CustomTab):
 
     def _set_status(self, text):
         """配队表上面那行: 只在读目录、拉索引、下载、出错、还没拉过工坊索引时有字, 平时藏起来。"""
+        if self.catalog_label.text() != text or self.catalog_label.isHidden() == bool(text):
+            self._mark_snapshot_dirty()
         self.catalog_label.setText(text)
         self.catalog_label.setVisible(bool(text))
 
@@ -2552,10 +2573,11 @@ class EndgameTab(CustomTab):
             row_height_sig = []
             for row, item in enumerate(plan.rows):
                 if isinstance(item, CopiedRow):
+                    # 不能只 hide(): Qt 的 updateEditorGeometries() 会把可见格子里的 cell widget 重新 show 出来,
+                    # 旧下拉会盖在「复写(不用打)」上, 还能点开改到别的格子。
                     for col in (TEAM_COLUMN, AXIS_COLUMN, BUFF_COLUMN):
-                        cw = table.cellWidget(row, col)
-                        if cw is not None:
-                            cw.hide()
+                        if table.cellWidget(row, col) is not None:
+                            table.removeCellWidget(row, col)
                     self._show_copied_row(table, row, item, ratio)
                     row_height_sig.append(('copied', item.slot, item.note))
                     continue
@@ -2652,9 +2674,8 @@ class EndgameTab(CustomTab):
                         token_widget.show()
                     row_height_sig.append(('wastes', slot_text, kind_text_val, hint_text))
                 else:
-                    cw = table.cellWidget(row, BUFF_COLUMN)
-                    if cw is not None:
-                        cw.hide()
+                    if table.cellWidget(row, BUFF_COLUMN) is not None:
+                        table.removeCellWidget(row, BUFF_COLUMN)  # 同上, 残留的增幅/信物下拉会写到旧格子
                     row_height_sig.append(('plain', slot_text, kind_text_val, hint_text))
             row_height_sig = tuple(row_height_sig)
             if row_height_sig != self._last_row_height_sig:
@@ -3160,6 +3181,8 @@ class EndgameTab(CustomTab):
         self.excluded_button.set_icon('chevron-up' if visible else 'chevron-down')
 
     def _set_busy(self, busy, text=None):
+        if self.busy != busy or text:
+            self._mark_snapshot_dirty()
         self.busy = busy
         self.refresh_button.setEnabled(not busy)
         self.download_button.setEnabled(not busy)

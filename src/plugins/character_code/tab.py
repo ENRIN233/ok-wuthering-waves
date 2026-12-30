@@ -960,6 +960,8 @@ class CharacterCodeTab(_BuiltinTab):
         self.editor.setFont(mono)
         efl.addWidget(self.editor, 1)
         self.editor.verticalScrollBar().valueChanged.connect(self._sync_visible_diff_selections)
+        self.editor.viewport().installEventFilter(self)  # 视口变高: 新露出的行也要补差异高亮
+        theme.changed.connect(self._on_diff_theme_changed)
         self.editor.updateRequest.connect(self._on_editor_update_request)
         self._code_overlay = _CodeCrossfadeOverlay(self.editor_frame)
         rl.addWidget(self.editor_frame, 1)
@@ -1073,8 +1075,16 @@ QLabel#editorStatusLabel {{
         if right_card is not None:
             right_card.setStyleSheet(studio_qss)
 
+    def _on_diff_theme_changed(self):
+        if self._diff_line_set and hasattr(self, "editor"):
+            self._sync_visible_diff_selections()
+
     def eventFilter(self, watched, event):
-        if watched is getattr(self, "editor", None) and hasattr(self, "editor_frame"):
+        editor = getattr(self, "editor", None)
+        if (editor is not None and event.type() == QEvent.Type.Resize and self._diff_line_set
+                and watched is editor.viewport()):
+            QTimer.singleShot(0, self._sync_visible_diff_selections)
+        if watched is editor and hasattr(self, "editor_frame"):
             if event.type() == QEvent.Type.FocusIn:
                 set_style_property(self.editor_frame, "focused", True)
             elif event.type() == QEvent.Type.FocusOut:

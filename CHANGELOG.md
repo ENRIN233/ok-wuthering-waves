@@ -4,6 +4,15 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## 4.0.4-beta.1 (2026-12-30)
+- Post-`v4.0.3` cross-audit bugfix beta covering `EndgameTab`, `AxisRecorderTab`, `mapoverlay/look.py`, and `CharacterCodeTab` (no release package built, appears in launcher under prerelease/test versions):
+  - **Fix `EndgameTab` resurrected hidden cell widgets** (`src/gui/EndgameTab.py`): Qt's `updateEditorGeometries()` automatically re-shows hidden widgets inside visible table cells (reproduced with `8` resurrected `PickCombo`s on `wastes@1200`). Replaced `cw.hide()` with `table.removeCellWidget()` on `CopiedRow` and plain `BUFF_COLUMN` cells (`flashes=0`, zero zombies).
+  - **Fix `EndgameTab` bottom-row clipping on narrow widths & bottom-up layout settle** (`src/gui/EndgameTab.py`): connected `horizontalScrollBar().rangeChanged` to `_refit_plan_table_height()`, used `max(header.height(), header.sizeHint().height())`, called `plan_table.updateGeometries()` before settling, and invalidated/flushed child `FlowLayout`/`Card` layouts bottom-up in `_settle_scroll_layout()`. Eliminates `row_host` (`36px → 92–134px`), `wastes_box` (`51px → 121px`), and `matrix` `dy=56/66px` jumps (`18/18` switches across `1200`/`1000`/`860` verify `Δy=0, Δh=0, Δview_h=0, CLIPPED=False`).
+  - **Complete `EndgameTab` snapshot dirty marks** (`src/gui/EndgameTab.py`): mark `snapshot_dirty` when `_set_status()` or `_set_busy()` changes state.
+  - **Fix `AxisRecorderTab` cold-load race & same-run reload** (`src/plugins/axis_recorder/RecorderTab.py`): added `_cold_gen` generation token to invalidate stale `QTimer.singleShot(340, ...)` callbacks on quick hide/re-show (`forced=1`), and skipped redundant reload/crossfade in `_on_run_selected()` when `self.run.path == path`.
+  - **Skip wasted optical-flow work without OpenCV optflow** (`src/mapoverlay/look.py`): short-circuited `picture()` (resize/CLAHE) and `goodFeaturesToTrack` when `HAS_OPTFLOW` is `False`.
+  - **Sync viewport diff highlights on resize & theme change** (`src/plugins/character_code/tab.py`): watched `editor.viewport()` `Resize` (`QTimer.singleShot(0, ...)`) and `theme.changed` so newly exposed lines highlight (`34 → 45`) and stay themed.
+
 ## v4.0.3 (2026-12-30)
 - Formal release consolidating `4.0.3-beta.1`–`4.0.3-beta.9` plus the `EndgameTab` `plan_table` layout-drift fix (triggers GitHub Actions CI portable package build):
   - **Dual-upstream delta sync (`okww v4.0.2 → v4.0.3`, `ok-script 3.0.35 → 3.0.37`, `coco-ww v4.0.11 → v4.0.15`) & local log fixes** (from `4.0.3-beta.1`):

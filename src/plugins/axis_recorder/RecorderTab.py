@@ -2436,15 +2436,20 @@ class AxisRecorderTab(QWidget):
         self.timer.timeout.connect(self._tick)
         self._loaded = False
         self._cold_loading = False
+        self._cold_gen = 0
         self._cold_overlay = _RegionCrossfadeOverlay(self, duration_ms=260)
         self._apply_local_qss()
         theme.changed.connect(self._on_theme_changed)
         self._fit_progress()
 
-    def _run_cold_load(self):
+    def _run_cold_load(self, gen=None):
         import shiboken6
+        if not shiboken6.isValid(self):
+            return
+        if gen is not None and gen != self._cold_gen:
+            return  # 340ms 内切走又切回: 旧的那次作废, 只认最新一次
         self._cold_loading = False
-        if not shiboken6.isValid(self) or not self.isVisible():
+        if not self.isVisible():
             self._loaded = False
             return
         can_fade = (
@@ -2470,8 +2475,10 @@ class AxisRecorderTab(QWidget):
         if not self._loaded:
             self._loaded = True
             self._cold_loading = True
+            self._cold_gen += 1
+            gen = self._cold_gen
             # Defer first disk/chart load past the 320ms page crossfade, then fade in cleanly.
-            QTimer.singleShot(340, self._run_cold_load)
+            QTimer.singleShot(340, lambda g=gen: self._run_cold_load(g))
             return
         else:
             self._refresh_due = 0
@@ -2485,6 +2492,7 @@ class AxisRecorderTab(QWidget):
         if self._cold_loading:
             self._cold_loading = False
             self._loaded = False
+            self._cold_gen += 1
         if hasattr(self, '_cold_overlay'):
             self._cold_overlay.clear()
 
@@ -2991,6 +2999,8 @@ QFrame#nowSectionCard {{
     def _on_run_selected(self, index):
         if 0 <= index < len(self.summaries):
             path = self.summaries[index].path
+            if self.run is not None and self.run.path == path:
+                return  # 列表刷新后同一局换了行号: 不重读, 也不播渐变
             if self.isVisible() and not should_skip_motion(self) and self.width() > 0 and self.height() > 0:
                 out_pix = self._cold_overlay.capture(self.rect(), fill=theme.color('window'))
                 self.setUpdatesEnabled(False)

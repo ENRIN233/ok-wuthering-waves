@@ -4,6 +4,15 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.4-beta.1 (2026-12-30)
+- `v4.0.3` 交叉审计修复测试版：修复「自动打本」隐藏控件复活、窄窗横向滚动条裁切与 `FlowLayout` 高度滞后跳变、「跑轴复盘」冷启动竞态、精简版 OpenCV 无效特征计算及角色代码视口 diff 补刷（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **修复 `EndgameTab` 隐藏单元格控件被 Qt 自动复活**（`src/gui/EndgameTab.py`）：`updateEditorGeometries()` 会把仅 `hide()` 的可见格 `cellWidget` 重新 `show()`（`wastes@1200` 实测 `8` 个 `PickCombo` 复活）。将 `CopiedRow` 与 `plain` 分支 `BUFF_COLUMN` 改回 `table.removeCellWidget()`，跨模式全周期 `flashes=0` 且无残留。
+  - **修复窄窗横向滚动条裁切与 `FlowLayout` / `Card` 高度滞后跳变**（`src/gui/EndgameTab.py`）：绑定 `horizontalScrollBar().rangeChanged` 到 `_refit_plan_table_height()`，`header_h` 取 `max(header.height(), header.sizeHint().height())`，`_settle_scroll_layout()` 开头先调 `plan_table.updateGeometries()` 并自底向上 `invalidate` / flush 子布局 `LayoutRequest`。彻底消除 `row_host`（`36px → 92–134px`）、`wastes_box`（`51px → 121px`）膨胀及 `matrix` `dy=56/66px` 跳变（`1200`/`1000`/`860` 共 `18` 次切换全部 `Δy=0, Δh=0, Δview_h=0, CLIPPED=False`）。
+  - **补齐 `EndgameTab` 快照脏标**（`src/gui/EndgameTab.py`）：`_set_status()` 与 `_set_busy()` 状态变化时补调 `_mark_snapshot_dirty()`。
+  - **修复 `AxisRecorderTab` 冷启动竞态与同局误重读**（`src/plugins/axis_recorder/RecorderTab.py`）：新增 `_cold_gen` 代次 token 作废 `340ms` 内快切离合遗留的 `singleShot`（实测 `forced=1`），并在 `_on_run_selected()` 中跳过 `self.run.path == path`。
+  - **跳过无光流时的无效计算**（`src/mapoverlay/look.py`）：`HAS_OPTFLOW=False` 时不再调用 `picture()`（缩放/灰度/CLAHE）与 `goodFeaturesToTrack`。
+  - **补刷角色代码视口级差异高亮**（`src/plugins/character_code/tab.py`）：监听 `editor.viewport()` `Resize`（`QTimer.singleShot(0, ...)`）和 `theme.changed`，视口拉高后自动补齐新露出行的差异高亮（`34 → 45`）。
+
 ## v4.0.3 (2026-12-30)
 - 正式版发布：汇总 `4.0.3-beta.1`–`4.0.3-beta.9` 并合入「自动打本」配队表格渐变零跳变修复（触发 GitHub Actions CI 构建便携包）：
   - **双上游全量增量同步（`okww v4.0.2 → v4.0.3`、`ok-script 3.0.35 → 3.0.37`、`coco-ww v4.0.11 → v4.0.15`）+ 本地 P1/P2/P3 日志修复**（自 `4.0.3-beta.1`）：

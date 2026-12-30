@@ -231,7 +231,7 @@ class Look:
         if pitch != self.pitch:
             self._firm = None
         self.doubt = math.hypot(self.doubt, .04 * abs(tilt))
-        if place is None:
+        if place is None or not HAS_OPTFLOW:  # 没有光流: 跟不了点, 不白算缩图/CLAHE/找角点
             self._points = None
         else:
             self._watch(picture(), when, yaw, np.asarray(place, float), wheel)

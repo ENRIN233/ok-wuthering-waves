@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.4-beta.1 (2026-12-30)
+- `v4.0.3` クロス監査修正ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`src/gui/EndgameTab.py` で `updateEditorGeometries()` による非表示セルウィジェットの再表示を防ぐため `CopiedRow` / `plain` `BUFF_COLUMN` を `removeCellWidget()` に戻し（`flashes=0`）、`horizontalScrollBar().rangeChanged` 連動で表高を再計算・`header_h` に `sizeHint()` を加味、`_settle_scroll_layout()` で `updateGeometries()` と子レイアウトのボトムアップ `LayoutRequest` フラッシュを行い `row_host`/`wastes_box` 膨張と `matrix` `dy=56/66px` ズレを解消（`1200`/`1000`/`860` 計 `18` 回 `Δy=0, Δh=0, Δview_h=0, CLIPPED=False`）、`_set_status()`/`_set_busy()` にダーティ通知を追加；`src/plugins/axis_recorder/RecorderTab.py` に `_cold_gen` 世代トークンを追加して `340ms` 以内の高速切替競合を解消（`forced=1`）し同一記録の再読込をスキップ；`src/mapoverlay/look.py` は `HAS_OPTFLOW=False` 時に `picture()` と特徴点検出を省略；`src/plugins/character_code/tab.py` で `editor.viewport()` の `Resize` と `theme.changed` に応じて差分ハイライトを再同期（`34 → 45`）。
+
 ## v4.0.3 (2026-12-30)
 - 正式リリース：`4.0.3-beta.1`〜`4.0.3-beta.9` を統合し、`EndgameTab` `plan_table` の展開→縮小ジャンプ修正を反映（CI ポータブルパッケージをビルド）：デュアル上流デルタ同期（`okww v4.0.3`、`ok-script 3.0.37`、`coco-ww v4.0.15`）およびローカルログ修正、`ok-opencv-minimal` 光流ガード、プレリリース版比較修正（自動再取得対応）、陰影キャッシュ固定＆SIMD `Dialog`/工房高速化、全画面 `260ms`/`320ms` 適応クロスフェード（Windows `1.5×` DPR 拡大不具合解消）、`165 Hz` `FrameClock`、キャラコード左スライド/右フェード＆可視行 diff（`3,000` 行 `4.64ms`）、`EndgameTab` スナップショットキャッシュ/事前ウォーム/`setRowHidden()` 再利用/小窓フラッシュ修正/`hero_summary` 見切れ修正/3 モードフェード/`_fit_plan_table_height()`＋`_settle_scroll_layout()`（`Δy=0, Δh=0`）、および `AxisRecorderTab` 初回読込/記録切替フェードを収録。
 

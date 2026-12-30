@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.4-beta.1 (2026-12-30)
+- `v4.0.3` 交叉稽核修復測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`src/gui/EndgameTab.py` 將 `CopiedRow` 與 `plain` `BUFF_COLUMN` 改回 `table.removeCellWidget()` 解決 Qt `updateEditorGeometries()` 復活隱藏控制項（`flashes=0`）；綁定 `horizontalScrollBar().rangeChanged` 自動重算表高、`header_h` 取 `max(height, sizeHint.height())`，並於 `_settle_scroll_layout()` 先執行 `updateGeometries()` 再自底向上 flush 子佈局 `LayoutRequest`，消除窄視窗裁切與 `row_host`/`wastes_box` 膨脹及 `matrix` `dy=56/66px` 跳變（`1200`/`1000`/`860` 共 `18` 次切換皆 `Δy=0, Δh=0, Δview_h=0, CLIPPED=False`），並補齊 `_set_status()`/`_set_busy()` 快照髒標；`src/plugins/axis_recorder/RecorderTab.py` 新增 `_cold_gen` 代次 token 修正 `340ms` 內快切離合競態（`forced=1`）並略過同局重複載入/漸變；`src/mapoverlay/look.py` 在 `HAS_OPTFLOW=False` 時略過 `picture()` 與角點計算；`src/plugins/character_code/tab.py` 監聽 `editor.viewport()` `Resize` 與 `theme.changed` 補刷差異高亮（`34 → 45`）。
+
 ## v4.0.3 (2026-12-30)
 - 正式版發布：彙總 `4.0.3-beta.1`–`4.0.3-beta.9` 並合入「自動打本」配隊表格漸變零跳變修復（觸發 GitHub Actions CI 建置可攜包）：整合雙上游增量同步（`okww v4.0.3`、`ok-script 3.0.37`、`coco-ww v4.0.15`：自動主線、頭像/目標選擇、標準融合、雲端重啟、S3 矩陣與防誤點「重新挑戰」、懸浮大地圖與路線工坊）及本地秘境離境/`is_con_full` 節流修復；修復 `ok-opencv-minimal` 光流閃退與預發布版本比較（含切換「檢查測試版本」自動重整）；全面升級陰影快取、不透明 SIMD `Dialog`/工坊漸變（快 `4.7×`+）、全域 `260ms`/`320ms` 自適應交叉漸變（修復 Windows `1.5×` DPR 放大錯位）、`165 Hz` `FrameClock`；角色程式碼頁恢復左欄 `150ms` 平移膠囊、右欄 `220ms` 漸變與視口級 diff（`3,000` 行僅 `4.64ms`）；自動打本加入快照快取/閒置預熱、`setRowHidden()` 復用、消除閃窗、`hero_summary` 留白修正、三頁漸變與 `_fit_plan_table_height()`/`_settle_scroll_layout()` 消除 `458px → 300px` 跳變（`Δy=0, Δh=0`）；跑軸復盤補齊冷啟動與切局漸變。
 
