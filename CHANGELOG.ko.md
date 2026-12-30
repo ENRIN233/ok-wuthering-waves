@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.4-beta.2 (2026-12-30)
+- `EndgameTab` 안 A 리디자인 및 툴바 수직 중앙 정렬 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `src/gui/EndgameTab.py`에서 `TabStrip('pill')`을 상단 글래스 콕핏에 통합하고 시작/중지 버튼을 단일화하며 접이식 캐릭터 드로어 도입(접힘 `gap=0`, 첫 펼침 `1254×715`); 6열 `setCellWidget()` 표를 `PlanRowDelegate`+`OptionPopover` 기반 무테 4열 2행 리스트로 교체(`cellWidget=0`, `FLASHES=0`, `860px` 가로 스크롤 없음); `_CenteredFlowLayout`으로 체크박스 및 새로고침 버튼을 드롭다운과 수직 중앙 정렬(오차 `≤ 1px`); 하단 중복 시작 버튼을 제거하고 고급/디버그 옵션을 접이식 서랍으로 이동(매트릭스 높이 `-564px`, 폐허 `-306px`); `260ms smoothstep` SIMD 크로스페이드 유지(`mean=0.0000`, `24/24` 전환 드리프트 제로), `_settle_scroll_layout()` 중앙값 **`2.98ms`**.
+
 ## 4.0.4-beta.1 (2026-12-30)
 - `v4.0.3` 교차 감사 수정 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `src/gui/EndgameTab.py`에서 Qt `updateEditorGeometries()`가 숨긴 셀 위젯을 다시 표시하는 문제를 막기 위해 `CopiedRow`/`plain` `BUFF_COLUMN`을 `removeCellWidget()`으로 복원하고(`flashes=0`), `horizontalScrollBar().rangeChanged` 연동으로 표 높이를 재계산하며 `_settle_scroll_layout()`에서 `updateGeometries()` 및 자식 레이아웃의 상향식 `LayoutRequest` 플러시로 `row_host`/`wastes_box` 팽창과 `matrix` `dy=56/66px` 점프를 제거(`1200`/`1000`/`860` 총 `18`회 `Δy=0, Δh=0, Δview_h=0, CLIPPED=False`), `_set_status()`/`_set_busy()` 스냅샷 더티 표시를 보완; `src/plugins/axis_recorder/RecorderTab.py`에 `_cold_gen` 세대 토큰을 추가해 `340ms` 내 빠른 전환 경합을 해결(`forced=1`)하고 동일 기록 재로딩을 생략; `src/mapoverlay/look.py`는 `HAS_OPTFLOW=False`일 때 `picture()` 및 코너 검출을 건너뛰며; `src/plugins/character_code/tab.py`는 `editor.viewport()` `Resize` 및 `theme.changed` 시 diff 강조를 재동기화(`34 → 45`).
 

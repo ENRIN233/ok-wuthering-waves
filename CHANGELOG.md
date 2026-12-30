@@ -4,6 +4,13 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## 4.0.4-beta.2 (2026-12-30)
+- `EndgameTab` Plan A redesign: unified cockpit header, collapsible roster drawer, frameless 4-column two-line delegate list (zero cell widgets), two-tier progressive settings, and vertically centered toolbar (no release package built, appears in launcher under prerelease/test versions):
+  - **Unified glass cockpit + collapsible roster drawer** (`src/gui/EndgameTab.py`): embedded `TabStrip('pill')` mode switcher inside `_HeroCockpitCard`, consolidated to a single primary Start/Stop button and on-demand download button, embedded mini avatar strip and `用人 N` button toggling a `CollapsiblePane` character drawer (`gap=0` collapsed; first-expand measures at full width `pane_w=1254 / pane_h=715`).
+  - **Frameless 4-column two-line plan list & `OptionPopover`** (`src/gui/EndgameTab.py`): replaced the 6-column `setCellWidget()` table with `PlanRowDelegate` (`位置 | 队伍 · 用轴 | 增幅/信物 | 状态`) and spring-driven `OptionPopover` (`cellWidget=0`, `FLASHES=0`, zero horizontal scrollbars even at `860px`, instant press feedback, semantic status pills, rich hover tooltips, compact issue labels).
+  - **Toolbar grouping & vertical centering** (`src/gui/EndgameTab.py`): split strategy controls (left) and `刷新索引` (right) with a custom `_CenteredFlowLayout` so `进阶/椰果轴`, `按定位凑`, `稳态协议`, and `刷新索引` align vertically with `按配队表` (`AlignVCenter`, spread `≤ 1px`).
+  - **Two-tier settings & fast zero-drift crossfades** (`src/gui/EndgameTab.py`): removed duplicate bottom Start buttons; moved debug/rare options into default-collapsed `高级与调试选项` drawers (`matrix` height `-564px`, `wastes` `-306px`). Preserved `260ms smoothstep` SIMD mode crossfades below `hero_section` (`FADE_ALIGN mean=0.0000`, `24/24` switches `Δy=0, Δh=0, Δview_h=0`), trimmed `_settle_scroll_layout()` to **`2.98ms`** median (`4.3×` faster).
+
 ## 4.0.4-beta.1 (2026-12-30)
 - Post-`v4.0.3` cross-audit bugfix beta covering `EndgameTab`, `AxisRecorderTab`, `mapoverlay/look.py`, and `CharacterCodeTab` (no release package built, appears in launcher under prerelease/test versions):
   - **Fix `EndgameTab` resurrected hidden cell widgets** (`src/gui/EndgameTab.py`): Qt's `updateEditorGeometries()` automatically re-shows hidden widgets inside visible table cells (reproduced with `8` resurrected `PickCombo`s on `wastes@1200`). Replaced `cw.hide()` with `table.removeCellWidget()` on `CopiedRow` and plain `BUFF_COLUMN` cells (`flashes=0`, zero zombies).

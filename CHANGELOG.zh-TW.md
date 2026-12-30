@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.4-beta.2 (2026-12-30)
+- 「自動打本」方案 A 版面重構 + 工具列選項垂直置中測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`src/gui/EndgameTab.py` 將 `TabStrip('pill')` 內嵌至頂部玻璃駕駛艙，收斂唯一「開始/停止」與按需下載按鈕，新增「用人」摺疊抽屜（收起 `gap=0`，首展 `pane_w=1254 / pane_h=715`）；以 `PlanRowDelegate` 與 `OptionPopover` 取代 6 欄 `setCellWidget()` 表格為無框 4 欄兩行清單（`cellWidget=0`、`FLASHES=0`、`860px` 零橫向捲軸）；新增 `_CenteredFlowLayout` 讓 `進階/椰果軸`、`按定位湊`、`穩態協議` 與 `重新整理索引` 與 `按配隊表` 垂直置中（偏差 `≤ 1px`）；移除底部重複開始按鈕並將低頻/除錯項收進 `高級與調試選項`（矩陣總高 `-564px`、海墟 `-306px`）；保留 `260ms smoothstep` SIMD 交叉漸變（`mean=0.0000`、`24/24` 切換零漂移），`_settle_scroll_layout()` 中位降至 **`2.98ms`**。
+
 ## 4.0.4-beta.1 (2026-12-30)
 - `v4.0.3` 交叉稽核修復測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`src/gui/EndgameTab.py` 將 `CopiedRow` 與 `plain` `BUFF_COLUMN` 改回 `table.removeCellWidget()` 解決 Qt `updateEditorGeometries()` 復活隱藏控制項（`flashes=0`）；綁定 `horizontalScrollBar().rangeChanged` 自動重算表高、`header_h` 取 `max(height, sizeHint.height())`，並於 `_settle_scroll_layout()` 先執行 `updateGeometries()` 再自底向上 flush 子佈局 `LayoutRequest`，消除窄視窗裁切與 `row_host`/`wastes_box` 膨脹及 `matrix` `dy=56/66px` 跳變（`1200`/`1000`/`860` 共 `18` 次切換皆 `Δy=0, Δh=0, Δview_h=0, CLIPPED=False`），並補齊 `_set_status()`/`_set_busy()` 快照髒標；`src/plugins/axis_recorder/RecorderTab.py` 新增 `_cold_gen` 代次 token 修正 `340ms` 內快切離合競態（`forced=1`）並略過同局重複載入/漸變；`src/mapoverlay/look.py` 在 `HAS_OPTFLOW=False` 時略過 `picture()` 與角點計算；`src/plugins/character_code/tab.py` 監聽 `editor.viewport()` `Resize` 與 `theme.changed` 補刷差異高亮（`34 → 45`）。
 

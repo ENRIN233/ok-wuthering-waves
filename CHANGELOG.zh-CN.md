@@ -4,6 +4,13 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.4-beta.2 (2026-12-30)
+- 「自动打本」方案 A 全新排版重构 + 工具栏选项垂直居中（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **一体式玻璃驾驶舱 + 「用人」折叠抽屉**（`src/gui/EndgameTab.py`）：将 `TabStrip('pill')` 分段切换内嵌至顶部 `_HeroCockpitCard`，收敛为全页唯一的「开始/停止」主按钮与按需出现的「下载轴(N)」；副行集成 `tabular` 摘要与可点击迷你头像条，点击 `用人 N` 平滑展开 `CollapsiblePane` 角色墙（收起 `gap=0`，修复首展按 `640px` 误测高度问题，`pane_w=1254 / pane_h=715`）。
+  - **无框「4 列两行合并」配队清单 & `OptionPopover`**（`src/gui/EndgameTab.py`）：用纯自绘 `PlanRowDelegate` + 弹簧式 `OptionPopover` 替换 6 列 `setCellWidget()` 表格（`位置 | 队伍 · 用轴 | 增幅/信物 | 状态`），**`cellWidget=0`、`FLASHES=0`**、窄至 `860px` 零横向滚动条，提供悬停幽灵热区、即时按压反馈、语义彩色状态胶囊与精简提醒标签（悬停看全文）。
+  - **工具栏左右分组与垂直居中**（`src/gui/EndgameTab.py`）：左侧策略、右侧 `刷新索引`，新增 `_CenteredFlowLayout` 将 `进阶/椰果轴`、`按定位凑`、`稳态协议` 与 `刷新索引` 相对 `按配队表` 严格垂直居中（偏差 `≤ 1px`）。
+  - **设置双层折叠 & 零跳变 `260ms` 渐变**（`src/gui/EndgameTab.py`）：移除底部重复「开始」按钮，调试/低频项收进默认折叠的 `高级与调试选项`（矩阵总高 `-564px`、海墟 `-306px`）；保留 `hero_section` 下方 `260ms smoothstep` SIMD 交叉渐变（`FADE_ALIGN mean=0.0000`、`24/24` 切换 `Δy=0, Δh=0, Δview_h=0`），`_settle_scroll_layout()` 提速至中位 **`2.98ms`**（快 `4.3×`）。
+
 ## 4.0.4-beta.1 (2026-12-30)
 - `v4.0.3` 交叉审计修复测试版：修复「自动打本」隐藏控件复活、窄窗横向滚动条裁切与 `FlowLayout` 高度滞后跳变、「跑轴复盘」冷启动竞态、精简版 OpenCV 无效特征计算及角色代码视口 diff 补刷（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **修复 `EndgameTab` 隐藏单元格控件被 Qt 自动复活**（`src/gui/EndgameTab.py`）：`updateEditorGeometries()` 会把仅 `hide()` 的可见格 `cellWidget` 重新 `show()`（`wastes@1200` 实测 `8` 个 `PickCombo` 复活）。将 `CopiedRow` 与 `plain` 分支 `BUFF_COLUMN` 改回 `table.removeCellWidget()`，跨模式全周期 `flashes=0` 且无残留。

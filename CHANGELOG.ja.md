@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.4-beta.2 (2026-12-30)
+- `EndgameTab` 案 A リデザイン＋ツールバー垂直中央揃えベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`src/gui/EndgameTab.py` で `TabStrip('pill')` を上部ガラスコックピットに統合し、開始/停止ボタンを一本化＆折りたたみ式キャラ選択ドロワー化（閉じ時 `gap=0`、初回展開 `1254×715`）；6 列 `setCellWidget()` テーブルを `PlanRowDelegate`＋`OptionPopover` による枠なし 4 列 2 行リストへ刷新（`cellWidget=0`、`FLASHES=0`、`860px` 横スクロールなし）；`_CenteredFlowLayout` でチェックボックス群と更新ボタンをコンボボックスと垂直中央揃え（誤差 `≤ 1px`）；下部重複ボタンを削除し低頻度/デバッグ設定を `高級与调试选项` に格納（マトリックス高 `-564px`、海墟 `-306px`）；`260ms smoothstep` SIMD クロスフェードを維持（`mean=0.0000`、`24/24` 切替ゼロドリフト）、`_settle_scroll_layout()` 中央値 **`2.98ms`**。
+
 ## 4.0.4-beta.1 (2026-12-30)
 - `v4.0.3` クロス監査修正ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`src/gui/EndgameTab.py` で `updateEditorGeometries()` による非表示セルウィジェットの再表示を防ぐため `CopiedRow` / `plain` `BUFF_COLUMN` を `removeCellWidget()` に戻し（`flashes=0`）、`horizontalScrollBar().rangeChanged` 連動で表高を再計算・`header_h` に `sizeHint()` を加味、`_settle_scroll_layout()` で `updateGeometries()` と子レイアウトのボトムアップ `LayoutRequest` フラッシュを行い `row_host`/`wastes_box` 膨張と `matrix` `dy=56/66px` ズレを解消（`1200`/`1000`/`860` 計 `18` 回 `Δy=0, Δh=0, Δview_h=0, CLIPPED=False`）、`_set_status()`/`_set_busy()` にダーティ通知を追加；`src/plugins/axis_recorder/RecorderTab.py` に `_cold_gen` 世代トークンを追加して `340ms` 以内の高速切替競合を解消（`forced=1`）し同一記録の再読込をスキップ；`src/mapoverlay/look.py` は `HAS_OPTFLOW=False` 時に `picture()` と特徴点検出を省略；`src/plugins/character_code/tab.py` で `editor.viewport()` の `Resize` と `theme.changed` に応じて差分ハイライトを再同期（`34 → 45`）。
 

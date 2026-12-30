@@ -33,8 +33,8 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QT
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QLayout, QLineEdit,
-    QListWidget, QListWidgetItem, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget, QTableWidgetItem,
-    QToolButton, QVBoxLayout, QWidget,
+    QListWidget, QListWidgetItem, QSizePolicy, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget,
+    QTableWidgetItem, QToolButton, QToolTip, QVBoxLayout, QWidget,
 )
 
 from ok import Logger, og
@@ -100,11 +100,20 @@ MODE_TITLES = {
     MODE_WASTES: '冥歌海墟 · 航道讨伐',
 }
 MODE_RUN_LABELS = {MODE_TOWER: '开始自动深塔', MODE_MATRIX: '开始自动矩阵', MODE_WASTES: '开始自动海墟'}
-PLAN_COLUMNS = ('位置', '队伍(一二三号位)', '用哪份轴', '增幅', '类别 · 代码', '提示')
-TEAM_COLUMN = 1  # 点开挑人
-AXIS_COLUMN = 2  # 点开挑这队的轴
-BUFF_COLUMN = 3  # 矩阵: 每队选哪张增幅回路; 海墟: 每队带哪个信物; 深塔藏起来
+PLAN_COLUMNS = ('位置', '队伍 · 用轴', '增幅', '状态')
+TEAM_COLUMN = 1  # 上半行: 点开挑人
+AXIS_COLUMN = 1  # 下半行: 点开挑这队的轴
+BUFF_COLUMN = 2  # 矩阵: 每队选哪张增幅回路; 海墟: 每队带哪个信物; 深塔藏起来
+STATUS_COLUMN = 3  # 右对齐语义胶囊 + 简短提醒(详情看悬停)
 BUFF_HEADERS = {MODE_MATRIX: '增幅', MODE_WASTES: '信物'}
+PLAN_ROW_HEIGHT = 60
+COPIED_ROW_HEIGHT = 44
+PLAN_TEAM_HEAD = 22
+PLAN_TEAM_GAP = 2
+PLAN_SLOT_COL_WIDTH = 118
+PLAN_BUFF_COL_WIDTH = 176
+PLAN_STATUS_COL_WIDTH = 148
+PLAN_ROW_DATA_ROLE = Qt.ItemDataRole.UserRole + 21
 WASTES_LEVEL_TIPS = {**{level: '禁忌海域' for level in range(1, 7)}, 7: '再生海域(复写到第 8 层)',
                      8: '再生海域(复写到第 8 层)', WASTES_ENDLESS: '按分算, 信物不限次数'}  # 9~11: 再生海域
 # 打法(每个本各选各的, 见 settings.mode_style): 下拉的悬停说明、自动打那张卡上的一行说明跟着换
@@ -128,8 +137,8 @@ RUN_CAPTIONS = {
                     '先切成轴要的',
     },
 }
-KIND_COLUMN = 4
-HINT_COLUMN = 5
+KIND_COLUMN = 3
+HINT_COLUMN = 3
 HEAD_FOLDER = Path('assets') / 'char_heads'
 HEAD_SIZE = 54
 TILE_WIDTH = 80
@@ -140,7 +149,7 @@ CHAIN_ITEMS = ['?'] + [f'{chain}链' for chain in range(7)]
 AXIS_TITLE_CHARS = 26
 TEAM_CELL_HEAD = 26  # 「队伍」那格的头像
 PICK_COMBO_CHARS = 16  # 「用哪份轴」那格的宽度(字数); 全名看选轴面板和悬停提示
-ROSTER_PREVIEW_MAX = 14
+ROSTER_PREVIEW_MAX = 10
 # 漂泊者形态角标: 元素色圆点 + 一个字
 ELEMENT_COLORS = {
     Elements.SPECTRO: '#D9A520', Elements.WIND: '#2FA67A', Elements.HAVOC: '#B4306A', Elements.ELECTRIC: '#8457E0',
@@ -616,6 +625,402 @@ CELL_WIDGET_INSET = 4  # 配队表里下拉离格子左右边
 def issue_icon(ratio=1.0):
     """位置格右侧的警告图标（按 16px 预栅格化，避免被三头像表格 iconSize 撑大）。"""
     return QIcon(icon('alert', theme.color('warning'), 2).pixmap(QSize(16, 16), ratio))
+
+
+def _option_pop_qss():
+    accent = theme.accent()
+    tokens = theme.tokens()
+    return f'''
+QListWidget#optionPickList {{
+    background: transparent;
+    border: 0;
+    outline: 0;
+}}
+QListWidget#optionPickList::item {{
+    border-radius: 7px;
+    padding: 6px 10px;
+    color: {tokens['text']};
+}}
+QListWidget#optionPickList::item:hover {{
+    background: {tokens['control_hover']};
+}}
+QListWidget#optionPickList::item:selected {{
+    background: {rgba(accent, 0.16 if theme.is_dark() else 0.12)};
+    color: {tokens['text']};
+}}
+'''
+
+
+class _OptionPickDelegate(QStyledItemDelegate):
+    """轻量下拉弹出项: 支持分组分隔线、当前勾选标记和简洁文字。"""
+
+    def paint(self, painter, option, index):
+        if index.data(Qt.ItemDataRole.UserRole + 1) == 'sep':
+            painter.save()
+            pen = QPen(theme.color('separator'), 1.0)
+            painter.setPen(pen)
+            y = option.rect.center().y() + 0.5
+            painter.drawLine(QPointF(option.rect.left() + 8, y), QPointF(option.rect.right() - 8, y))
+            painter.restore()
+            return
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = option.rect.adjusted(2, 1, -2, -1)
+        is_current = bool(index.data(Qt.ItemDataRole.UserRole + 2))
+        is_hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        if is_current:
+            bg = QColor(theme.accent())
+            bg.setAlphaF(0.16 if theme.is_dark() else 0.12)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(bg)
+            painter.drawRoundedRect(rect, 7, 7)
+        elif is_hover:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(theme.color('control_hover'))
+            painter.drawRoundedRect(rect, 7, 7)
+        text = index.data(Qt.ItemDataRole.DisplayRole) or ''
+        font = QFont(option.font)
+        font.setWeight(QFont.Weight.DemiBold if is_current else QFont.Weight.Normal)
+        painter.setFont(font)
+        painter.setPen(theme.color('text'))
+        text_rect = rect.adjusted(10, 0, -26 if is_current else -10, 0)
+        elided = QFontMetrics(font).elidedText(text, Qt.TextElideMode.ElideRight, max(0, text_rect.width()))
+        painter.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, elided)
+        if is_current:
+            chk = icon('check', theme.accent()).pixmap(QSize(14, 14), painter.device().devicePixelRatioF() or 1.0)
+            painter.drawPixmap(QPointF(rect.right() - 20, rect.center().y() - 7), chk)
+        painter.restore()
+
+    def sizeHint(self, option, index):
+        if index.data(Qt.ItemDataRole.UserRole + 1) == 'sep':
+            return QSize(180, 9)
+        return QSize(220, 32)
+
+
+class OptionPopover(Popover):
+    """替代单元格内 ComboBox 的轻量锚定选择器(矩阵增幅 / 海墟信物共用, 零常驻子控件)。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._callback = None
+        self.setFixedWidth(280)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self.body = QWidget(self)
+        outer.addWidget(self.body)
+        layout = QVBoxLayout(self.body)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(6)
+        self.title_label = Label('', role='caption')
+        self.title_label.setContentsMargins(8, 2, 8, 0)
+        layout.addWidget(self.title_label)
+        self.list = QListWidget(self.body)
+        self.list.setObjectName('optionPickList')
+        self.list.setItemDelegate(_OptionPickDelegate(self.list))
+        self.list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.list.setMouseTracking(True)
+        self.list.itemClicked.connect(self._choose)
+        layout.addWidget(self.list, 1)
+        self._apply_style()
+        theme.changed.connect(self._apply_style)
+
+    def _apply_style(self):
+        self.body.setStyleSheet(_option_pop_qss())
+
+    def open_for(self, anchor, title, entries, current_value, on_pick, width=280):
+        """entries: iterable of ('sep',) or (label, value, tooltip)."""
+        self._callback = on_pick
+        self.title_label.setText(title)
+        self.title_label.setVisible(bool(title))
+        self.list.clear()
+        for entry in entries:
+            if entry == ('sep',):
+                row_item = QListWidgetItem('')
+                row_item.setData(Qt.ItemDataRole.UserRole + 1, 'sep')
+                row_item.setFlags(Qt.ItemFlag.NoItemFlags)
+                self.list.addItem(row_item)
+                continue
+            label, value, tip = entry
+            row_item = QListWidgetItem(label)
+            row_item.setData(Qt.ItemDataRole.UserRole, value)
+            row_item.setData(Qt.ItemDataRole.UserRole + 2, value == current_value)
+            if tip:
+                row_item.setToolTip(tip)
+            self.list.addItem(row_item)
+        total_h = list_fit(self.list, 320)
+        above = fit_popover(self, anchor, self.list, total_h, width, min_height=40)
+        self.popup(anchor, above=above, gap=4)
+
+    def _choose(self, item):
+        if item is None or item.data(Qt.ItemDataRole.UserRole + 1) == 'sep':
+            return
+        cb, self._callback = self._callback, None
+        value = item.data(Qt.ItemDataRole.UserRole)
+        self.close_popover()
+        if cb is not None:
+            cb(value)
+
+
+def _plan_sub_rects(col, rect, data):
+    """计算配队清单内各可交互热区(供 Delegate 绘制与鼠标命中检测共用)。"""
+    if col == TEAM_COLUMN and data and data.get('kind') != 'copied':
+        top = rect.top() + 5
+        mid = rect.top() + 31
+        return {
+            'team': QRect(rect.left() + 4, top, max(0, rect.width() - 8), 26),
+            'axis': QRect(rect.left() + 4, mid, max(0, rect.width() - 8), max(22, rect.bottom() - mid - 4)),
+        }
+    if col == BUFF_COLUMN and data and data.get('kind') == 'team' and data.get('has_buff'):
+        cy = rect.center().y()
+        return {'buff': QRect(rect.left() + 4, cy - 15, max(0, rect.width() - 8), 30)}
+    return {}
+
+
+class PlanRowDelegate(QStyledItemDelegate):
+    """方案 A: 4 列两行合并无框清单(零 setCellWidget、悬停幽灵热区、即时按压反馈、语义胶囊状态)。"""
+
+    def __init__(self, table):
+        super().__init__(table)
+        self._table = table
+        self.hover = (None, None)     # (row, zone)
+        self.pressed = (None, None)   # (row, zone)
+
+    @staticmethod
+    def _draw_chevron(painter, x, cy, color):
+        pen = QPen(color, 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        painter.save()
+        painter.setPen(pen)
+        painter.drawLine(QPointF(x - 3.0, cy - 1.5), QPointF(x, cy + 1.5))
+        painter.drawLine(QPointF(x, cy + 1.5), QPointF(x + 3.0, cy - 1.5))
+        painter.restore()
+
+    def _draw_ghost_bg(self, painter, rect, hovered, pressed):
+        if not hovered and not pressed:
+            return
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        if pressed:
+            bg = QColor(theme.accent())
+            bg.setAlphaF(0.14 if theme.is_dark() else 0.10)
+            border = QColor(theme.accent())
+            border.setAlphaF(0.32 if theme.is_dark() else 0.24)
+        else:
+            bg = QColor(theme.color('control_hover'))
+            border = QColor(theme.color('border_strong'))
+        painter.setBrush(bg)
+        painter.setPen(QPen(border, 1.0))
+        painter.drawRoundedRect(QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5), 7.0, 7.0)
+        painter.restore()
+
+    def paint(self, painter, option, index):
+        row = index.row()
+        col = index.column()
+        table = self._table
+        data = table.item(row, 0).data(PLAN_ROW_DATA_ROLE) if table.item(row, 0) is not None else None
+        if not data:
+            return
+        rect = option.rect
+        dark = theme.is_dark()
+        dpr = max(1.0, float(painter.device().devicePixelRatioF() or 1.0))
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        # 发丝底线(最后一行不画, 保持底部干净)
+        if not data.get('is_last', False):
+            painter.setPen(QPen(theme.color('separator'), 1.0))
+            painter.drawLine(QPointF(rect.left(), rect.bottom() + 0.5), QPointF(rect.right(), rect.bottom() + 0.5))
+
+        kind = data['kind']
+        base_font = QFont(option.font)
+
+        if col == 0:
+            slot_text = data['slot_text']
+            sub_tag = data.get('slot_tag', '')
+            has_issue = bool(data.get('has_issue'))
+            slot_font = QFont(base_font)
+            slot_font.setPointSizeF(max(9.0, base_font.pointSizeF()))
+            slot_font.setWeight(QFont.Weight.Medium if kind != 'copied' else QFont.Weight.Normal)
+            painter.setFont(slot_font)
+            painter.setPen(theme.color('text_tertiary') if kind == 'copied' else theme.color('text'))
+            fm = QFontMetrics(slot_font)
+            text_left = rect.left() + 10
+            avail_w = max(0, rect.right() - text_left - (20 if has_issue else 6))
+            y_slot = rect.top() + (10 if sub_tag else (rect.height() - fm.height()) // 2)
+            painter.drawText(QRect(text_left, y_slot, avail_w, fm.height() + 2),
+                             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                             fm.elidedText(slot_text, Qt.TextElideMode.ElideRight, avail_w))
+            if has_issue:
+                warn_px = issue_icon(dpr).pixmap(QSize(14, 14), dpr)
+                painter.drawPixmap(QPointF(rect.right() - 20, y_slot + (fm.height() - 14) / 2.0 + 1), warn_px)
+            if sub_tag:
+                tag_font = QFont(base_font)
+                tag_font.setPointSizeF(max(7.5, base_font.pointSizeF() - 1.5))
+                tag_font.setWeight(QFont.Weight.Medium)
+                tfm = QFontMetrics(tag_font)
+                tag_color = theme.accent() if data.get('slot_tag_role') == 'accent' else theme.color('text_tertiary')
+                painter.setFont(tag_font)
+                painter.setPen(tag_color)
+                painter.drawText(QRect(text_left, rect.top() + 31, max(0, rect.width() - 16), tfm.height() + 2),
+                                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, sub_tag)
+
+        elif col == TEAM_COLUMN:
+            if kind == 'copied':
+                x = rect.left() + 10
+                members = data.get('members')
+                if members:
+                    pix = team_icon(members, None, dpr, PLAN_TEAM_HEAD).pixmap(
+                        QSize(PLAN_TEAM_HEAD * 3 + PLAN_TEAM_GAP * 2, PLAN_TEAM_HEAD), dpr
+                    )
+                    painter.drawPixmap(QPointF(x, rect.center().y() - PLAN_TEAM_HEAD / 2.0), pix)
+                    x += PLAN_TEAM_HEAD * 3 + PLAN_TEAM_GAP * 2 + 8
+                cf = QFont(base_font)
+                cf.setPointSizeF(max(8.5, base_font.pointSizeF() - 0.5))
+                painter.setFont(cf)
+                painter.setPen(theme.color('text_tertiary'))
+                cfm = QFontMetrics(cf)
+                label = data.get('team_text', '') + '  ·  复写（不用打）'
+                avail_w = max(0, rect.right() - x - 10)
+                painter.drawText(QRect(x, rect.top(), avail_w, rect.height()),
+                                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                                 cfm.elidedText(label, Qt.TextElideMode.ElideRight, avail_w))
+            else:
+                zones = _plan_sub_rects(col, rect, data)
+                tr, ar = zones['team'], zones['axis']
+                t_hover = self.hover == (row, 'team')
+                t_press = self.pressed == (row, 'team')
+                a_hover = self.hover == (row, 'axis')
+                a_press = self.pressed == (row, 'axis')
+                self._draw_ghost_bg(painter, tr, t_hover, t_press)
+                self._draw_ghost_bg(painter, ar, a_hover, a_press)
+
+                # 第一行: 头像组 + 队名 + 悬停箭头
+                tx = tr.left() + 6
+                if kind == 'team':
+                    pix = team_icon(data['order'], data['rover_form'], dpr, PLAN_TEAM_HEAD).pixmap(
+                        QSize(PLAN_TEAM_HEAD * 3 + PLAN_TEAM_GAP * 2, PLAN_TEAM_HEAD), dpr
+                    )
+                    painter.drawPixmap(QPointF(tx, tr.center().y() - PLAN_TEAM_HEAD / 2.0), pix)
+                    tx += PLAN_TEAM_HEAD * 3 + PLAN_TEAM_GAP * 2 + 8
+                tf = QFont(base_font)
+                tf.setPointSizeF(max(9.0, base_font.pointSizeF()))
+                tf.setWeight(QFont.Weight.DemiBold if kind == 'team' else QFont.Weight.Normal)
+                painter.setFont(tf)
+                painter.setPen(theme.color('text') if kind == 'team' else theme.color('text_secondary'))
+                tfm = QFontMetrics(tf)
+                t_avail = max(0, tr.right() - tx - 20)
+                painter.drawText(QRect(tx, tr.top(), t_avail, tr.height()),
+                                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                                 tfm.elidedText(data['team_text'], Qt.TextElideMode.ElideRight, t_avail))
+                chev_col = theme.color('text_secondary') if (t_hover or t_press) else theme.color('text_tertiary')
+                chev_col = QColor(chev_col)
+                if not (t_hover or t_press):
+                    chev_col.setAlphaF(0.45)
+                self._draw_chevron(painter, tr.right() - 10, tr.center().y() + 0.5, chev_col)
+
+                # 第二行: 用哪份轴 + 悬停箭头
+                ax = ar.left() + 6
+                af = QFont(base_font)
+                af.setPointSizeF(max(8.0, base_font.pointSizeF() - 1.0))
+                painter.setFont(af)
+                painter.setPen(theme.color('text_secondary') if not (a_hover or a_press) else theme.color('text'))
+                afm = QFontMetrics(af)
+                a_avail = max(0, ar.right() - ax - 20)
+                painter.drawText(QRect(ax, ar.top(), a_avail, ar.height()),
+                                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                                 afm.elidedText(data['axis_text'], Qt.TextElideMode.ElideRight, a_avail))
+                a_chev = theme.color('text_secondary') if (a_hover or a_press) else theme.color('text_tertiary')
+                a_chev = QColor(a_chev)
+                if not (a_hover or a_press):
+                    a_chev.setAlphaF(0.40)
+                self._draw_chevron(painter, ar.right() - 10, ar.center().y() + 0.5, a_chev)
+
+        elif col == BUFF_COLUMN:
+            zones = _plan_sub_rects(col, rect, data)
+            br = zones.get('buff')
+            if br is None:
+                painter.restore()
+                return
+            enabled = bool(data.get('buff_enabled', True))
+            b_hover = enabled and self.hover == (row, 'buff')
+            b_press = enabled and self.pressed == (row, 'buff')
+            self._draw_ghost_bg(painter, br, b_hover, b_press)
+            bf = QFont(base_font)
+            bf.setPointSizeF(max(8.0, base_font.pointSizeF() - 0.8))
+            painter.setFont(bf)
+            if not enabled:
+                painter.setPen(theme.color('text_disabled'))
+            elif data.get('buff_is_default'):
+                painter.setPen(theme.color('text_secondary'))
+            else:
+                painter.setPen(theme.color('text'))
+            bfm = QFontMetrics(bf)
+            text_left = br.left() + 8
+            avail_w = max(0, br.right() - text_left - 18)
+            painter.drawText(QRect(text_left, br.top(), avail_w, br.height()),
+                             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                             bfm.elidedText(data.get('buff_text', ''), Qt.TextElideMode.ElideRight, avail_w))
+            if enabled:
+                cc = QColor(theme.color('text_secondary') if (b_hover or b_press) else theme.color('text_tertiary'))
+                if not (b_hover or b_press):
+                    cc.setAlphaF(0.45)
+                self._draw_chevron(painter, br.right() - 10, br.center().y() + 0.5, cc)
+
+        elif col == STATUS_COLUMN:
+            pill_text = data.get('pill_text', '')
+            pill_role = data.get('pill_role', 'muted')
+            sub_note = data.get('sub_note', '')
+            sub_warn = bool(data.get('has_issue'))
+            pf = QFont(base_font)
+            pf.setPointSizeF(max(7.5, base_font.pointSizeF() - 1.2))
+            pf.setWeight(QFont.Weight.DemiBold if pill_role in ('accent', 'success', 'warning') else QFont.Weight.Medium)
+            pfm = QFontMetrics(pf)
+            if pill_role == 'success':
+                fg = theme.color('success')
+                bg = QColor(fg)
+                bg.setAlphaF(0.16 if dark else 0.12)
+            elif pill_role == 'accent':
+                fg = theme.accent()
+                bg = QColor(fg)
+                bg.setAlphaF(0.18 if dark else 0.12)
+            elif pill_role == 'warning':
+                fg = theme.color('warning')
+                bg = QColor(fg)
+                bg.setAlphaF(0.18 if dark else 0.13)
+            else:
+                fg = theme.color('text_secondary' if kind != 'copied' else 'text_tertiary')
+                bg = QColor(theme.color('control'))
+            pill_w = min(max(44, pfm.horizontalAdvance(pill_text) + 16), max(44, rect.width() - 16))
+            pill_h = 21
+            pill_x = rect.right() - 10 - pill_w
+            pill_y = rect.top() + (10 if sub_note else (rect.height() - pill_h) // 2)
+            pill_rect = QRectF(pill_x, pill_y, pill_w, pill_h)
+            painter.setBrush(bg)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawRoundedRect(pill_rect, pill_h / 2.0, pill_h / 2.0)
+            painter.setFont(pf)
+            painter.setPen(fg)
+            painter.drawText(pill_rect, Qt.AlignmentFlag.AlignCenter,
+                             pfm.elidedText(pill_text, Qt.TextElideMode.ElideRight, int(pill_w - 10)))
+            if sub_note:
+                sf = QFont(base_font)
+                sf.setPointSizeF(max(7.5, base_font.pointSizeF() - 1.5))
+                sfm = QFontMetrics(sf)
+                painter.setFont(sf)
+                painter.setPen(theme.color('warning') if sub_warn else theme.color('text_tertiary'))
+                note_rect = QRect(rect.left() + 4, rect.top() + 34, max(0, rect.width() - 14), sfm.height() + 2)
+                painter.drawText(note_rect, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                                 sfm.elidedText(sub_note, Qt.TextElideMode.ElideRight, note_rect.width()))
+
+        painter.restore()
+
+    def sizeHint(self, option, index):
+        row = index.row()
+        item = self._table.item(row, 0)
+        data = item.data(PLAN_ROW_DATA_ROLE) if item is not None else None
+        h = COPIED_ROW_HEIGHT if (data and data.get('kind') == 'copied') else PLAN_ROW_HEIGHT
+        return QSize(super().sizeHint(option, index).width(), h)
 
 
 class CellWidgetDelegate(QStyledItemDelegate):
@@ -1422,26 +1827,38 @@ QToolButton#levelChip:checked {{
     color: {tokens['text']};
     font-weight: 600;
 }}
-QTableWidget#planTable {{
+QFrame#softInset {{
     background: {tokens['surface_alt']};
-    border: 1px solid {tokens['border']};
+    border: 0;
     border-radius: 10px;
+}}
+QTableWidget#planTable {{
+    background: transparent;
+    border: 0;
     gridline-color: transparent;
+    outline: 0;
+}}
+QTableWidget#planTable QHeaderView::section {{
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid {tokens['separator']};
+    padding: 6px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    color: {tokens['text_tertiary']};
 }}
 QTableWidget#planTable::item {{
-    padding: 6px 10px;
-    border-bottom: 1px solid {tokens['separator']};
-}}
-QTableWidget#planTable QComboBox {{
+    padding: 0;
+    border: 0;
     background: transparent;
-    border: 1px solid transparent;
-    border-radius: 7px;
-    padding: 0 4px 0 6px;
-    min-height: 32px;
 }}
-QTableWidget#planTable QComboBox:hover, QTableWidget#planTable QComboBox:focus {{
-    background: {tokens['control_hover']};
-    border-color: {tokens['border_strong']};
+QFrame#rosterDrawer {{
+    background: {tokens['surface']};
+    border: 1px solid {tokens['border']};
+    border-radius: 12px;
+}}
+QWidget#rosterPreview {{
+    background: transparent;
 }}
 '''
 
@@ -1492,26 +1909,39 @@ class EndgameTab(CustomTab):
         self.team_picker = TeamPicker(self)
         self.team_picker.chosen.connect(self._on_team_chosen)
         self.team_picker.removed.connect(self._on_team_removed)
+        self.buff_picker = OptionPopover(self)
         self.suggested = {}  # {位置键: TeamPick}: 不算手选的、程序自己排的(提示「跟着换了」、悬停用)
         self._axis_groups = (None, {})  # (哪次配队, {(三个人, 漂泊者形态): 这队能用的轴}): 同一次配队的几格共用
         self._team_rows = (None, [])  # (哪次配队, 选人面板「现成的队」)
         self._local_entries = (None, [])  # (目录是哪次刷新的, 本地队伍代码): 改命座重排不用重读文件
         self._buff_titles = {}  # 子模式 -> 增幅回路卡名(_show_plan 每次重读)
+        self._plan_rows_data = []
+        self._plan_row_items = []
+        self._row_host = None
 
-        # 三个本各一个页签 + 顶部驾驶舱(开始按钮直接可达, 不必滚到页面最底)
-        self.mode_tabs = TabStrip('underline')
+        # 方案 A: 一体式紧凑驾驶舱(分段模式切换 + 摘要 + 用人折叠抽屉 + 唯一开始按钮)
+        self.hero_section = QWidget()
+        hero_sec_layout = QVBoxLayout(self.hero_section)
+        hero_sec_layout.setContentsMargins(0, 0, 0, 0)
+        hero_sec_layout.setSpacing(0)
+        self.mode_tabs = TabStrip('pill')
         for mode in MODES:
             self.mode_tabs.add_tab(mode, MODE_TABS[mode])
         stored_mode = self.options.get('mode', MODE_TOWER)
         self.mode_tabs.set_current(stored_mode if stored_mode in MODES else MODE_TOWER)
-        self.add_widget(self.mode_tabs)
+        self._build_roster_card()
         self.hero_card = self._build_hero_card()
-        self.add_widget(self.hero_card)
+        hero_sec_layout.addWidget(self.hero_card)
+        self.roster_wrap = QWidget()
+        rw_layout = QVBoxLayout(self.roster_wrap)
+        rw_layout.setContentsMargins(0, 10, 0, 0)
+        rw_layout.setSpacing(0)
+        rw_layout.addWidget(self.roster_frame)
+        self.roster_pane = CollapsiblePane(self.roster_wrap, expanded=not self._roster_collapsed, use_snapshot=True)
+        hero_sec_layout.addWidget(self.roster_pane)
+        self.add_widget(self.hero_section)
 
-        self.roster_card = self.add_card('用人', self._build_roster_card())
-        self.roster_card.add_top_widget(self.roster_summary)
-        self.roster_card.add_top_widget(self.roster_toggle_button)
-        self.add_card('推荐配队', self._build_plan_card())
+        self.plan_card = self.add_card('推荐配队', self._build_plan_card())
         self.tower_card = self.add_card('自动深塔设置', self._build_tower_run_card())
         self.matrix_card = self.add_card('自动矩阵设置', self._build_matrix_run_card())
         self.wastes_card = self.add_card('自动海墟设置', self._build_wastes_run_card())
@@ -1529,32 +1959,10 @@ class EndgameTab(CustomTab):
 
     def _refresh_plan_colors(self):
         table = getattr(self, 'plan_table', None)
-        if table is None:
-            return
-        role_map = {
-            'text': theme.color('text'),
-            'accent': theme.accent(),
-            'success': theme.color('success'),
-            'secondary': theme.color('text_secondary'),
-            'warning': theme.color('warning'),
-            'muted': theme.color('text_tertiary'),
-        }
-        fg_role = Qt.ItemDataRole.UserRole + 9
-        issue_role = Qt.ItemDataRole.UserRole + 10
-        ratio = screen_ratio(table)
-        warn_icon = None
-        for row in range(table.rowCount()):
-            for col in range(table.columnCount()):
-                item = table.item(row, col)
-                if item is None:
-                    continue
-                tag = item.data(fg_role)
-                if tag in role_map:
-                    item.setForeground(role_map[tag])
-                if col == 0 and item.data(issue_role):
-                    if warn_icon is None:
-                        warn_icon = issue_icon(ratio)
-                    item.setIcon(warn_icon)
+        if table is not None:
+            table.viewport().update()
+        if hasattr(self, 'hero_summary'):
+            self.hero_summary.update()
 
     def _apply_local_qss(self):
         self.view.setStyleSheet(_endgame_qss())
@@ -1562,31 +1970,38 @@ class EndgameTab(CustomTab):
     def _build_hero_card(self):
         card = _HeroCockpitCard(self._current_mode())
         outer = QVBoxLayout(card)
-        outer.setContentsMargins(20, 16, 20, 16)
+        outer.setContentsMargins(18, 14, 18, 14)
         outer.setSpacing(10)
+
         top = QHBoxLayout()
-        top.setSpacing(16)
-        info = QVBoxLayout()
-        info.setSpacing(4)
-        self.hero_title = Label('', role='subtitle')
-        self.hero_title.setContentsMargins(0, 1, 0, 1)
-        info.addWidget(self.hero_title)
-        self.hero_summary = Label('正在读轴目录…', role='secondary', word_wrap=True)
-        # Pad vertical metrics so CJK descenders never clip at 1.5x DPI under word wrap.
-        self.hero_summary.setContentsMargins(0, 1, 0, 3)
-        self.hero_summary.setMinimumHeight(self.hero_summary.fontMetrics().height() + 6)
-        info.addWidget(self.hero_summary)
-        top.addLayout(info, 1)
-        self.hero_download_button = Button('', icon='download', variant='tonal')
+        top.setSpacing(12)
+        top.addWidget(self.mode_tabs, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.hero_title = Label('', role='caption')
+        self.hero_title.setContentsMargins(4, 1, 0, 1)
+        top.addWidget(self.hero_title, 0, Qt.AlignmentFlag.AlignVCenter)
+        top.addStretch(1)
+        top.addWidget(self.roster_toggle_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.hero_download_button = Button('', icon='download', variant='tonal', size='small')
         self.hero_download_button.setToolTip('把下面配队要用、本地还没有的工坊轴下到存档库')
         self.hero_download_button.clicked.connect(self._download_needed)
         self.hero_download_button.setVisible(False)
-        top.addWidget(self.hero_download_button)
+        top.addWidget(self.hero_download_button, 0, Qt.AlignmentFlag.AlignVCenter)
         self.hero_run_button = Button('开始自动深塔', icon='play', variant='primary')
-        self.hero_run_button.setFixedHeight(38)
+        self.hero_run_button.setFixedHeight(34)
         self.hero_run_button.clicked.connect(self._on_hero_run)
-        top.addWidget(self.hero_run_button)
+        top.addWidget(self.hero_run_button, 0, Qt.AlignmentFlag.AlignVCenter)
         outer.addLayout(top)
+
+        sub = QHBoxLayout()
+        sub.setSpacing(12)
+        self.hero_summary = Label('正在读轴目录…', role='secondary', word_wrap=True, tabular=True)
+        # Pad vertical metrics so CJK descenders never clip at 1.5x DPI under word wrap.
+        self.hero_summary.setContentsMargins(2, 1, 0, 3)
+        self.hero_summary.setMinimumHeight(self.hero_summary.fontMetrics().height() + 6)
+        sub.addWidget(self.hero_summary, 1, Qt.AlignmentFlag.AlignVCenter)
+        sub.addWidget(self.roster_preview, 0, Qt.AlignmentFlag.AlignVCenter)
+        outer.addLayout(sub)
+
         self.hero_status_box = QFrame()
         self.hero_status_box.setObjectName('heroStatusBox')
         status_row = QHBoxLayout(self.hero_status_box)
@@ -1620,31 +2035,31 @@ class EndgameTab(CustomTab):
     # ---------------- 用人(用谁、几链, 三个本共用) ----------------
 
     def _build_roster_card(self):
-        box = QWidget()
-        layout = QVBoxLayout(box)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
         self.roster_summary = Label('', role='chip')
-        self.roster_toggle_button = Button('收起', icon='chevron-up', variant='subtle', size='small')
-        self.roster_toggle_button.setToolTip('配好常用角色与命座后可收起此区域, 节省屏幕空间')
+        self.roster_toggle_button = Button('用人', icon='chevron-down', variant='subtle', size='small')
+        self.roster_toggle_button.setToolTip('展开或收起角色库与共鸣链（深塔、矩阵、海墟共用）')
         self.roster_toggle_button.clicked.connect(self._toggle_roster_collapsed)
 
-        # 收起时的迷你已选头像预览条
+        # 收起时嵌入驾驶舱副行的迷你头像条
         self.roster_preview = QWidget()
+        self.roster_preview.setObjectName('rosterPreview')
         self.roster_preview.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.roster_preview.setToolTip('点击展开用人与共鸣链编辑')
         self.roster_preview_layout = QHBoxLayout(self.roster_preview)
         self.roster_preview_layout.setContentsMargins(0, 0, 0, 0)
-        self.roster_preview_layout.setSpacing(4)
+        self.roster_preview_layout.setSpacing(3)
         self.roster_preview.mousePressEvent = lambda _e: self._set_roster_collapsed(False)
-        layout.addWidget(self.roster_preview)
 
-        self.roster_body = QWidget()
-        body_layout = QVBoxLayout(self.roster_body)
-        body_layout.setContentsMargins(0, 0, 0, 0)
-        body_layout.setSpacing(8)
+        self.roster_frame = QFrame()
+        self.roster_frame.setObjectName('rosterDrawer')
+        body_layout = QVBoxLayout(self.roster_frame)
+        body_layout.setContentsMargins(16, 12, 16, 14)
+        body_layout.setSpacing(10)
         top = QHBoxLayout()
         top.setSpacing(10)
-        top.addWidget(Label('点头像切换用不用, 点链度标签快捷改共鸣链; 深塔、矩阵、海墟共用', role='caption'), 1)
+        top.addWidget(Label('用人', role='strong'))
+        top.addWidget(self.roster_summary)
+        top.addWidget(Label('· 点头像切换, 点链度改共鸣链（三本共用）', role='caption'), 1)
         self.only_owned_check = QCheckBox('只看用的')
         self.only_owned_check.toggled.connect(self._apply_tile_filter)
         top.addWidget(self.only_owned_check)
@@ -1656,6 +2071,9 @@ class EndgameTab(CustomTab):
         clear_button.setToolTip('全不用(漂泊者除外); 命座不清')
         clear_button.clicked.connect(lambda: self._set_all_owned(False))
         top.addWidget(clear_button)
+        close_btn = Button('收起', icon='chevron-up', variant='subtle', size='small')
+        close_btn.clicked.connect(lambda: self._set_roster_collapsed(True))
+        top.addWidget(close_btn)
         body_layout.addLayout(top)
         grid = QWidget()
         self.tile_grid = grid
@@ -1664,9 +2082,8 @@ class EndgameTab(CustomTab):
         if not self._roster_collapsed:
             self._ensure_tiles_built()
         body_layout.addWidget(grid)
-        self.roster_pane = CollapsiblePane(self.roster_body, expanded=not self._roster_collapsed, use_snapshot=True)
-        layout.addWidget(self.roster_pane)
-        return box
+        self.roster_body = self.roster_frame
+        return self.roster_frame
 
     def _ensure_tiles_built(self):
         if self._tiles_built:
@@ -1701,17 +2118,32 @@ class EndgameTab(CustomTab):
             self._ensure_tiles_built()
             if not was_built:
                 self._refresh_roster_view()
+            # 首展时确保 CollapsiblePane 按实际宽度量高度, 避免默认 640px 导致目标高度翻倍
+            target_w = self.hero_section.width() if hasattr(self, 'hero_section') else 0
+            if target_w > 0 and hasattr(self, 'roster_pane') and self.roster_pane.width() != target_w:
+                self.roster_pane.resize(target_w, self.roster_pane.height())
+            self.tile_layout.invalidate()
+            if self.roster_frame.layout() is not None:
+                self.roster_frame.layout().activate()
+        self._mark_snapshot_dirty()
         if hasattr(self, 'roster_pane'):
             self.roster_pane.set_expanded(not self._roster_collapsed, animate=save and self.isVisible())
         else:
-            self.roster_body.setVisible(not self._roster_collapsed)
+            self.roster_frame.setVisible(not self._roster_collapsed)
         self.roster_preview.setVisible(self._roster_collapsed)
-        self.roster_toggle_button.setText('展开选人' if self._roster_collapsed else '收起')
+        self._sync_roster_toggle_text()
         self.roster_toggle_button.set_icon('chevron-down' if self._roster_collapsed else 'chevron-up')
         if self._roster_collapsed:
             self._refresh_roster_preview()
         if save:
             self.options['roster_collapsed'] = self._roster_collapsed
+
+    def _sync_roster_toggle_text(self):
+        roster = self._roster()
+        owned = sum(1 for name in roster.owned_classes() if name != ROVER)
+        forms = len(roster.owned_rover_forms())
+        total = owned + forms
+        self.roster_toggle_button.setText(f'用人 {total}' if self._roster_collapsed else '收起用人')
 
     def _refresh_roster_preview(self):
         while (item := self.roster_preview_layout.takeAt(0)) is not None:
@@ -1727,19 +2159,17 @@ class EndgameTab(CustomTab):
         owned = sorted((n for n in roster.owned_classes() if n != ROVER), key=lambda n: (-rank.get(n, 0), n))
         units += [(n, None) for n in owned]
         if not units:
-            self.roster_preview_layout.addWidget(Label('未选任何角色, 点击展开进行勾选', role='caption'))
-            self.roster_preview_layout.addStretch(1)
+            self.roster_preview_layout.addWidget(Label('未选角色', role='caption'))
             return
         for name, form in units[:ROSTER_PREVIEW_MAX]:
             lbl = QLabel()
-            lbl.setPixmap(head_pixmap(name, 28, ratio, form))
+            lbl.setPixmap(head_pixmap(name, 22, ratio, form))
             lbl.setToolTip(member_zh(name, form))
             self.roster_preview_layout.addWidget(lbl)
         if len(units) > ROSTER_PREVIEW_MAX:
-            more = Label(f'+{len(units) - ROSTER_PREVIEW_MAX}', role='chip')
+            more = Label(f'+{len(units) - ROSTER_PREVIEW_MAX}', role='caption', tabular=True)
+            more.setContentsMargins(2, 0, 0, 0)
             self.roster_preview_layout.addWidget(more)
-        self.roster_preview_layout.addWidget(Label('点击展开编辑', role='caption'))
-        self.roster_preview_layout.addStretch(1)
 
     def _add_tile(self, key, title, tooltip, pixmap, parent):
         tile = CharTile(key, title, tooltip, pixmap, self._on_owned, self._open_chain_menu, parent)
@@ -1773,6 +2203,7 @@ class EndgameTab(CustomTab):
                  + sum(1 for form in forms if roster.chain(ROVER, form) is None))
         chains = f' · {blank} 缺链' if blank else ' · 链度完整'
         self.roster_summary.setText(f'{len(owned)} 角色 + {len(forms)} 主角形态{chains}')
+        self._sync_roster_toggle_text()
         self._apply_tile_filter()
         if self._roster_collapsed:
             self._refresh_roster_preview()
@@ -1834,37 +2265,71 @@ class EndgameTab(CustomTab):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
         from ok.ui.qt.kit.layout import FlowLayout as KitFlowLayout
+
+        class _CenteredFlowLayout(KitFlowLayout):
+            """同排控件按本行最高控件垂直居中(换行后每行各自居中)。"""
+
+            def _arrange(self, rect: QRect, apply: bool) -> int:
+                margins = self.contentsMargins()
+                area = rect.adjusted(margins.left(), margins.top(), -margins.right(), -margins.bottom())
+                lines, cur, cur_w, cur_h = [], [], 0, 0
+                for item in self._items:
+                    if item.isEmpty():
+                        continue
+                    hint = item.sizeHint()
+                    need = hint.width() if not cur else cur_w + self._spacing + hint.width()
+                    if cur and need > area.width():
+                        lines.append((cur, cur_h))
+                        cur, cur_w, cur_h = [], 0, 0
+                    cur.append((item, hint))
+                    cur_w = hint.width() if len(cur) == 1 else cur_w + self._spacing + hint.width()
+                    cur_h = max(cur_h, hint.height())
+                if cur:
+                    lines.append((cur, cur_h))
+                y = area.y()
+                for line_idx, (items, line_h) in enumerate(lines):
+                    if line_idx > 0:
+                        y += self._spacing
+                    if apply:
+                        x = area.x()
+                        for item, hint in items:
+                            item.setGeometry(QRect(QPoint(x, y + (line_h - hint.height()) // 2), hint))
+                            x += hint.width() + self._spacing
+                    y += line_h
+                return y - rect.y() + margins.bottom()
+
+        # 策略(左) 与 索引操作(右) 分组; 下载轴统一收敛至顶部驾驶舱(无缺失时隐藏)
+        toolbar = QHBoxLayout()
+        toolbar.setContentsMargins(0, 0, 0, 0)
+        toolbar.setSpacing(10)
         row_host = QWidget(box)
-        row = KitFlowLayout(row_host, spacing=10)
-        # 打法和这两个开关每个本各存各的(_sync_mode_options 照当前页签摆好)
+        self._row_host = row_host
+        row = _CenteredFlowLayout(row_host, spacing=10)
         self.style_combo = ComboBox([style_label(style) for style in STYLES])
         self.style_combo.setToolTip(STYLE_TIP)
         self.style_combo.currentTextChanged.connect(self._on_style_changed)
         row.addWidget(self.style_combo)
-        self.advanced_check = QCheckBox('允许进阶/椰果轴')
+        self.advanced_check = QCheckBox('进阶/椰果轴')
         self.advanced_check.setToolTip('默认只用轮椅轴和普通轴; 进阶/椰果轴吃操作和练度, 打开后也参与配队')
         self.advanced_check.toggled.connect(self._on_options_changed)
         row.addWidget(self.advanced_check)
-        self.generic_check = QCheckBox('没有现成的队时按定位凑')
-        self.generic_check.setToolTip('主C + 副C + 辅助凑一队; 凑不齐一套的, 剩下的人三个一队凑数, 尽量多出队。\n'
+        self.generic_check = QCheckBox('按定位凑')
+        self.generic_check.setToolTip('没有现成的队时: 主C + 副C + 辅助凑一队; 剩下的人三个一队凑数。\n'
                                       '用内置代码打, 分数最低, 只在没别的队可用时上')
         self.generic_check.toggled.connect(self._on_options_changed)
         row.addWidget(self.generic_check)
-        self.stable_check = QCheckBox('打稳态协议')  # 只有矩阵有; 低难度、会复写, 默认不打
+        self.stable_check = QCheckBox('稳态协议')  # 只有矩阵有; 低难度、会复写, 默认不打
         self.stable_check.setToolTip('稳态协议会复写, 一般不用打; 勾上才排稳态的队, 自动矩阵才能选它')
         self.stable_check.setChecked(matrix_stable(self.options))
         self.stable_check.toggled.connect(self._on_stable_changed)
         row.addWidget(self.stable_check)
-        self.refresh_button = Button('刷新工坊索引', icon='refresh', size='small')
+        toolbar.addWidget(row_host, 1)
+        self.refresh_button = Button('刷新索引', icon='refresh', variant='subtle', size='small')
         self.refresh_button.setToolTip('联网拉一次工坊里所有队伍代码的列表(只拉列表, 不下载代码)')
         self.refresh_button.clicked.connect(self._refresh_workshop)
-        row.addWidget(self.refresh_button)
-        self.download_button = Button('下载要用的轴', icon='download', size='small')
-        self.download_button.setToolTip('把下面配队要用、本地还没有的工坊轴下到存档库。\n'
-                                        '只进 configs/custom_team_variants, 不动正在生效的队伍代码; 打本时临时用它, 打完照旧')
-        self.download_button.clicked.connect(self._download_needed)
-        row.addWidget(self.download_button)
-        layout.addWidget(row_host)
+        toolbar.addWidget(self.refresh_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addLayout(toolbar)
+
         self.tower_box = self._build_tower_box()
         layout.addWidget(self.tower_box)
         self.wastes_box = self._build_wastes_box()
@@ -1872,32 +2337,50 @@ class EndgameTab(CustomTab):
         self.catalog_label = Label('', role='caption', word_wrap=True)  # 平时藏着, 见 _set_status
         self.catalog_label.setVisible(False)
         layout.addWidget(self.catalog_label)
+
+        # 方案 A: 4 列两行合并无框清单(零 setCellWidget, 消灭横向滚动条与闪窗)
         self.plan_table = QTableWidget(0, len(PLAN_COLUMNS))
         self.plan_table.setObjectName('planTable')
         self.plan_table.setHorizontalHeaderLabels(list(PLAN_COLUMNS))
         self.plan_table.verticalHeader().setVisible(False)
-        self.plan_table.verticalHeader().setDefaultSectionSize(46)
+        self.plan_table.verticalHeader().setDefaultSectionSize(PLAN_ROW_HEIGHT)
         self.plan_table.setShowGrid(False)
+        self.plan_table.setFrameShape(QFrame.Shape.NoFrame)
         self.plan_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.plan_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self.plan_table.setIconSize(QSize(TEAM_HEAD_SIZE * 3 + TEAM_HEAD_GAP * 2, TEAM_HEAD_SIZE))
+        self.plan_table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.plan_table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.plan_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.plan_table.setWordWrap(False)
-        self.plan_table.setItemDelegate(CellWidgetDelegate(self.plan_table))
+        self.plan_table.setMouseTracking(True)
+        self._plan_delegate = PlanRowDelegate(self.plan_table)
+        self.plan_table.setItemDelegate(self._plan_delegate)
+        self.plan_table.viewport().setMouseTracking(True)
+        self.plan_table.viewport().installEventFilter(self)
+        # 单个轻量锚点代理: 把 Popover 精确贴合到所点击的「队伍/轴/信物」热区下方
+        self._anchor_proxy = QWidget(self.plan_table.viewport())
+        self._anchor_proxy.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._anchor_proxy.hide()
         header = self.plan_table.horizontalHeader()
-        for column in range(HINT_COLUMN):
-            mode_resize = QHeaderView.ResizeMode.Interactive if column == KIND_COLUMN else QHeaderView.ResizeMode.ResizeToContents
-            header.setSectionResizeMode(column, mode_resize)
-        self.plan_table.setColumnWidth(KIND_COLUMN, 185)
-        header.setSectionResizeMode(HINT_COLUMN, QHeaderView.ResizeMode.Stretch)
-        self.plan_table.setMinimumHeight(300)
-        # 窗口变窄/列宽变化时横向滚动条才出现: 跟着重算表高, 免得最后一行压在滚动条下面
-        self.plan_table.horizontalScrollBar().rangeChanged.connect(self._refit_plan_table_height)
+        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(TEAM_COLUMN, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(BUFF_COLUMN, QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(STATUS_COLUMN, QHeaderView.ResizeMode.Fixed)
+        self.plan_table.setColumnWidth(0, PLAN_SLOT_COL_WIDTH)
+        self.plan_table.setColumnWidth(BUFF_COLUMN, PLAN_BUFF_COL_WIDTH)
+        self.plan_table.setColumnWidth(STATUS_COLUMN, PLAN_STATUS_COL_WIDTH)
+        header_status = self.plan_table.horizontalHeaderItem(STATUS_COLUMN)
+        if header_status is not None:
+            header_status.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.plan_table.setMinimumHeight(180)
         layout.addWidget(self.plan_table)
+
         bottom = QHBoxLayout()
         bottom.setSpacing(8)
         self.add_team_buttons = {}  # 只有矩阵有: 稳态、奇点各一个
         for sub, text in ((MATRIX_STABLE, '稳态加一队'), (MATRIX_SINGULARITY, '奇点加一队')):
-            button = Button(text, icon='plus', size='small')
+            button = Button(text, icon='plus', variant='subtle', size='small')
             button.setToolTip(f'{MATRIX_LABELS[sub]}最后一队后面加一队; 删队在「队伍」那格点开')
             button.clicked.connect(lambda _checked=False, sub=sub: self._add_matrix_team(sub))
             bottom.addWidget(button)
@@ -1905,12 +2388,13 @@ class EndgameTab(CustomTab):
         self.excluded_button = Button('看不能用的轴', icon='chevron-down', variant='subtle', size='small')
         self.excluded_button.clicked.connect(self._toggle_excluded)
         bottom.addWidget(self.excluded_button)
-        self.auto_button = Button('全部改回自动', icon='reset', size='small')
+        self.auto_button = Button('全部改回自动', icon='reset', variant='subtle', size='small')
         self.auto_button.setToolTip('清掉这个玩法里自己挑的人、轴(矩阵加的队、海墟挑的信物也去掉), 全部交回自动排')
         self.auto_button.clicked.connect(self._clear_manual)
         bottom.addWidget(self.auto_button)
         bottom.addStretch(1)
         layout.addLayout(bottom)
+
         self.excluded_table = QTableWidget(0, 4)
         self.excluded_table.setObjectName('planTable')
         self.excluded_table.setHorizontalHeaderLabels(['队伍', '轴', '作者', '为什么不用'])
@@ -1918,6 +2402,7 @@ class EndgameTab(CustomTab):
         self.excluded_table.verticalHeader().setDefaultSectionSize(38)
         self.excluded_table.setAlternatingRowColors(True)
         self.excluded_table.setShowGrid(False)
+        self.excluded_table.setFrameShape(QFrame.Shape.NoFrame)
         self.excluded_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.excluded_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         excluded_header = self.excluded_table.horizontalHeader()
@@ -1926,7 +2411,6 @@ class EndgameTab(CustomTab):
         excluded_header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.excluded_table.setMinimumHeight(220)
         from ok.ui.qt.kit.table import style_item_view
-        style_item_view(self.plan_table)
         style_item_view(self.excluded_table)
         self.excluded_pane = CollapsiblePane(self.excluded_table, expanded=False, use_snapshot=True)
         layout.addWidget(self.excluded_pane)
@@ -1935,6 +2419,7 @@ class EndgameTab(CustomTab):
     def _build_tower_box(self):
         """深塔才有: 残响、回音之塔复写到第几层, 复写的层上期是谁打的(那些人这期照样扣疲劳)。"""
         box = KitCard(look='inset')
+        box.setObjectName('softInset')
         layout = QVBoxLayout(box)
         layout.setContentsMargins(14, 10, 14, 10)
         layout.setSpacing(6)
@@ -1969,6 +2454,7 @@ class EndgameTab(CustomTab):
         """海墟才有: 打哪几层(禁忌海域 1~6、再生海域 7~11、无尽湍渊), 勾了的才排队、才打。"""
         from ok.ui.qt.kit.layout import FlowLayout as KitFlowLayout
         box = KitCard(look='inset')
+        box.setObjectName('softInset')
         row = KitFlowLayout(box, spacing=6)
         row.setContentsMargins(14, 10, 14, 10)
         row.addWidget(Label('打哪几层', role='strong'))
@@ -2361,42 +2847,59 @@ class EndgameTab(CustomTab):
     def _fit_plan_table_height(self, table, visible_rows):
         self._plan_visible_rows = visible_rows
         header = table.horizontalHeader()
-        header_h = max(header.height(), header.sizeHint().height()) or 34
+        header_h = max(header.height(), header.sizeHint().height()) or 32
         rows_h = sum(table.rowHeight(r) for r in range(visible_rows))
-        hscroll_h = table.horizontalScrollBar().sizeHint().height() if table.horizontalScrollBar().maximum() > 0 else 0
-        target_h = max(300, min(560, header_h + rows_h + hscroll_h + 6))
+        target_h = max(180, header_h + rows_h + 2)
         if target_h != self._last_plan_table_h:
             self._last_plan_table_h = target_h
             table.setFixedHeight(target_h)
 
     def _settle_scroll_layout(self):
-        try:
-            # 先把表格延迟的列宽/滚动条范围结算掉, 横向滚动条出没引起的表高变化也算进渐变终帧
-            self.plan_table.updateGeometries()
-        except (AttributeError, RuntimeError):
-            pass
-        # 自底向上刷子布局(特别是 FlowLayout / Card 的 heightForWidth 缓存), 避免 view 算高滞后把工具栏撑高
-        widgets = [self.view] + [w for w in self.view.findChildren(QWidget) if not w.isHidden()]
-        for w in reversed(widgets):
+        # 仅刷新带子布局的关键容器(避免扫描数百叶子控件), 自底向上 flush 两拍保证 SettingRow/FlowLayout 收敛
+        targets = []
+        for attr in ('hero_section', '_row_host', 'tower_box', 'wastes_box', 'plan_card', 'tower_card', 'matrix_card', 'wastes_card'):
+            w = getattr(self, attr, None)
+            if w is None or w.isHidden():
+                continue
+            targets.append(w)
+            inner = getattr(w, 'widget', None)
+            if isinstance(inner, QWidget) and not inner.isHidden():
+                targets.append(inner)
+            inner_card = getattr(w, 'card', None)
+            if isinstance(inner_card, QWidget) and not inner_card.isHidden():
+                targets.append(inner_card)
+            if attr in ('tower_card', 'matrix_card', 'wastes_card'):
+                for sg in w.findChildren(SettingGroup):
+                    if not sg.isHidden():
+                        targets.append(sg)
+                        if sg.card is not None and not sg.card.isHidden():
+                            targets.append(sg.card)
+                for sr in w.findChildren(SettingRow):
+                    if not sr.isHidden():
+                        targets.append(sr)
+        for w in reversed(targets):
             w_lay = w.layout()
             if w_lay is not None:
                 w_lay.invalidate()
-                QApplication.sendPostedEvents(w, QEvent.Type.LayoutRequest)
+            QApplication.sendPostedEvents(w, QEvent.Type.LayoutRequest)
         lay = self.view.layout()
         vp = self.viewport()
         if vp.width() > 0 and lay is not None:
-            lay.invalidate()
-            lay.activate()
-            need_h = lay.totalHeightForWidth(vp.width()) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
-            want_h = max(vp.height(), need_h)
-            if self.view.width() != vp.width() or self.view.height() != want_h:
-                self.view.resize(vp.width(), want_h)
+            for _ in range(2):
+                lay.invalidate()
+                lay.activate()
+                need_h = lay.totalHeightForWidth(vp.width()) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
+                want_h = max(vp.height(), need_h)
+                if self.view.width() != vp.width() or self.view.height() != want_h:
+                    self.view.resize(vp.width(), want_h)
+                QApplication.sendPostedEvents(self.view, QEvent.Type.LayoutRequest)
             lay.activate()
         QApplication.sendPostedEvents(self, QEvent.Type.LayoutRequest)
 
     def _mode_fade_rect(self):
         vp = self.viewport()
-        top_y = max(0, self.mode_tabs.mapTo(vp, QPoint(0, self.mode_tabs.height())).y())
+        anchor = getattr(self, 'hero_section', self.hero_card)
+        top_y = max(0, anchor.mapTo(vp, QPoint(0, anchor.height())).y())
         # Snap odd logical Y up to an even pixel so 1.5x DPR maps to an exact physical pixel row.
         if top_y % 2:
             top_y += 1
@@ -2418,7 +2921,8 @@ class EndgameTab(CustomTab):
         self.view.setUpdatesEnabled(False)
         try:
             self._sync_mode_options()
-            self._update_mode_view(animate_hero=out_pix is None)
+            # hero_card 在 _mode_overlay 覆盖区域上方, 保留环境光弹簧平滑过渡
+            self._update_mode_view(animate_hero=True)
             self._replan()
             if mode == MODE_TOWER:
                 self._refresh_tower_state()
@@ -2554,136 +3058,63 @@ class EndgameTab(CustomTab):
 
     def _show_plan(self, plan):
         table = self.plan_table
-        ratio = screen_ratio(self)
-        self.axis_picker.close_popover()  # 两个面板都挂在表里的格子上, 避免展示过期选项
+        self.axis_picker.close_popover()
         self.team_picker.close_popover()
+        self.buff_picker.close_popover()
         self._buff_titles = {}  # 增幅回路卡名(打本时读到的), 每次重建表重读
+        self._plan_rows_data = []
+        self._plan_row_items = list(plan.rows)
+        if hasattr(self, '_plan_delegate'):
+            self._plan_delegate.hover = (None, None)
+            self._plan_delegate.pressed = (None, None)
         allocated_rows = table.rowCount()
         new_row_count = len(plan.rows)
         table.setUpdatesEnabled(False)
         try:
-            # Never shrink rowCount back to 0: hiding unused rows keeps every PickCombo/ComboBox
-            # alive in place with zero reparenting, zero setCellWidget(None), and zero rebuild cost.
             if new_row_count > allocated_rows:
                 table.setRowCount(new_row_count)
             for row in range(max(allocated_rows, new_row_count)):
                 should_hide = row >= new_row_count
                 if table.isRowHidden(row) != should_hide:
                     table.setRowHidden(row, should_hide)
-            row_height_sig = []
             for row, item in enumerate(plan.rows):
+                is_last = row == new_row_count - 1
                 if isinstance(item, CopiedRow):
-                    # 不能只 hide(): Qt 的 updateEditorGeometries() 会把可见格子里的 cell widget 重新 show 出来,
-                    # 旧下拉会盖在「复写(不用打)」上, 还能点开改到别的格子。
-                    for col in (TEAM_COLUMN, AXIS_COLUMN, BUFF_COLUMN):
-                        if table.cellWidget(row, col) is not None:
-                            table.removeCellWidget(row, col)
-                    self._show_copied_row(table, row, item, ratio)
-                    row_height_sig.append(('copied', item.slot, item.note))
-                    continue
-                notes = self._row_notes(plan, item) if isinstance(item, TeamPick) else [item.reason]
-                slot_text = self._slot_text(item)
-                hint_text = ';  '.join(notes)
-                values = {0: slot_text, HINT_COLUMN: hint_text}
-                kind_text_val = ''
-                if isinstance(item, TeamPick):
-                    kind_text_val = f'{kind_text(item.entry)} · {code_status_label(item.entry)}'
-                    values[KIND_COLUMN] = kind_text_val
+                    fatigue = f'每人扣 {item.cost} 点疲劳' if item.members else ''
+                    notes = [part for part in (fatigue, item.note) if part]
+                    data = {
+                        'kind': 'copied',
+                        'slot_text': item.slot,
+                        'slot_tag': '',
+                        'slot_tag_role': 'muted',
+                        'has_issue': False,
+                        'members': item.members,
+                        'team_text': team_zh(item.members) if item.members else '没填',
+                        'axis_text': '复写（不用打）',
+                        'pill_text': '复写',
+                        'pill_role': 'muted',
+                        'sub_note': f'扣 {item.cost} 疲劳' if item.members and item.cost else '',
+                        'tips': {'slot': '\n'.join(notes), 'team': '\n'.join(notes),
+                                 'axis': '\n'.join(notes), 'status': '\n'.join(notes)},
+                        'is_last': is_last,
+                    }
+                    want_h = COPIED_ROW_HEIGHT
+                else:
+                    data = self._build_plan_row_data(plan, item, is_last)
+                    want_h = PLAN_ROW_HEIGHT
+                self._plan_rows_data.append(data)
                 for column in range(len(PLAN_COLUMNS)):
                     cell = table.item(row, column)
                     if cell is None:
                         cell = QTableWidgetItem()
                         table.setItem(row, column, cell)
-                    text_val = values.get(column, '')
-                    tip_val = ''
-                    role_val = 'text'
-                    has_issue_icon = False
-                    if isinstance(item, TeamPick) and column == 0:
-                        tip_parts = list(item.issues)
-                        effect = self._tower_effects().get(slot_id(item.key)) if plan.mode == MODE_TOWER else None
-                        if effect is not None:
-                            tip_parts.append(effect.summary())
-                        if tip_parts:
-                            tip_val = '\n'.join(tip_parts)
-                        if item.issues:
-                            has_issue_icon = True
-                    if column == KIND_COLUMN and isinstance(item, TeamPick):
-                        status = code_status(item.entry)
-                        if status == CODE_DOWNLOAD:
-                            role_val = 'accent'
-                        elif status in (CODE_LIVE, CODE_VARIANT):
-                            role_val = 'success'
-                        else:
-                            role_val = 'secondary'
-                    if column == HINT_COLUMN and notes:
-                        tip_val = '\n'.join(notes)
-                        if isinstance(item, TeamPick) and item.issues:
-                            role_val = 'warning'
-                    # Skip redundant Qt item writes when the cell content and style are unchanged.
-                    if cell.text() != text_val:
-                        cell.setText(text_val)
-                    if cell.toolTip() != tip_val:
-                        cell.setToolTip(tip_val)
-                    if cell.data(Qt.ItemDataRole.UserRole + 9) != role_val:
-                        fg_color = theme.accent() if role_val == 'accent' else (
-                            theme.color('text') if role_val == 'text' else (
-                                theme.color('text_secondary') if role_val == 'secondary' else theme.color(role_val)
-                            )
-                        )
-                        cell.setForeground(fg_color)
-                        cell.setData(Qt.ItemDataRole.UserRole + 9, role_val)
-                    if bool(cell.data(Qt.ItemDataRole.UserRole + 10)) != has_issue_icon:
-                        cell.setIcon(issue_icon(ratio) if has_issue_icon else QIcon())
-                        cell.setData(Qt.ItemDataRole.UserRole + 10, has_issue_icon)
-                team_existing = table.cellWidget(row, TEAM_COLUMN)
-                if not (isinstance(team_existing, PickCombo) and getattr(team_existing, '_cell_kind', None) == 'team'):
-                    team_existing = None
-                team_widget = self._team_combo(item, ratio, team_existing)
-                if team_widget is not team_existing:
-                    table.setCellWidget(row, TEAM_COLUMN, team_widget)
-                elif team_widget.isHidden():
-                    team_widget.show()
-
-                axis_existing = table.cellWidget(row, AXIS_COLUMN)
-                if not (isinstance(axis_existing, PickCombo) and getattr(axis_existing, '_cell_kind', None) == 'axis'):
-                    axis_existing = None
-                axis_widget = self._pick_combo(item, axis_existing)
-                if axis_widget is not axis_existing:
-                    table.setCellWidget(row, AXIS_COLUMN, axis_widget)
-                elif axis_widget.isHidden():
-                    axis_widget.show()
-
-                if isinstance(item, TeamPick) and item.key[0] == MODE_MATRIX:
-                    buff_existing = table.cellWidget(row, BUFF_COLUMN)
-                    if not (isinstance(buff_existing, ComboBox) and getattr(buff_existing, '_cell_kind', None) == 'buff'):
-                        buff_existing = None
-                    buff_widget = self._buff_combo(item, buff_existing)
-                    if buff_widget is not buff_existing:
-                        table.setCellWidget(row, BUFF_COLUMN, buff_widget)
-                    elif buff_widget.isHidden():
-                        buff_widget.show()
-                    row_height_sig.append(('matrix', slot_text, kind_text_val, hint_text))
-                elif isinstance(item, TeamPick) and item.key[0] == MODE_WASTES:
-                    token_existing = table.cellWidget(row, BUFF_COLUMN)
-                    if not (isinstance(token_existing, ComboBox) and getattr(token_existing, '_cell_kind', None) == 'token'):
-                        token_existing = None
-                    token_widget = self._token_combo(item, token_existing)
-                    if token_widget is not token_existing:
-                        table.setCellWidget(row, BUFF_COLUMN, token_widget)
-                    elif token_widget.isHidden():
-                        token_widget.show()
-                    row_height_sig.append(('wastes', slot_text, kind_text_val, hint_text))
-                else:
-                    if table.cellWidget(row, BUFF_COLUMN) is not None:
-                        table.removeCellWidget(row, BUFF_COLUMN)  # 同上, 残留的增幅/信物下拉会写到旧格子
-                    row_height_sig.append(('plain', slot_text, kind_text_val, hint_text))
-            row_height_sig = tuple(row_height_sig)
-            if row_height_sig != self._last_row_height_sig:
-                self._last_row_height_sig = row_height_sig
-                table.resizeRowsToContents()
+                table.item(row, 0).setData(PLAN_ROW_DATA_ROLE, data)
+                if table.rowHeight(row) != want_h:
+                    table.setRowHeight(row, want_h)
             self._fit_plan_table_height(table, new_row_count)
         finally:
             table.setUpdatesEnabled(True)
+        table.viewport().update()
         prefix = f'{plan.mode}|'
         manual = list(self._manual_picks()) + list(self._manual_teams()) + list(wastes_token_picks(self.options))
         manual_count = len({slot for slot in manual if slot.startswith(prefix) and self._visible_slot(slot)})
@@ -2697,10 +3128,309 @@ class EndgameTab(CustomTab):
             self._rebuild_excluded_table()
         self._mark_snapshot_dirty()
         download = [entry for entry in plan.entries_in_use() if code_status(entry) == CODE_DOWNLOAD]
-        self.download_button.setText(f'下载要用的轴({len(download)})' if download else '要用的轴本地都有')
-        self.download_button.set_variant('tonal' if download else 'secondary')
-        self.download_button.setEnabled(bool(download) and not self.busy)
         self._refresh_hero_plan_summary(plan, len(download))
+
+    def _build_plan_row_data(self, plan, item, is_last):
+        notes = self._row_notes(plan, item) if isinstance(item, TeamPick) else [item.reason]
+        raw_slot = item.slot
+        slot_tag = ''
+        slot_tag_role = 'muted'
+        if not is_auto(self.options, self._current_mode()):
+            slot = slot_id(item.key)
+            if self._manual_picks().get(slot) == NATIVE_PICK:
+                slot_tag = '原代码'
+            elif (isinstance(item, TeamPick) and item.manual) or slot in self._manual_teams():
+                slot_tag = '手选'
+                slot_tag_role = 'accent'
+        slot_tips = []
+        if isinstance(item, TeamPick):
+            slot_tips.extend(item.issues)
+            effect = self._tower_effects().get(slot_id(item.key)) if plan.mode == MODE_TOWER else None
+            if effect is not None:
+                slot_tips.append(effect.summary())
+        slot_tips.extend(n for n in notes if n not in slot_tips)
+        notes_tip = '\n'.join(notes)
+
+        stored = self._manual_picks().get(slot_id(item.key))
+        if not isinstance(item, TeamPick):
+            return {
+                'kind': 'empty',
+                'slot_text': raw_slot,
+                'slot_tag': slot_tag,
+                'slot_tag_role': slot_tag_role,
+                'has_issue': False,
+                'order': (),
+                'rover_form': None,
+                'team_text': '点此挑三个人',
+                'axis_text': '原代码 · 没排上队' if stored == NATIVE_PICK else '自动',
+                'has_buff': False,
+                'buff_text': '',
+                'buff_enabled': False,
+                'buff_is_default': True,
+                'pill_text': '待挑人',
+                'pill_role': 'warning',
+                'sub_note': item.reason if item.reason else '',
+                'tips': {'slot': notes_tip, 'team': '这格没排上队, 点开自己挑三个人',
+                         'axis': '这格没排上队, 先在上方挑人', 'buff': '', 'status': notes_tip},
+                'is_last': is_last,
+            }
+
+        entry = item.entry
+        team_text = team_zh(item.order, entry.rover_form, entry.play_modes)
+        team_tips = [self._chain_tip(item.order, entry.rover_form)]
+        suggested = self.suggested.get(item.key)
+        if suggested is not None and not same_team(suggested.entry, entry.members, entry.rover_form):
+            own = suggested.entry
+            team_tips.append(f'原程序建议: {team_zh(suggested.order, own.rover_form, own.play_modes)}')
+        team_tips.append('点击换人')
+
+        picked = item.candidate
+        if stored == NATIVE_PICK:
+            axis_label = '原代码（不用轴）'
+        elif stored:
+            axis_label = axis_text(picked.entry)
+        else:
+            axis_label = f'自动 · {axis_text(picked.entry)}'
+        axis_count = len(self._team_axes(picked.entry))
+        if axis_count > 1 and stored != NATIVE_PICK:
+            axis_label += f'  · 共 {axis_count} 份'
+        axis_tip = self._choice_tip(picked)
+
+        status = code_status(entry)
+        if status == CODE_DOWNLOAD:
+            pill_text, pill_role = '需下载', 'accent'
+        elif status == CODE_LIVE:
+            pill_text, pill_role = '本地生效', 'success'
+        elif status == CODE_VARIANT:
+            pill_text, pill_role = '本地存档', 'success'
+        else:
+            pill_text, pill_role = kind_text(entry), 'muted'
+
+        if item.issues:
+            raw_issue = item.issues[0]
+            if '指定的轴现在用不了' in raw_issue:
+                sub_note = '指定轴不可用'
+            elif '疲劳不够' in raw_issue or '疲劳不足' in raw_issue:
+                sub_note = '疲劳不足'
+            else:
+                sub_note = raw_issue
+        elif item.cost:
+            sub_note = f'扣 {item.cost} 疲劳'
+        elif item.warnings:
+            sub_note = item.warnings[0]
+        elif len(notes) > 0:
+            sub_note = notes[0]
+        else:
+            sub_note = ''
+
+        has_buff = item.key[0] in (MODE_MATRIX, MODE_WASTES)
+        buff_text, buff_tip, buff_enabled, buff_is_default = '', '', False, True
+        if item.key[0] == MODE_MATRIX:
+            sub = item.key[1]
+            if sub not in self._buff_titles:
+                self._buff_titles[sub] = load_titles(sub)
+            titles = self._buff_titles[sub]
+            bkey = team_key(sub, item.candidate.members, item.entry.rover_form)
+            bstored = stored_choices(self.options).get(bkey)
+            if isinstance(bstored, int) and bstored > 0:
+                tname = titles[bstored - 1] if bstored <= len(titles) else ''
+                buff_text = f'{bstored} {tname}' if tname else f'第 {bstored} 个'
+                buff_is_default = False
+            elif bstored:
+                buff_text = f'{bstored}'
+                buff_is_default = False
+            else:
+                buff_text = '默认'
+            buff_enabled = True
+            buff_tip = '这队选哪张增幅回路; 默认: 全自动分析按模态和伤害构成挑, 按配队表用「自动矩阵」里设的第几个'
+        elif item.key[0] == MODE_WASTES:
+            slot = slot_id(item.key)
+            auto_name = item.token.name if item.token is not None else '不换'
+            tokens = token_catalog(self._wastes_cache()[0])
+            wstored = wastes_token_picks(self.options).get(slot, TOKEN_AUTO)
+            if wstored:
+                found = find_token(wstored, tokens)
+                buff_text = found.name if found is not None else pick_label(wstored)
+                buff_is_default = False
+            else:
+                buff_text = f'自动 · {auto_name}'
+            buff_enabled = not is_auto(self.options, MODE_WASTES)
+            tip_parts = [token_tip(item.token)] if item.token is not None else []
+            buff_tip = '\n'.join(tip_parts + ['金色、紫色一期每个只能用 2 次, 自动挑的时候难的层先用'])
+
+        return {
+            'kind': 'team',
+            'slot_text': raw_slot,
+            'slot_tag': slot_tag,
+            'slot_tag_role': slot_tag_role,
+            'has_issue': bool(item.issues),
+            'order': item.order,
+            'rover_form': entry.rover_form,
+            'team_text': team_text,
+            'axis_text': axis_label,
+            'has_buff': has_buff,
+            'buff_text': buff_text,
+            'buff_enabled': buff_enabled,
+            'buff_is_default': buff_is_default,
+            'pill_text': pill_text,
+            'pill_role': pill_role,
+            'sub_note': sub_note,
+            'tips': {
+                'slot': '\n'.join(slot_tips),
+                'team': '\n'.join(team_tips),
+                'axis': axis_tip,
+                'buff': buff_tip,
+                'status': f'{kind_text(entry)} · {code_status_label(entry)}' + (f'\n{notes_tip}' if notes_tip else ''),
+            },
+            'is_last': is_last,
+        }
+
+    def _hit_plan_zone(self, pos):
+        table = self.plan_table
+        index = table.indexAt(pos)
+        if not index.isValid():
+            return None, None, QRect()
+        row, col = index.row(), index.column()
+        if not 0 <= row < len(self._plan_rows_data):
+            return None, None, QRect()
+        data = self._plan_rows_data[row]
+        rect = table.visualRect(index)
+        zones = _plan_sub_rects(col, rect, data)
+        for name, sub_rect in zones.items():
+            if sub_rect.contains(pos):
+                if name == 'buff' and not data.get('buff_enabled', True):
+                    return row, 'buff_disabled', sub_rect
+                return row, name, sub_rect
+        if col == 0:
+            return row, 'slot', rect
+        if col == STATUS_COLUMN:
+            return row, 'status', rect
+        return row, None, rect
+
+    def _position_anchor(self, rect):
+        self._anchor_proxy.setGeometry(rect)
+        return self._anchor_proxy
+
+    def _open_buff_picker(self, anchor, item):
+        if item.key[0] == MODE_MATRIX:
+            sub = item.key[1]
+            if sub not in self._buff_titles:
+                self._buff_titles[sub] = load_titles(sub)
+            titles = self._buff_titles[sub]
+            bkey = team_key(sub, item.candidate.members, item.entry.rover_form)
+            stored = stored_choices(self.options).get(bkey)
+            entries = [('默认', None, '按默认规则选增幅回路')]
+            for position in range(1, BUFF_COUNT + 1):
+                tname = titles[position - 1] if position <= len(titles) else ''
+                entries.append((f'{position} {tname}' if tname else f'第 {position} 个', tname or position, ''))
+            if stored and not isinstance(stored, int) and all(e[1] != stored for e in entries if e != ('sep',)):
+                entries.append((f'{stored}（这期没有）', stored, ''))
+            self.buff_picker.open_for(
+                anchor, f'{item.slot} · 增幅回路', entries, stored,
+                lambda val, k=bkey: self._on_buff_picked(k, val), width=280,
+            )
+        elif item.key[0] == MODE_WASTES:
+            if self._manual_blocked():
+                return
+            slot = slot_id(item.key)
+            auto_name = item.token.name if item.token is not None else '不换'
+            tokens = token_catalog(self._wastes_cache()[0])
+            stored = wastes_token_picks(self.options).get(slot, TOKEN_AUTO)
+            entries = [(f'自动 · {auto_name}', TOKEN_AUTO, '配队时按伤害构成自动挑')]
+            tier = None
+            current_val = stored
+            matched = False
+            for token in tokens:
+                if token.tier == TOKEN_GOLD and not token.title:
+                    continue
+                if token.tier != tier:
+                    entries.append(('sep',))
+                    tier = token.tier
+                entries.append((token.name, token.name, token_tip(token)))
+                if token.name == stored:
+                    matched = True
+            if stored and not matched:
+                found = find_token(stored, tokens)
+                if found is not None:
+                    current_val = found.name
+                else:
+                    entries.append((f'{pick_label(stored)}（这期没有）', stored, ''))
+            self.buff_picker.open_for(
+                anchor, f'{item.slot} · 选择信物', entries, current_val,
+                lambda val, s=slot: self._on_token_changed(s, val), width=300,
+            )
+
+    def _on_buff_picked(self, key, value):
+        self._on_buff_changed(key, value)
+        self._replan()
+
+    def _update_plan_hover(self, row, zone):
+        dlg = getattr(self, '_plan_delegate', None)
+        if dlg is None:
+            return
+        clickable = zone in ('team', 'axis', 'buff')
+        new_hover = (row, zone) if clickable else (None, None)
+        if new_hover != dlg.hover:
+            old_row = dlg.hover[0]
+            dlg.hover = new_hover
+            vp = self.plan_table.viewport()
+            if old_row is not None and 0 <= old_row < self.plan_table.rowCount():
+                vp.update(self.plan_table.visualRect(self.plan_table.model().index(old_row, 0)).adjusted(0, 0, self.plan_table.width(), 0))
+            if row is not None and 0 <= row < self.plan_table.rowCount():
+                vp.update(self.plan_table.visualRect(self.plan_table.model().index(row, 0)).adjusted(0, 0, self.plan_table.width(), 0))
+            vp.setCursor(Qt.CursorShape.PointingHandCursor if clickable else Qt.CursorShape.ArrowCursor)
+
+    def eventFilter(self, watched, event):
+        table = getattr(self, 'plan_table', None)
+        if table is not None and watched is table.viewport():
+            etype = event.type()
+            dlg = self._plan_delegate
+            if etype == QEvent.Type.MouseMove:
+                row, zone, _r = self._hit_plan_zone(event.position().toPoint())
+                self._update_plan_hover(row, zone)
+            elif etype == QEvent.Type.Leave:
+                self._update_plan_hover(None, None)
+                if dlg.pressed != (None, None):
+                    dlg.pressed = (None, None)
+                    watched.update()
+            elif etype == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+                row, zone, _r = self._hit_plan_zone(event.position().toPoint())
+                if zone in ('team', 'axis', 'buff'):
+                    dlg.pressed = (row, zone)
+                    watched.update(table.visualRect(table.model().index(row, 0)).adjusted(0, 0, table.width(), 0))
+                    return True
+            elif etype == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
+                prev_press = dlg.pressed
+                if prev_press != (None, None):
+                    dlg.pressed = (None, None)
+                    pr = prev_press[0]
+                    if 0 <= pr < table.rowCount():
+                        watched.update(table.visualRect(table.model().index(pr, 0)).adjusted(0, 0, table.width(), 0))
+                    row, zone, rect = self._hit_plan_zone(event.position().toPoint())
+                    if (row, zone) == prev_press and 0 <= row < len(self._plan_row_items):
+                        item = self._plan_row_items[row]
+                        anchor = self._position_anchor(rect)
+                        if zone == 'team':
+                            self._open_team_picker(anchor, item)
+                        elif zone == 'axis':
+                            self._open_axis_picker(anchor, item)
+                        elif zone == 'buff':
+                            self._open_buff_picker(anchor, item)
+                    return True
+            elif etype == QEvent.Type.ToolTip:
+                row, zone, _r = self._hit_plan_zone(event.pos())
+                if row is not None and 0 <= row < len(self._plan_rows_data):
+                    tips = self._plan_rows_data[row].get('tips', {})
+                    key = 'buff' if zone in ('buff', 'buff_disabled') else (zone or 'status')
+                    tip = tips.get(key) or tips.get('status') or ''
+                    if tip:
+                        QToolTip.showText(event.globalPos(), tip, watched)
+                    else:
+                        QToolTip.hideText()
+                else:
+                    QToolTip.hideText()
+                return True
+        return super().eventFilter(watched, event)
 
     def _chains(self, members, rover_form=None):
         """按号位的命座, 如 '2·0·?链'(? = 没填)。"""
@@ -3185,9 +3915,8 @@ class EndgameTab(CustomTab):
             self._mark_snapshot_dirty()
         self.busy = busy
         self.refresh_button.setEnabled(not busy)
-        self.download_button.setEnabled(not busy)
         if hasattr(self, 'hero_download_button'):
-            self.hero_download_button.setEnabled(not busy)
+            self.hero_download_button.setEnabled(not busy and self.hero_download_button.isVisible())
         if text:
             self._set_status(text)
             if hasattr(self, 'hero_summary'):
@@ -3254,6 +3983,24 @@ class EndgameTab(CustomTab):
 
     # ---------------- 自动深塔 ----------------
 
+    def _make_advanced_section(self, title='高级与调试选项'):
+        adv_group = SettingGroup()
+        adv_pane = CollapsiblePane(adv_group, expanded=False, use_snapshot=True)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        btn = Button(title, icon='chevron-down', variant='subtle', size='small')
+        row.addWidget(btn)
+        row.addStretch(1)
+
+        def _toggle():
+            expanded = not adv_pane.is_expanded()
+            self._mark_snapshot_dirty()
+            adv_pane.set_expanded(expanded, animate=self.isVisible())
+            btn.set_icon('chevron-up' if expanded else 'chevron-down')
+
+        btn.clicked.connect(_toggle)
+        return row, adv_group, adv_pane
+
     def _build_tower_run_card(self):
         box = QWidget()
         layout = QVBoxLayout(box)
@@ -3262,43 +4009,45 @@ class EndgameTab(CustomTab):
         self.tower_caption = Label(RUN_CAPTIONS[MODE_TOWER][STYLE_PLAN], role='caption', word_wrap=True)
         layout.addWidget(self.tower_caption)
         group = SettingGroup()
-        self.tower_retry_box = NumberBox(1, 0, 5)
-        self.tower_retry_box.setToolTip('一层打输了再打几次, 用完跳过这层')
-        self.tower_retry_box.valueChanged.connect(
-            lambda value: self._set_tower_option(TowerTask.CONFIG_RETRY, int(value)))
-        group.add_row(SettingRow('输了重打次数', '单层挑战失败后的最大重试次数 (0~5 次)', self.tower_retry_box))
-
         self.tower_only_edit = QLineEdit()
         self.tower_only_edit.setPlaceholderText('空 = 配队里的层都打; 例: 深境3, 残响4')
         self.tower_only_edit.editingFinished.connect(
             lambda: self._set_tower_option(TowerTask.CONFIG_ONLY, self.tower_only_edit.text().strip()))
         group.add_row(SettingRow('只打这些层', '留空则执行上方配队列表中的全部层数', self.tower_only_edit))
 
-        self.tower_rehearsal_check = Switch()
-        self.tower_rehearsal_check.setToolTip('只进塔、把每层的队编好就退回, 不点开启挑战, 不花疲劳')
-        self.tower_rehearsal_check.toggled.connect(
-            lambda value: self._set_tower_option(TowerTask.CONFIG_REHEARSAL, bool(value)))
-        group.add_row(SettingRow('只编队不开打', '试编队检查站位，不点击挑战、不消耗疲劳', self.tower_rehearsal_check))
-
         self.tower_full_check = Switch()
         self.tower_full_check.setToolTip('三个印记都拿了的层(和 12/12 的塔)默认跳过; 勾上照样重打')
         self.tower_full_check.toggled.connect(lambda value: self._set_tower_option(TowerTask.CONFIG_FULL, bool(value)))
         group.add_row(SettingRow('满印记的层也打', '默认跳过已拿满 3 印记的层与满星塔', self.tower_full_check))
 
+        self.tower_retry_box = NumberBox(1, 0, 5)
+        self.tower_retry_box.setToolTip('一层打输了再打几次, 用完跳过这层')
+        self.tower_retry_box.valueChanged.connect(
+            lambda value: self._set_tower_option(TowerTask.CONFIG_RETRY, int(value)))
+        group.add_row(SettingRow('输了重打次数', '单层挑战失败后的最大重试次数 (0~5 次)', self.tower_retry_box))
+        layout.addWidget(group)
+
+        adv_row, adv_group, adv_pane = self._make_advanced_section()
+        self.tower_rehearsal_check = Switch()
+        self.tower_rehearsal_check.setToolTip('只进塔、把每层的队编好就退回, 不点开启挑战, 不花疲劳')
+        self.tower_rehearsal_check.toggled.connect(
+            lambda value: self._set_tower_option(TowerTask.CONFIG_REHEARSAL, bool(value)))
+        adv_group.add_row(SettingRow('只编队不开打', '试编队检查站位，不点击挑战、不消耗疲劳', self.tower_rehearsal_check))
+
         self.tower_shots_check = Switch()
         self.tower_shots_check.setToolTip('每层的编队、结算画面存到 screenshots/tower(认不出的画面总是存)')
         self.tower_shots_check.toggled.connect(
             lambda value: self._set_tower_option(TowerTask.CONFIG_SHOTS, bool(value)))
-        group.add_row(SettingRow('存过程截图', '保存每层的编队与结算画面到 screenshots/tower', self.tower_shots_check))
-        layout.addWidget(group)
+        adv_group.add_row(SettingRow('存过程截图', '保存每层的编队与结算画面到 screenshots/tower', self.tower_shots_check))
+        layout.addLayout(adv_row)
+        layout.addWidget(adv_pane)
 
-        footer = QHBoxLayout()
         self.tower_status = Label('', role='caption', word_wrap=True)
-        footer.addWidget(self.tower_status, 1)
-        self.tower_button = Button('开始自动深塔', icon='play', variant='primary')
-        self.tower_button.clicked.connect(self._toggle_tower)
-        footer.addWidget(self.tower_button)
-        layout.addLayout(footer)
+        self.tower_status.setVisible(False)
+        layout.addWidget(self.tower_status)
+        # 隐藏镜像状态源: 页面唯一可见「开始/停止」按钮位于顶部驾驶舱
+        self.tower_button = Button('开始自动深塔', icon='play', variant='primary', parent=box)
+        self.tower_button.hide()
         return box
 
     def _tower_task(self):
@@ -3420,7 +4169,7 @@ class EndgameTab(CustomTab):
         self.matrix_sub_combo = ComboBox(list(MATRIX_SUB_CHOICES))
         self.matrix_sub_combo.currentTextChanged.connect(
             lambda value: self._set_matrix_option(MatrixTask.CONFIG_SUB, value))
-        self.matrix_sub_row = group.add_row(SettingRow('打哪个协议', '勾选「打稳态协议」后可选', self.matrix_sub_combo))
+        self.matrix_sub_row = group.add_row(SettingRow('打哪个协议', '勾选「稳态协议」后可选', self.matrix_sub_combo))
 
         self.matrix_buff_box = NumberBox(1, 1, 4)
         self.matrix_buff_box.setToolTip('配队表「增幅」那格没单独选的队用这个: 按从左到右的位置; 点不上就往后顺延')
@@ -3445,42 +4194,32 @@ class EndgameTab(CustomTab):
         self.matrix_resist_check.toggled.connect(
             lambda value: self._set_matrix_option(MatrixTask.CONFIG_RESIST, bool(value)))
         group.add_row(SettingRow('避开怪抗的属性', '优先派出主 C 未被当前关卡怪物抗性克制的队伍', self.matrix_resist_check))
+        layout.addWidget(group)
 
-        self.matrix_rehearsal_check = Switch()
-        self.matrix_rehearsal_check.setToolTip('只给下一队编好队、选好增幅, 不点前往, 不花疲劳')
-        self.matrix_rehearsal_check.toggled.connect(
-            lambda value: self._set_matrix_option(MatrixTask.CONFIG_REHEARSAL, bool(value)))
-        group.add_row(SettingRow('只编队不开打', '给下一队完成编队与增幅选择后停手，不耗疲劳', self.matrix_rehearsal_check))
-
-        self.matrix_shots_check = Switch()
-        self.matrix_shots_check.setToolTip('每队的编队、结算画面存到 screenshots/matrix(认不出的画面总是存)')
-        self.matrix_shots_check.toggled.connect(
-            lambda value: self._set_matrix_option(MatrixTask.CONFIG_SHOTS, bool(value)))
-        group.add_row(SettingRow('存过程截图', '保存每队的编队与结算画面到 screenshots/matrix', self.matrix_shots_check))
-
+        adv_row, adv_group, adv_pane = self._make_advanced_section('高级、重打与模板选项')
         self.matrix_retry_box = NumberBox(4, 0, 9)
         self.matrix_retry_box.setToolTip('奇点扩张一队打得比估的少很多(或有人倒了)就在这个位置再打: 同一队两次还不行换一队, '
                                          '留分最高的那次, 重打不多扣疲劳。这是一个位置最多多打几次, 0 = 不重打')
         self.matrix_retry_box.valueChanged.connect(
             lambda value: self._set_matrix_option(MatrixTask.CONFIG_RETRY, int(value)))
-        self.matrix_retry_row = group.add_row(SettingRow('打差了重打次数', '全自动分析下，队伍出分明显低于预估时在原位置重打的最大次数 (0~9)',
-                                                         self.matrix_retry_box))
+        self.matrix_retry_row = adv_group.add_row(SettingRow('打差了重打次数', '全自动分析下，队伍出分明显低于预估时在原位置重打的最大次数 (0~9)',
+                                                             self.matrix_retry_box))
 
         self.matrix_luck_box = NumberBox(1000, 0, 20000, step=500)
         self.matrix_luck_box.setToolTip('打得不差的队: 按它一局的分上下浮动多少, 估同一队再打一局比现在的记录多拿多少分, '
                                         '够这个数就再打(一局三四分钟)。0 = 打得不差就不再打')
         self.matrix_luck_box.valueChanged.connect(
             lambda value: self._set_matrix_option(MatrixTask.CONFIG_LUCK, int(value)))
-        self.matrix_luck_row = group.add_row(SettingRow('估计多拿分也重打', '打得不差的队若预计再打能多拿不少于此分数则重打 (0 = 仅打差重打)',
-                                                        self.matrix_luck_box))
+        self.matrix_luck_row = adv_group.add_row(SettingRow('估计多拿分也重打', '打得不差的队若预计再打能多拿不少于此分数则重打 (0 = 仅打差重打)',
+                                                            self.matrix_luck_box))
 
         self.matrix_coco_box = NumberBox(2, 0, 9)
         self.matrix_coco_box.setToolTip('有椰果(进阶)轴的队先用它打, 没到轮椅轴的估分就再凹, 凹满这么多次还不行用轮椅轴打一次保底; '
-                                        '要勾「允许进阶/椰果轴」。0 = 不凹')
+                                        '要勾「进阶/椰果轴」。0 = 不凹')
         self.matrix_coco_box.valueChanged.connect(
             lambda value: self._set_matrix_option(MatrixTask.CONFIG_COCO, int(value)))
-        self.matrix_coco_row = group.add_row(SettingRow('椰果轴凹分次数', '先用进阶/椰果轴凹分，未达轮椅轴估分时最多重试次数，用尽后切回轮椅轴保底 (0 = 不凹)',
-                                                        self.matrix_coco_box))
+        self.matrix_coco_row = adv_group.add_row(SettingRow('椰果轴凹分次数', '先用进阶/椰果轴凹分，未达轮椅轴估分时最多重试次数，用尽后切回轮椅轴保底 (0 = 不凹)',
+                                                            self.matrix_coco_box))
         self.matrix_retry_widgets = (self.matrix_retry_row, self.matrix_luck_row, self.matrix_coco_row)  # 只有全自动分析才重打
 
         tpl_widget = QWidget()
@@ -3497,22 +4236,33 @@ class EndgameTab(CustomTab):
             lambda value: self._set_matrix_option(MatrixTask.CONFIG_LOW, value))
         tpl_row.addWidget(self.matrix_level_box)
         tpl_row.addWidget(self.matrix_low_combo)
-        group.add_row(SettingRow('未练角色模板策略', '低于指定等级的角色自动切换为 90 级模板版', tpl_widget, control_width=280))
+        adv_group.add_row(SettingRow('未练角色模板策略', '低于指定等级的角色自动切换为 90 级模板版', tpl_widget, control_width=280))
 
         self.matrix_template_edit = QLineEdit()
         self.matrix_template_edit.setPlaceholderText('例: 秧秧, 桃祈')
         self.matrix_template_edit.setToolTip('四星、不常用的, 满级也从模板角色里选; 漂泊者不换')
         self.matrix_template_edit.editingFinished.connect(self._save_matrix_templates)
-        group.add_row(SettingRow('强制用模板的角色', '即使满级也优先选用模板角色（漂泊者除外）', self.matrix_template_edit))
-        layout.addWidget(group)
+        adv_group.add_row(SettingRow('强制用模板的角色', '即使满级也优先选用模板角色（漂泊者除外）', self.matrix_template_edit))
 
-        footer = QHBoxLayout()
+        self.matrix_rehearsal_check = Switch()
+        self.matrix_rehearsal_check.setToolTip('只给下一队编好队、选好增幅, 不点前往, 不花疲劳')
+        self.matrix_rehearsal_check.toggled.connect(
+            lambda value: self._set_matrix_option(MatrixTask.CONFIG_REHEARSAL, bool(value)))
+        adv_group.add_row(SettingRow('只编队不开打', '给下一队完成编队与增幅选择后停手，不耗疲劳', self.matrix_rehearsal_check))
+
+        self.matrix_shots_check = Switch()
+        self.matrix_shots_check.setToolTip('每队的编队、结算画面存到 screenshots/matrix(认不出的画面总是存)')
+        self.matrix_shots_check.toggled.connect(
+            lambda value: self._set_matrix_option(MatrixTask.CONFIG_SHOTS, bool(value)))
+        adv_group.add_row(SettingRow('存过程截图', '保存每队的编队与结算画面到 screenshots/matrix', self.matrix_shots_check))
+        layout.addLayout(adv_row)
+        layout.addWidget(adv_pane)
+
         self.matrix_status = Label('', role='caption', word_wrap=True)
-        footer.addWidget(self.matrix_status, 1)
-        self.matrix_button = Button('开始自动矩阵', icon='play', variant='primary')
-        self.matrix_button.clicked.connect(self._toggle_matrix)
-        footer.addWidget(self.matrix_button)
-        layout.addLayout(footer)
+        self.matrix_status.setVisible(False)
+        layout.addWidget(self.matrix_status)
+        self.matrix_button = Button('开始自动矩阵', icon='play', variant='primary', parent=box)
+        self.matrix_button.hide()
         return box
 
     def _matrix_task(self):
@@ -3622,12 +4372,6 @@ class EndgameTab(CustomTab):
         self.wastes_caption = Label(RUN_CAPTIONS[MODE_WASTES][STYLE_PLAN], role='caption', word_wrap=True)
         layout.addWidget(self.wastes_caption)
         group = SettingGroup()
-        self.wastes_rehearsal_check = Switch()
-        self.wastes_rehearsal_check.setToolTip('只给每层编好两队、换好信物就退回地图, 不点开始挑战')
-        self.wastes_rehearsal_check.toggled.connect(
-            lambda value: self._set_wastes_option(WastesTask.CONFIG_REHEARSAL, bool(value)))
-        group.add_row(SettingRow('只编队不开打', '仅给每层完成两队编队与信物切换，不进入战斗', self.wastes_rehearsal_check))
-
         self.wastes_skip_check = Switch()
         self.wastes_skip_check.setToolTip('总分到了最高那档的层不打')
         self.wastes_skip_check.toggled.connect(
@@ -3639,21 +4383,28 @@ class EndgameTab(CustomTab):
         self.wastes_tokens_check.toggled.connect(
             lambda value: self._set_wastes_option(WastesTask.CONFIG_TOKENS, bool(value)))
         group.add_row(SettingRow('自动换信物', '按配队表指定自动装备信物（关闭则保留游戏当前信物）', self.wastes_tokens_check))
+        layout.addWidget(group)
+
+        adv_row, adv_group, adv_pane = self._make_advanced_section()
+        self.wastes_rehearsal_check = Switch()
+        self.wastes_rehearsal_check.setToolTip('只给每层编好两队、换好信物就退回地图, 不点开始挑战')
+        self.wastes_rehearsal_check.toggled.connect(
+            lambda value: self._set_wastes_option(WastesTask.CONFIG_REHEARSAL, bool(value)))
+        adv_group.add_row(SettingRow('只编队不开打', '仅给每层完成两队编队与信物切换，不进入战斗', self.wastes_rehearsal_check))
 
         self.wastes_shots_check = Switch()
         self.wastes_shots_check.setToolTip('每层的编队、结算画面存到 screenshots/wastes(认不出的画面总是存)')
         self.wastes_shots_check.toggled.connect(
             lambda value: self._set_wastes_option(WastesTask.CONFIG_SHOTS, bool(value)))
-        group.add_row(SettingRow('存过程截图', '保存每层的编队与结算画面到 screenshots/wastes', self.wastes_shots_check))
-        layout.addWidget(group)
+        adv_group.add_row(SettingRow('存过程截图', '保存每层的编队与结算画面到 screenshots/wastes', self.wastes_shots_check))
+        layout.addLayout(adv_row)
+        layout.addWidget(adv_pane)
 
-        footer = QHBoxLayout()
         self.wastes_status = Label('', role='caption', word_wrap=True)
-        footer.addWidget(self.wastes_status, 1)
-        self.wastes_button = Button('开始自动海墟', icon='play', variant='primary')
-        self.wastes_button.clicked.connect(self._toggle_wastes)
-        footer.addWidget(self.wastes_button)
-        layout.addLayout(footer)
+        self.wastes_status.setVisible(False)
+        layout.addWidget(self.wastes_status)
+        self.wastes_button = Button('开始自动海墟', icon='play', variant='primary', parent=box)
+        self.wastes_button.hide()
         return box
 
     def _wastes_task(self):
