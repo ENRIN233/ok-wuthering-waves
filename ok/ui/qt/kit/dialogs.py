@@ -4,9 +4,13 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QScrollArea, QSizePolicy, QVB
 
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.labels import Label
-from ok.ui.qt.kit.spring import SPRING_MICRO, SPRING_SNAPPY, Spring
+from ok.ui.qt.kit.motion import _CrossfadeBlender, _PageFadeDriver
+from ok.ui.qt.kit.spring import should_skip_motion
 from ok.ui.qt.kit.surface import paint_ambient_shadow
 from ok.ui.qt.kit.theme import theme
+
+DIALOG_OPEN_DURATION = 220
+DIALOG_CLOSE_DURATION = 170
 
 
 class DialogPanel(QFrame):
@@ -32,11 +36,13 @@ class _MessageScrollArea(QScrollArea):
 
 
 class Dialog(QWidget):
-    """A modal dialog drawn inside its window over a spring-dimmed backdrop with 9-slice shadow.
+    """A modal dialog drawn inside its window over a dimmed backdrop with 9-slice shadow.
 
-    Uses zero ``QGraphicsOpacityEffect`` offscreen buffers: the backdrop scrim,
-    ambient drop shadow, and panel position interpolate together on a critically
-    damped spring.
+    Open and close animations crossfade a single opaque backdrop snapshot into a
+    pre-composited (backdrop + scrim + shadow + panel) frame via ``_CrossfadeBlender``
+    on a symmetric ``smoothstep`` curve: zero underlying window repaints, zero
+    ``QGraphicsOpacityEffect`` offscreen buffers, zero vertical pixel stepping, and
+    continuous mid-flight reversal.
     """
 
     accepted = Signal()
@@ -59,6 +65,9 @@ class Dialog(QWidget):
         self._pending_result = None
         self._target_panel_y = 0
         self._panel_snapshot: QPixmap | None = None
+        self._bg_pix: QPixmap | None = None
+        self._end_pix: QPixmap | None = None
+        self._blender = _CrossfadeBlender()
         self._panel_masked = False
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
@@ -100,16 +109,16 @@ class Dialog(QWidget):
         layout.addSpacing(4)
         layout.addLayout(buttons)
 
-        self._enter_spring = Spring(
-            1.0,
-            SPRING_SNAPPY,
-            on_update=self._step_enter,
-            on_rest=self._settle_enter,
+        self._fade = _PageFadeDriver(
+            DIALOG_OPEN_DURATION,
+            on_update=self._step_fade,
+            on_rest=self._on_fade_rest,
             owner=self,
         )
 
         if window is not None:
             window.installEventFilter(self)
+        theme.changed.connect(self._on_theme_changed)
         theme.install(self)
         self.hide()
 
@@ -130,9 +139,38 @@ class Dialog(QWidget):
     def result(self) -> bool:
         return self._result
 
+    def _on_theme_changed(self) -> None:
+        self._release_crossfade_buffers(drop_backdrop=True)
+
+    def _matches_current_metrics(self, pix: QPixmap | None) -> bool:
+        if pix is None or pix.isNull():
+            return False
+        dpr = max(1.0, float(self.devicePixelRatioF()))
+        expected_w = max(1, round(self.width() * dpr))
+        expected_h = max(1, round(self.height() * dpr))
+        return pix.width() == expected_w and pix.height() == expected_h
+
+    def _capture_backdrop(self) -> QPixmap | None:
+        parent = self.parentWidget()
+        if parent is None or not parent.isVisible():
+            return None
+        size = self.size()
+        if size.width() <= 0 or size.height() <= 0 or parent.size() != size:
+            return None
+        dpr = max(1.0, float(self.devicePixelRatioF()))
+        pix = QPixmap(max(1, round(size.width() * dpr)), max(1, round(size.height() * dpr)))
+        pix.setDevicePixelRatio(dpr)
+        # Fill with sidebar color so Mica/Acrylic translucent frames never leak black.
+        pix.fill(theme.color("sidebar"))
+        parent.render(
+            pix,
+            QPoint(0, 0),
+            QRegion(0, 0, size.width(), size.height()),
+            QWidget.RenderFlag.DrawWindowBackground | QWidget.RenderFlag.DrawChildren,
+        )
+        return pix if not pix.isNull() else None
+
     def _capture_panel_snapshot(self) -> QPixmap | None:
-        if self._panel_snapshot is not None and not self._panel_snapshot.isNull():
-            return self._panel_snapshot
         size = self.panel.size()
         if size.width() <= 0 or size.height() <= 0:
             return None
@@ -144,24 +182,44 @@ class Dialog(QWidget):
         if was_masked:
             self.panel.clearMask()
         try:
-            self.panel.render(pix, QPoint(0, 0), QRegion(0, 0, size.width(), size.height()),
-                              QWidget.RenderFlag.DrawWindowBackground | QWidget.RenderFlag.DrawChildren)
+            self.panel.render(
+                pix,
+                QPoint(0, 0),
+                QRegion(0, 0, size.width(), size.height()),
+                QWidget.RenderFlag.DrawWindowBackground | QWidget.RenderFlag.DrawChildren,
+            )
         finally:
             if was_masked:
                 self.panel.setMask(QRegion(-1, -1, 1, 1))
         return pix if not pix.isNull() else None
 
-    def _begin_panel_snapshot(self) -> None:
-        pix = self._capture_panel_snapshot()
-        if pix is None:
-            return
-        self._panel_snapshot = pix
+    def _bake_end_frame(self, bg_pix: QPixmap, panel_snap: QPixmap) -> QPixmap:
+        end_pix = QPixmap(bg_pix)
+        end_pix.setDevicePixelRatio(bg_pix.devicePixelRatioF() or 1.0)
+        painter = QPainter(end_pix)
+        painter.fillRect(self.rect(), QColor(theme.color("scrim")))
+        panel_rect = QRectF(self.panel.x(), self._target_panel_y, self.panel.width(), self.panel.height())
+        base_alpha = 112 if theme.is_dark() else 52
+        paint_ambient_shadow(
+            painter,
+            panel_rect,
+            16.0,
+            spread=26,
+            alpha=base_alpha,
+            opacity=1.0,
+            y_offset=7.0,
+            smooth=False,
+        )
+        painter.drawPixmap(QPoint(self.panel.x(), self._target_panel_y), panel_snap)
+        painter.end()
+        return end_pix
+
+    def _mask_panel(self) -> None:
         if not self._panel_masked:
             self.panel.setMask(QRegion(-1, -1, 1, 1))
             self._panel_masked = True
 
-    def _release_panel_snapshot(self) -> None:
-        self._panel_snapshot = None
+    def _unmask_panel(self) -> None:
         if self._panel_masked:
             self._panel_masked = False
             try:
@@ -169,28 +227,41 @@ class Dialog(QWidget):
             except RuntimeError:
                 pass
 
-    def _anim_panel_y(self) -> int:
-        return round(self._target_panel_y + (1.0 - self._progress) * 10.0)
+    def _release_crossfade_buffers(self, *, drop_backdrop: bool = False) -> None:
+        self._blender.clear()
+        self._end_pix = None
+        self._panel_snapshot = None
+        if drop_backdrop:
+            self._bg_pix = None
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, False)
 
-    def _step_enter(self, value: float) -> None:
-        progress = max(0.0, min(1.2, float(value)))
-        self._progress = progress
-        if self._panel_snapshot is None:
-            self.panel.move(self.panel.x(), self._anim_panel_y())
+    def _has_opaque_crossfade(self) -> bool:
+        return self._blender.ready() or (self._bg_pix is not None and self._end_pix is not None)
+
+    def _step_fade(self, value: float) -> None:
+        self._progress = max(0.0, min(1.0, float(value)))
         self.update()
+
+    def _on_fade_rest(self) -> None:
+        if self._closing:
+            self._finalize_close()
+        else:
+            self._settle_enter()
 
     def _settle_enter(self) -> None:
         if self._closing:
             self._finalize_close()
             return
+        self._fade.stop()
         self._progress = 1.0
-        self._enter_spring.snap(1.0, notify=False)
-        self._release_panel_snapshot()
+        # Keep _bg_pix only while this modal dialog stays open so closing can
+        # crossfade smoothly without hiding self; freed on close/resize/theme change.
+        self._release_crossfade_buffers(drop_backdrop=False)
+        self._unmask_panel()
         self.panel.move(self.panel.x(), self._target_panel_y)
         self.update()
 
     def open(self) -> None:
-        from ok.ui.qt.kit.spring import should_skip_motion
         was_closing = self._closing
         self._result = False
         self.choice = None
@@ -202,26 +273,57 @@ class Dialog(QWidget):
             fixed = self.panel.minimumWidth()
             if fixed == self.panel.maximumWidth() and fixed > self._width:
                 self._width = fixed
-        if not was_closing:
-            self._release_panel_snapshot()
+        if was_closing and self._fade.is_running() and self._has_opaque_crossfade():
+            self.show()
+            self.raise_()
+            if self._danger and self.cancel_button.isVisible():
+                self.cancel_button.setFocus()
+            else:
+                self.ok_button.setFocus()
+            if should_skip_motion(self):
+                self._fade.stop()
+                self._settle_enter()
+                return
+            dur = max(80, round(DIALOG_OPEN_DURATION * abs(1.0 - self._progress)))
+            self._fade.start_from(self._progress, 1.0, duration_ms=dur)
+            return
+
+        self._fade.stop()
+        self._release_crossfade_buffers(drop_backdrop=True)
+        self._unmask_panel()
         self._fit()
         self._target_panel_y = self.panel.y()
+        # Capture underlying window before self.show() so self never leaks into bg_pix.
+        bg_pix = self._capture_backdrop() if not self.isVisible() else None
         self.show()
         self.raise_()
         if self._danger and self.cancel_button.isVisible():
             self.cancel_button.setFocus()
         else:
             self.ok_button.setFocus()
-        self._enter_spring.set_spec(SPRING_SNAPPY)
         if should_skip_motion(self):
-            self._enter_spring.stop()
             self._settle_enter()
             return
-        if not was_closing:
-            self._begin_panel_snapshot()
-            self._enter_spring.snap(0.0, notify=False)
-            self._step_enter(0.0)
-        self._enter_spring.set_target(1.0)
+        panel_snap = self._capture_panel_snapshot()
+        if bg_pix is not None and panel_snap is not None:
+            end_pix = self._bake_end_frame(bg_pix, panel_snap)
+            dpr = max(1.0, float(self.devicePixelRatioF()))
+            self._bg_pix = bg_pix
+            self._end_pix = end_pix
+            self._panel_snapshot = panel_snap
+            self._blender.prepare(bg_pix, end_pix, dpr=dpr)
+            self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
+            self._mask_panel()
+            self._progress = 0.0
+            self._fade.start_from(0.0, 1.0, duration_ms=DIALOG_OPEN_DURATION)
+            self.update()
+            return
+        if panel_snap is not None:
+            self._panel_snapshot = panel_snap
+            self._mask_panel()
+        self._progress = 0.0
+        self._fade.start_from(0.0, 1.0, duration_ms=DIALOG_OPEN_DURATION)
+        self.update()
 
     def exec(self) -> bool:
         self.open()
@@ -246,24 +348,46 @@ class Dialog(QWidget):
         self.choice = choice
         self._closing = True
         self._pending_result = result
-        from ok.ui.qt.kit.spring import should_skip_motion
         if not self.isVisible() or should_skip_motion(self):
-            self._enter_spring.stop()
+            self._fade.stop()
             self._finalize_close()
             return
-        self._begin_panel_snapshot()
-        self._enter_spring.snap(self._progress, notify=False)
-        self._enter_spring.set_spec(SPRING_MICRO)
-        self._enter_spring.set_target(0.0)
-        if not self._enter_spring.is_running() and self._closing:
-            self._finalize_close()
+        if self._fade.is_running() and self._has_opaque_crossfade():
+            dur = max(70, round(DIALOG_CLOSE_DURATION * abs(self._progress)))
+            self._fade.start_from(self._progress, 0.0, duration_ms=dur)
+            return
+
+        self._fade.stop()
+        # Re-capture live panel so scrolling/filtering done while open fades out cleanly.
+        panel_snap = self._capture_panel_snapshot()
+        bg_pix = self._bg_pix if self._matches_current_metrics(self._bg_pix) else None
+        if bg_pix is not None and panel_snap is not None:
+            end_pix = self._bake_end_frame(bg_pix, panel_snap)
+            dpr = max(1.0, float(self.devicePixelRatioF()))
+            self._end_pix = end_pix
+            self._panel_snapshot = panel_snap
+            self._blender.prepare(bg_pix, end_pix, dpr=dpr)
+            self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
+            self._mask_panel()
+            self._progress = 1.0
+            self._fade.start_from(1.0, 0.0, duration_ms=DIALOG_CLOSE_DURATION)
+            self.update()
+            return
+        self._release_crossfade_buffers(drop_backdrop=False)
+        if panel_snap is not None:
+            self._panel_snapshot = panel_snap
+            self._mask_panel()
+        self._fade.start_from(self._progress, 0.0, duration_ms=DIALOG_CLOSE_DURATION)
+        self.update()
 
     def _finalize_close(self) -> None:
         import shiboken6
         result = bool(self._pending_result)
+        self._fade.stop()
         self._closing = False
         self._pending_result = None
-        self._release_panel_snapshot()
+        self._release_crossfade_buffers(drop_backdrop=True)
+        self._unmask_panel()
         self.hide()
         prev = self._prev_focus
         self._prev_focus = None
@@ -301,8 +425,13 @@ class Dialog(QWidget):
 
     def eventFilter(self, watched, event) -> bool:
         if watched is self.parentWidget() and event.type() == QEvent.Type.Resize and self.isVisible():
-            if self._panel_snapshot is not None:
-                self._release_panel_snapshot()
+            if self._fade.is_running():
+                self._fade.stop()
+                if self._closing:
+                    self._finalize_close()
+                    return False
+                self._settle_enter()
+            self._release_crossfade_buffers(drop_backdrop=True)
             self._fit()
         return False
 
@@ -346,13 +475,26 @@ class Dialog(QWidget):
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
-        scrim = QColor(theme.color("scrim"))
         p = max(0.0, min(1.0, self._progress))
+        if self._panel_masked or self._fade.is_running():
+            if self._blender.ready():
+                blended = self._blender.render(p)
+                if blended is not None:
+                    painter.resetTransform()
+                    painter.drawImage(0, 0, blended)
+                    return
+            if self._bg_pix is not None and self._end_pix is not None:
+                painter.drawPixmap(0, 0, self._bg_pix)
+                if p > 0.002:
+                    painter.setOpacity(p)
+                    painter.drawPixmap(0, 0, self._end_pix)
+                return
+        scrim = QColor(theme.color("scrim"))
         scrim.setAlpha(round(scrim.alpha() * p))
         painter.fillRect(self.rect(), scrim)
         snap = self._panel_snapshot
         if self.panel.isVisible() or (snap is not None and not snap.isNull()):
-            panel_rect = QRectF(self.panel.x(), self._anim_panel_y(), self.panel.width(), self.panel.height()) \
+            panel_rect = QRectF(self.panel.x(), self._target_panel_y, self.panel.width(), self.panel.height()) \
                 if snap is not None and not snap.isNull() else QRectF(self.panel.geometry())
             base_alpha = 112 if theme.is_dark() else 52
             paint_ambient_shadow(
@@ -363,11 +505,12 @@ class Dialog(QWidget):
                 alpha=base_alpha,
                 opacity=p,
                 y_offset=7.0,
+                smooth=False,
             )
             if snap is not None and not snap.isNull():
                 painter.save()
                 painter.setOpacity(p)
-                painter.drawPixmap(QPoint(round(panel_rect.x()), round(panel_rect.y())), snap)
+                painter.drawPixmap(QPoint(self.panel.x(), self._target_panel_y), snap)
                 painter.restore()
 
 

@@ -4,6 +4,12 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.3-beta.5 (2026-12-30)
+- 全局渐入渐出切页动效 & SIMD 加速不透明 `Dialog` 工坊/弹窗交叉渐变测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **全局换页统一改为 `260ms smoothstep` 渐入渐出**（`ok/ui/qt/kit/motion.py`）：`AnimatedStackedWidget._uses_fade()` 对所有可过渡页面启用对称零弹性交叉渐变，覆盖主侧栏及 `TasksPage`/`OtherTab`/`RecorderTab`/`ToolboxTab` 全部子页切换（保留 `skip_transition`/`WA_NativeWindow`/`graphicsEffect()`/`should_skip_motion` 守卫与页内 `SlidingIndicator`/`TabStrip("pill")` 微交互）。
+  - **新增 `_CrossfadeBlender`（`cv2.addWeighted` SIMD 加速混合）**（`ok/ui/qt/kit/motion.py`）：绕开 Qt 6 在 `1.5×` DPR 下 `setOpacity()` 的性能断崖（`1200×800@1.5×` **`13.67ms → 3.52ms/帧`**，`1920×1080@1.5×` **`30.60ms → 7.63ms/帧`**，快 **`4.0×`**；无 `cv2`/`numpy` 时自动回退纯 Qt）；无圆角裁剪时启用 `WA_OpaquePaintEvent`，主窗体 `12px` 圆角仍保留抗锯齿裁切；支持 `start_from()` 中途无跳变反向续接，结束后立即释放缓冲（闲置 `0 MB`）。
+  - **全仓库 `Dialog`（含角色代码工坊/路线工坊）升级为不透明双帧交叉渐变**（`ok/ui/qt/kit/dialogs.py`、`ok/ui/qt/kit/surface.py`）：`show()` 前一次性抓取 `_bg_pix`（以 `sidebar` 色垫底兼容 Mica/Acrylic），预合成终帧 `_end_pix` 并开启 `WA_OpaquePaintEvent` 遮蔽 live `self.panel`，彻底消除底层主窗体每帧重画与 `10px` 逐像素位移步进（`220ms` 渐入 / `170ms` 渐出 `smoothstep`；`1200×800@1.0×` **`5.60ms → 0.43ms/帧`**、`1200×800@1.5×` **`15.80ms → 3.52ms/帧`**）；关闭时重抓面板以保留滚动/筛选画面并在关闭/缩放/换肤时释放缓存；`paint_ambient_shadow()` 默认 `smooth=False`（高 DPI 阴影绘制快 `4.3×`，平均像素差仅 `0.087/255`）。
+
 ## 4.0.3-beta.4 (2026-12-30)
 - 工坊/弹窗/气泡动效提速 `4.7×` 与角色代码页渐入渐出精细化调整测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **修复阴影 LRU 缓存 `100%` 击穿**（`ok/ui/qt/kit/surface.py`、`ok/ui/qt/kit/popover.py`）：`paint_ambient_shadow()` 新增 `opacity: float = 1.0` 参数，缓存键固定为满值 `alpha`、改用 `painter.setOpacity()` 淡入淡出（16 帧阴影缓存命中从 `0/16` 升至 `15/1`、`122.78ms → 49.59ms`；`Popover` 10 帧命中 `9/1`）。

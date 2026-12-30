@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.3-beta.5 (2026-12-30)
+- 전역 크로스페이드 전환 및 SIMD 가속 불투명 `Dialog` 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `ok/ui/qt/kit/motion.py`의 모든 `AnimatedStackedWidget` 전환을 대칭 무탄성 `260ms smoothstep` 크로스페이드로 통일하고 `cv2.addWeighted` 기반 `_CrossfadeBlender`를 추가(Qt 6 `1.5×` DPR `setOpacity()` 저하 우회, `1200×800@1.5×` `13.67ms → 3.52ms/프레임`, `1920×1080@1.5×` `30.60ms → 7.63ms/프레임`, 폴백/역방향 중단/`12px` 라운드 클립 유지); `ok/ui/qt/kit/dialogs.py`의 모든 `Dialog`(워크숍 포함)를 불투명 이중 프레임 크로스페이드로 개편(`220ms`/`170ms`, 배경 재그리기 및 1px 이동 제거, `1200×800@1.0×` `5.60ms → 0.43ms`, `1.5×` `15.80ms → 3.52ms`); `surface.py`의 `paint_ambient_shadow()` 기본값을 `smooth=False`로 변경(고해상도 그림자 `4.3×` 향상).
+
 ## 4.0.3-beta.4 (2026-12-30)
 - 워크숍/다이얼로그/팝오버 애니메이션 `4.7×` 고속화 및 캐릭터 코드 페이지 페이드 세밀 조정 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `surface.py`/`popover.py`의 `paint_ambient_shadow()`에 `opacity` 인자를 추가해 그림자 캐시 키를 고정(`0/16 -> 15/1` 히트); `dialogs.py`/`tab.py`에서 열기/닫기 애니메이션을 단일 `QPixmap` 스냅샷+`setMask`로 전환하고 테이블에 `setUpdatesEnabled(False)` 적용(50행 워크숍 16프레임 `307.85ms -> 65.23ms`); `motion.py`는 캐릭터 코드 페이지 **진입 시에만** 대칭 `260ms smoothstep` 페이드를 적용하고 다른 페이지로 나갈 때는 기존 슬라이드를 유지.
 

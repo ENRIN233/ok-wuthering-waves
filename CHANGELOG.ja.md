@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.3-beta.5 (2026-12-30)
+- 全画面クロスフェード統一＆SIMD 高速化不透明 `Dialog` ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`ok/ui/qt/kit/motion.py` で全 `AnimatedStackedWidget` 切替を対称・無バウンス `260ms smoothstep` クロスフェードへ統一し、`cv2.addWeighted` を用いる `_CrossfadeBlender` を導入（Qt 6 の `1.5×` DPR `setOpacity()` 低下を回避、`1200×800@1.5×` `13.67ms → 3.52ms/フレーム`、`1920×1080@1.5×` `30.60ms → 7.63ms/フレーム`、フォールバック・途中反転・`12px` 角丸維持）；`ok/ui/qt/kit/dialogs.py` で全 `Dialog`（工房含む）を不透明 2 フレーム事前合成クロスフェード化（`220ms`/`170ms`、背景再描画と 1px ステップを排除、`1200×800@1.0×` `5.60ms → 0.43ms`、`1.5×` `15.80ms → 3.52ms`）；`surface.py` の `paint_ambient_shadow()` は既定 `smooth=False`（高 DPI で `4.3×` 高速）。
+
 ## 4.0.3-beta.4 (2026-12-30)
 - 工房/ダイアログ/ポップオーバー描画 `4.7×` 高速化＆キャラコードページ フェード微調整ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`surface.py`/`popover.py` で `paint_ambient_shadow()` に `opacity` 引数を追加しキャッシュキーを固定（16 フレームで `0/16 -> 15/1` ヒット）；`dialogs.py`/`tab.py` で開閉アニメーションを `QPixmap` スナップショット＋`setMask` 化しテーブル更新に `setUpdatesEnabled(False)` を適用（50 行工房 16 フレーム `307.85ms -> 65.23ms`）；`motion.py` はキャラコードページへの**進入時のみ**対称 `260ms smoothstep` クロスフェードとし、他ページへ戻る際は元のスライドを維持。
 

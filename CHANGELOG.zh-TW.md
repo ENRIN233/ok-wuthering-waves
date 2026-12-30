@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.3-beta.5 (2026-12-30)
+- 全域漸入漸出換頁動效與 SIMD 加速不透明 `Dialog` 工坊/彈窗交叉漸變測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`ok/ui/qt/kit/motion.py` 將 `AnimatedStackedWidget` 全部可過渡頁面（主側欄及 `TasksPage`/`OtherTab`/`RecorderTab`/`ToolboxTab`）統一改為對稱零彈性 `260ms smoothstep` 交叉漸變，並新增 `_CrossfadeBlender`（`cv2.addWeighted` 繞開 Qt 6 在 `1.5×` DPR 下的 `setOpacity()` 斷崖，`1200×800@1.5×` `13.67ms → 3.52ms/幀`、`1920×1080@1.5×` `30.60ms → 7.63ms/幀`，支援 `start_from()` 反向續接與無 `cv2` 回退，保留 `12px` 圓角裁切與頁內微互動）；`ok/ui/qt/kit/dialogs.py` 將所有 `Dialog`（含角色程式碼/路線工坊）改為不透明雙幀預合成交叉漸變（`220ms`/`170ms`，消除底層重繪與 1px 步進，`1200×800@1.0×` `5.60ms → 0.43ms/幀`、`1.5×` `15.80ms → 3.52ms/幀`）；`ok/ui/qt/kit/surface.py` 的 `paint_ambient_shadow()` 預設 `smooth=False`（高 DPI 陰影快 `4.3×`）。
+
 ## 4.0.3-beta.4 (2026-12-30)
 - 工坊/彈窗/氣泡動效提速 `4.7×` 與角色程式碼頁漸入漸出精細調整測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`surface.py` 與 `popover.py` 為 `paint_ambient_shadow()` 新增 `opacity` 參數並固定快取鍵為滿值 `alpha`（陰影快取從 `0/16` 提升至 `15/1` 命中）；`dialogs.py` 與 `tab.py` 改用單次 `QPixmap` 快照與 `setMask` 繪製彈窗開合動畫並對工坊表格包裹 `setUpdatesEnabled(False)`（50 行工坊 16 幀由 `307.85ms` 降至 `65.23ms`）；`motion.py` 將漸變收斂為僅**進入**角色程式碼頁時使用對稱 `260ms smoothstep` 曲線，離開切回其他頁面保留原滑動動效。
 
