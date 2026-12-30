@@ -480,7 +480,6 @@ class Dialog(QWidget):
             if self._blender.ready():
                 blended = self._blender.render(p)
                 if blended is not None:
-                    painter.resetTransform()
                     painter.drawImage(0, 0, blended)
                     return
             if self._bg_pix is not None and self._end_pix is not None:

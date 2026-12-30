@@ -4,6 +4,10 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.3-beta.6 (2026-12-30)
+- 修复 Windows 高分屏（`1.5×` DPR）切页/弹窗渐变时「先变大再缩回」问题测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **修复 `_CrossfadeBlender` 高分屏 `1.5×` 缩放错位**（`ok/ui/qt/kit/motion.py`、`ok/ui/qt/kit/dialogs.py`）：`4.0.3-beta.5` 将物理像素尺寸的 `QImage` 强设为 `dpr=1.0` 并在 `paintEvent()` 调用 `painter.resetTransform()`；在真实 Windows HiDPI `QBackingStore` 下 Qt 仍保留设备级 DPR 缩放，导致渐变帧被放大 `1.5×`、结束时缩回正常尺寸。改为在 `_src_img`/`_dst_img`/`_out_img` 保留实际控件 `eff_dpr` 并移除 `painter.resetTransform()`；已在真实 `windows` QPA（`DPR=1.5`）逐像素验证偏移切页、`12px` 圆角裁切与弹窗开合严格 1:1 对齐（`max=0`，中位数 `4.44ms/帧`）。
+
 ## 4.0.3-beta.5 (2026-12-30)
 - 全局渐入渐出切页动效 & SIMD 加速不透明 `Dialog` 工坊/弹窗交叉渐变测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **全局换页统一改为 `260ms smoothstep` 渐入渐出**（`ok/ui/qt/kit/motion.py`）：`AnimatedStackedWidget._uses_fade()` 对所有可过渡页面启用对称零弹性交叉渐变，覆盖主侧栏及 `TasksPage`/`OtherTab`/`RecorderTab`/`ToolboxTab` 全部子页切换（保留 `skip_transition`/`WA_NativeWindow`/`graphicsEffect()`/`should_skip_motion` 守卫与页内 `SlidingIndicator`/`TabStrip("pill")` 微交互）。

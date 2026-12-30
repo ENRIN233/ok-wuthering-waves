@@ -61,9 +61,11 @@ class _CrossfadeBlender:
     """SIMD RGB32 crossfade blender via OpenCV (3-4x faster than Qt DPR-scaled setOpacity).
 
     Retains owning ``QImage`` buffers alongside numpy views for the animation
-    lifetime and frees all memory immediately on ``clear()``. Always uses
-    ``dpr=1.0`` on the returned images so callers can draw after
-    ``painter.resetTransform()`` without triggering Qt fractional-DPI scaling.
+    lifetime and frees all memory immediately on ``clear()``. Preserves the
+    exact widget ``dpr`` on returned images so ``painter.drawImage(0, 0, img)``
+    maps 1:1 in physical pixels across Windows High-DPI ``QBackingStore``
+    (never call ``painter.resetTransform()`` on HiDPI widgets, which still
+    applies the device DPR scale outside the world matrix).
     """
 
     def __init__(self):
@@ -108,16 +110,17 @@ class _CrossfadeBlender:
         out = QImage(w, h, QImage.Format.Format_RGB32)
         if out.isNull() or out.bytesPerLine() != stride:
             return False
-        src.setDevicePixelRatio(1.0)
-        dst.setDevicePixelRatio(1.0)
-        out.setDevicePixelRatio(1.0)
+        eff_dpr = max(1.0, float(dpr or from_pix.devicePixelRatioF() or 1.0))
+        src.setDevicePixelRatio(eff_dpr)
+        dst.setDevicePixelRatio(eff_dpr)
+        out.setDevicePixelRatio(eff_dpr)
         self._src_img = src
         self._dst_img = dst
         self._out_img = out
         self._src_arr = np.frombuffer(src.constBits(), dtype=np.uint8).reshape(h, w, 4)
         self._dst_arr = np.frombuffer(dst.constBits(), dtype=np.uint8).reshape(h, w, 4)
         self._out_arr = np.frombuffer(out.bits(), dtype=np.uint8).reshape(h, w, 4)
-        self._dpr = max(1.0, float(dpr or 1.0))
+        self._dpr = eff_dpr
         self._last_key = -1
         self._ready = True
         return True
@@ -461,7 +464,6 @@ class _PageSlideOverlay(QWidget):
         if out_pix is not None and not out_pix.isNull():
             blended = self._blender.render(self._fade_progress)
             if blended is not None:
-                painter.resetTransform()
                 painter.drawImage(0, 0, blended)
                 return
             painter.drawPixmap(QPoint(0, 0), out_pix)

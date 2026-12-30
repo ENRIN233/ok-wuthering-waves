@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.3-beta.6 (2026-12-30)
+- Windows 高 DPI（`1.5×`）でのクロスフェード拡大縮小不具合修正ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`ok/ui/qt/kit/motion.py` の `_CrossfadeBlender.prepare()` で `eff_dpr` を保持し、`motion.py`・`ok/ui/qt/kit/dialogs.py` の `painter.resetTransform()` を撤去することで、Windows `QBackingStore` が DPR を二重適用しフレームが `1.5×` に拡大されて終了時に戻る不具合を解消（実 `windows` QPA `DPR=1.5` で `max=0` 検証済み、`4.44ms/フレーム`）。
+
 ## 4.0.3-beta.5 (2026-12-30)
 - 全画面クロスフェード統一＆SIMD 高速化不透明 `Dialog` ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`ok/ui/qt/kit/motion.py` で全 `AnimatedStackedWidget` 切替を対称・無バウンス `260ms smoothstep` クロスフェードへ統一し、`cv2.addWeighted` を用いる `_CrossfadeBlender` を導入（Qt 6 の `1.5×` DPR `setOpacity()` 低下を回避、`1200×800@1.5×` `13.67ms → 3.52ms/フレーム`、`1920×1080@1.5×` `30.60ms → 7.63ms/フレーム`、フォールバック・途中反転・`12px` 角丸維持）；`ok/ui/qt/kit/dialogs.py` で全 `Dialog`（工房含む）を不透明 2 フレーム事前合成クロスフェード化（`220ms`/`170ms`、背景再描画と 1px ステップを排除、`1200×800@1.0×` `5.60ms → 0.43ms`、`1.5×` `15.80ms → 3.52ms`）；`surface.py` の `paint_ambient_shadow()` は既定 `smooth=False`（高 DPI で `4.3×` 高速）。
 

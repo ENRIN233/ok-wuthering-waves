@@ -4,6 +4,10 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## 4.0.3-beta.6 (2026-12-30)
+- Fix Windows High-DPI (`1.5×`) crossfade oversizing bug (no release package built, appears in launcher under prerelease/test versions):
+  - **Fix `1.5×` oversized frame then snap-back during page/dialog crossfades** (`ok/ui/qt/kit/motion.py`, `ok/ui/qt/kit/dialogs.py`): `_CrossfadeBlender.prepare()` previously forced `setDevicePixelRatio(1.0)` on physical-resolution `QImage`s while `paintEvent()` called `painter.resetTransform()`. On real Windows HiDPI `QBackingStore`, Qt still applies the widget DPR outside the world matrix, causing crossfade frames to draw `1.5×` too large and shrink back on settle. Preserved widget `eff_dpr` on `_src_img`/`_dst_img`/`_out_img` and removed `painter.resetTransform()`. Verified pixel-exact (`max=0`) on real `windows` QPA (`DPR=1.5`) for offset `AnimatedStackedWidget`, `12px` rounded clipping, and `Dialog` open/close (~`4.44ms/frame`).
+
 ## 4.0.3-beta.5 (2026-12-30)
 - Global smoothstep crossfade & SIMD-accelerated opaque `Dialog` transitions (no release package built, appears in launcher under prerelease/test versions):
   - **All stacked page switches use zero-bounce `260ms smoothstep` crossfade** (`ok/ui/qt/kit/motion.py`): updated `AnimatedStackedWidget._uses_fade()` to apply crossfades across all transitionable pages (`MainWindow.stack`, `TasksPage`, `OtherTab`, `RecorderTab`, `ToolboxTab`), preserving `skip_transition`/`WA_NativeWindow`/`graphicsEffect()`/`should_skip_motion` guards and all internal micro-interactions (`SlidingIndicator`, `TabStrip("pill")`).

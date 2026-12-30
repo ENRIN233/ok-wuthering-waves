@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## 4.0.3-beta.6 (2026-12-30)
+- Beta de corrección de escala en fundidos cruzados con alto DPI (`1.5×`) en Windows (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `_CrossfadeBlender.prepare()` en `ok/ui/qt/kit/motion.py` ahora conserva `eff_dpr` y se eliminó `painter.resetTransform()` en `motion.py` y `ok/ui/qt/kit/dialogs.py`, corrigiendo el efecto donde los fotogramas se dibujaban `1.5×` más grandes y volvían a su tamaño al finalizar (verificado en `windows` QPA real `DPR=1.5` con `max=0`, `4.44ms/fotograma`).
+
 ## 4.0.3-beta.5 (2026-12-30)
 - Beta de fundido cruzado global y `Dialog` opaco acelerado por SIMD (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `ok/ui/qt/kit/motion.py` unifica todas las transiciones de `AnimatedStackedWidget` en un fundido cruzado `260ms smoothstep` sin rebote e incorpora `_CrossfadeBlender` con `cv2.addWeighted` (evita la caída de `setOpacity()` en Qt 6 a `1.5×` DPR: `1200×800@1.5×` `13.67ms → 3.52ms/fotograma`, `1920×1080@1.5×` `30.60ms → 7.63ms/fotograma`, con respaldo Qt, reversión continua y recorte redondeado de `12px`); `ok/ui/qt/kit/dialogs.py` convierte todos los `Dialog` (incl. talleres) a fundido opaco precompuesto (`220ms`/`170ms`, sin redibujar el fondo ni pasos de 1px: `1200×800@1.0×` `5.60ms → 0.43ms`, `1.5×` `15.80ms → 3.52ms`); `surface.py` cambia `paint_ambient_shadow(smooth=False)` por defecto (`4.3×` más rápido en alto DPI).
 

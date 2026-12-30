@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.3-beta.6 (2026-12-30)
+- 修復 Windows 高分屏（`1.5×` DPR）切換頁面/彈窗漸變「先變大再縮回」問題測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`ok/ui/qt/kit/motion.py` 的 `_CrossfadeBlender.prepare()` 改為在 `_src_img`/`_dst_img`/`_out_img` 保留實際控制項 `eff_dpr`，並移除 `motion.py` 與 `ok/ui/qt/kit/dialogs.py` 的 `painter.resetTransform()`，避免 Windows HiDPI `QBackingStore` 重複套用 DPR 造成漸變幀放大 `1.5×`；已於真實 `windows` QPA（`DPR=1.5`）驗證嚴格 1:1 對齊（`max=0`，約 `4.44ms/幀`）。
+
 ## 4.0.3-beta.5 (2026-12-30)
 - 全域漸入漸出換頁動效與 SIMD 加速不透明 `Dialog` 工坊/彈窗交叉漸變測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`ok/ui/qt/kit/motion.py` 將 `AnimatedStackedWidget` 全部可過渡頁面（主側欄及 `TasksPage`/`OtherTab`/`RecorderTab`/`ToolboxTab`）統一改為對稱零彈性 `260ms smoothstep` 交叉漸變，並新增 `_CrossfadeBlender`（`cv2.addWeighted` 繞開 Qt 6 在 `1.5×` DPR 下的 `setOpacity()` 斷崖，`1200×800@1.5×` `13.67ms → 3.52ms/幀`、`1920×1080@1.5×` `30.60ms → 7.63ms/幀`，支援 `start_from()` 反向續接與無 `cv2` 回退，保留 `12px` 圓角裁切與頁內微互動）；`ok/ui/qt/kit/dialogs.py` 將所有 `Dialog`（含角色程式碼/路線工坊）改為不透明雙幀預合成交叉漸變（`220ms`/`170ms`，消除底層重繪與 1px 步進，`1200×800@1.0×` `5.60ms → 0.43ms/幀`、`1.5×` `15.80ms → 3.52ms/幀`）；`ok/ui/qt/kit/surface.py` 的 `paint_ambient_shadow()` 預設 `smooth=False`（高 DPI 陰影快 `4.3×`）。
 
