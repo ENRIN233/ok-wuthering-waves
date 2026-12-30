@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.3-beta.4 (2026-12-30)
+- 工坊/彈窗/氣泡動效提速 `4.7×` 與角色程式碼頁漸入漸出精細調整測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`surface.py` 與 `popover.py` 為 `paint_ambient_shadow()` 新增 `opacity` 參數並固定快取鍵為滿值 `alpha`（陰影快取從 `0/16` 提升至 `15/1` 命中）；`dialogs.py` 與 `tab.py` 改用單次 `QPixmap` 快照與 `setMask` 繪製彈窗開合動畫並對工坊表格包裹 `setUpdatesEnabled(False)`（50 行工坊 16 幀由 `307.85ms` 降至 `65.23ms`）；`motion.py` 將漸變收斂為僅**進入**角色程式碼頁時使用對稱 `260ms smoothstep` 曲線，離開切回其他頁面保留原滑動動效。
+
 ## 4.0.3-beta.3 (2026-12-30)
 - 測試版更新偵測邏輯修復測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`pyappify/versions.py` 的 `is_greater_version()` 改為優先使用 `version_tag_key()`（支援 `alpha < beta < rc < release` 與序號），修復 `4.0.3-beta.2` 與 `4.0.3-beta.1` 比較失敗誤報「已是最新」問題；`ok/ui/qt/about/UpdateCard.py` 與 `ok/ui/qt/util/pyappify_startup.py` 優先使用 `ok.util.version.compare_versions()`，並於切換「檢查測試版本」開關時自動重新整理清單。
 

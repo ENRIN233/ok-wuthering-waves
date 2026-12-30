@@ -4,6 +4,12 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.3-beta.4 (2026-12-30)
+- 工坊/弹窗/气泡动效提速 `4.7×` 与角色代码页渐入渐出精细化调整测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **修复阴影 LRU 缓存 `100%` 击穿**（`ok/ui/qt/kit/surface.py`、`ok/ui/qt/kit/popover.py`）：`paint_ambient_shadow()` 新增 `opacity: float = 1.0` 参数，缓存键固定为满值 `alpha`、改用 `painter.setOpacity()` 淡入淡出（16 帧阴影缓存命中从 `0/16` 升至 `15/1`、`122.78ms → 49.59ms`；`Popover` 10 帧命中 `9/1`）。
+  - **`Dialog` 开合快照化与工坊表格防重排**（`ok/ui/qt/kit/dialogs.py`、`src/plugins/character_code/tab.py`）：开关动画期间以单次 `QPixmap` 快照 + `setMask` 替代每帧 `panel.move()` 重画重型子控件树，关闭切至 `SPRING_MICRO` 干脆收口并同步 spring 状态（50 行工坊 `Dialog` 16 帧总耗时从 `307.85ms / 19.24ms` 每帧降至 **`65.23ms / 4.08ms`** 每帧，快 **`4.7×`**）；`PolishedWorkshopDialog._update_table()` 包裹 `setUpdatesEnabled(False)` 避免批量改按钮时反复重排。
+  - **角色代码页渐入渐出精细化**（`ok/ui/qt/kit/motion.py`）：`_uses_fade()` 收敛为仅**进入** `transition_style == "fade"` 页面时启用，离开角色代码页切回其它页完整恢复原有滑动动效；曲线由过冲偏快的 `200ms ease-out cubic` 调整为对称 **`260ms smoothstep`**（`3t² − 2t³`，`130ms` 精确处于 `50%`），页内全部既有动效完整保留。
+
 ## 4.0.3-beta.3 (2026-12-30)
 - 测试版更新检测逻辑修复测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **修复预发布版本号比较失效**（`pyappify/versions.py`）：`is_greater_version()` 改为优先使用同文件已有的 `version_tag_key()`（支持 `alpha < beta < rc < release` 与 `.N` 序号，与启动器 Rust 规则一致），解决 `4.0.3-beta.2` 与 `4.0.3-beta.1` 因纯数字解析抛 `ValueError` 返回 `False`、导致界面误报「无可用更新」且更新按钮置灰的问题；非标准 tag 保留纯数字回退。

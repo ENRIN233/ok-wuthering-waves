@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.3-beta.4 (2026-12-30)
+- 工房/ダイアログ/ポップオーバー描画 `4.7×` 高速化＆キャラコードページ フェード微調整ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`surface.py`/`popover.py` で `paint_ambient_shadow()` に `opacity` 引数を追加しキャッシュキーを固定（16 フレームで `0/16 -> 15/1` ヒット）；`dialogs.py`/`tab.py` で開閉アニメーションを `QPixmap` スナップショット＋`setMask` 化しテーブル更新に `setUpdatesEnabled(False)` を適用（50 行工房 16 フレーム `307.85ms -> 65.23ms`）；`motion.py` はキャラコードページへの**進入時のみ**対称 `260ms smoothstep` クロスフェードとし、他ページへ戻る際は元のスライドを維持。
+
 ## 4.0.3-beta.3 (2026-12-30)
 - プレリリース版更新判定修正ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`pyappify/versions.py` の `is_greater_version()` を `version_tag_key()` 優先（`alpha < beta < rc < release` および番号対応）に変更し、`4.0.3-beta.2` と `4.0.3-beta.1` の比較失敗で「最新です」と誤表示される不具合を解消；`ok/ui/qt/about/UpdateCard.py` と `ok/ui/qt/util/pyappify_startup.py` も `ok.util.version.compare_versions()` を優先し、「テスト版を確認」切替時に自動再取得するように改善。
 

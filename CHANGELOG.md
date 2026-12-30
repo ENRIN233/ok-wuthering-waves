@@ -4,6 +4,12 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## 4.0.3-beta.4 (2026-12-30)
+- Workshop/Dialog/Popover animation speedup (4.7×) & refined enter-only Character Code crossfade (no release package built, appears in launcher under prerelease/test versions):
+  - **Fix 100% ambient-shadow LRU cache thrash** (`ok/ui/qt/kit/surface.py`, `ok/ui/qt/kit/popover.py`): added `opacity: float = 1.0` to `paint_ambient_shadow()` so the baked sprite cache key stays fixed at full theme `alpha` while fading via `painter.setOpacity()` (16-frame shadow hits improved from `0/16` to `15/1`, `122.78ms -> 49.59ms`; `Popover` 10-frame hits `9/1`).
+  - **Snapshot-based `Dialog` open/close & Workshop table batching** (`ok/ui/qt/kit/dialogs.py`, `src/plugins/character_code/tab.py`): replaced per-frame `self.panel.move()` on heavy dialog subtrees with one cached `QPixmap` snapshot while masking the live panel (`SPRING_MICRO` snappy close; 50-row workshop `Dialog` 16-frame cost reduced from `307.85ms / 19.24ms` per frame to `65.23ms / 4.08ms` per frame, **4.7× faster**); synced spring state on `_settle_enter()` / `_finish()`; wrapped `PolishedWorkshopDialog._update_table()` with `setUpdatesEnabled(False)`.
+  - **Refined enter-only smoothstep crossfade for Character Code page** (`ok/ui/qt/kit/motion.py`): scoped `_uses_fade()` strictly to **entering** `transition_style == "fade"` pages so leaving back to other pages preserves the original slide transition; tuned duration and curve from `200ms ease-out cubic` (too abrupt at `78.4%` by `80ms`) to symmetric `260ms smoothstep` (`3t² − 2t³`, `50%` at `130ms`). All internal `CharacterCodeTab` animations remain intact.
+
 ## 4.0.3-beta.3 (2026-12-30)
 - Prerelease/beta update-detection fix (no release package built, appears in launcher under prerelease/test versions):
   - **Fix prerelease version comparison** (`pyappify/versions.py`): `is_greater_version()` now uses `version_tag_key()` first (`alpha < beta < rc < release` and numeric suffixes), fixing `ValueError` on `4.0.3-beta.2` vs `4.0.3-beta.1` that caused test versions to appear equal ("no updates available", update button disabled); falls back to plain numeric comparison for non-tag formats.

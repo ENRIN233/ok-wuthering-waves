@@ -25,15 +25,15 @@ from ok.ui.qt.kit.theme import theme
 
 INDICATOR_DURATION = 160
 PAGE_DURATION = 160
-PAGE_FADE_DURATION = 200
+PAGE_FADE_DURATION = 260
 PAGE_DISTANCE = 14
 QWIDGETSIZE_MAX = (1 << 24) - 1
 
 
-def _ease_out_cubic(t: float) -> float:
-    """Monotonic zero-bounce easing curve for calm crossfades."""
-    inv = 1.0 - max(0.0, min(1.0, float(t)))
-    return 1.0 - inv * inv * inv
+def _ease_in_out_smooth(t: float) -> float:
+    """Symmetric zero-bounce smoothstep curve so crossfades visibly ease in and out."""
+    u = max(0.0, min(1.0, float(t)))
+    return u * u * (3.0 - 2.0 * u)
 
 
 class _PageFadeDriver:
@@ -73,7 +73,7 @@ class _PageFadeDriver:
         self._elapsed += max(0.0, dt)
         t = min(1.0, self._elapsed / self._duration)
         if self._on_update is not None:
-            self._on_update(_ease_out_cubic(t))
+            self._on_update(_ease_in_out_smooth(t))
         if t >= 1.0:
             self.stop()
             if self._on_rest is not None:
@@ -387,11 +387,10 @@ class AnimatedStackedWidget(QStackedWidget):
             owner=self,
         )
 
-    def _uses_fade(self, prev_page: QWidget | None, next_page: QWidget | None) -> bool:
-        return (
-            (prev_page is not None and prev_page.property("transition_style") == "fade")
-            or (next_page is not None and next_page.property("transition_style") == "fade")
-        )
+    def _uses_fade(self, _prev_page: QWidget | None, next_page: QWidget | None) -> bool:
+        # Only crossfade when entering a page marked with transition_style="fade";
+        # leaving it to other pages keeps their original slide transition intact.
+        return next_page is not None and next_page.property("transition_style") == "fade"
 
     def _can_transition_page(self, page: QWidget | None) -> bool:
         if page is None:

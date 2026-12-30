@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.3-beta.4 (2026-12-30)
+- 워크숍/다이얼로그/팝오버 애니메이션 `4.7×` 고속화 및 캐릭터 코드 페이지 페이드 세밀 조정 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `surface.py`/`popover.py`의 `paint_ambient_shadow()`에 `opacity` 인자를 추가해 그림자 캐시 키를 고정(`0/16 -> 15/1` 히트); `dialogs.py`/`tab.py`에서 열기/닫기 애니메이션을 단일 `QPixmap` 스냅샷+`setMask`로 전환하고 테이블에 `setUpdatesEnabled(False)` 적용(50행 워크숍 16프레임 `307.85ms -> 65.23ms`); `motion.py`는 캐릭터 코드 페이지 **진입 시에만** 대칭 `260ms smoothstep` 페이드를 적용하고 다른 페이지로 나갈 때는 기존 슬라이드를 유지.
+
 ## 4.0.3-beta.3 (2026-12-30)
 - 테스트 버전 업데이트 감지 수정 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `pyappify/versions.py`의 `is_greater_version()`이 `version_tag_key()`(`alpha < beta < rc < release` 및 번호)를 우선 사용하도록 수정해 `4.0.3-beta.2` vs `4.0.3-beta.1` 비교 실패로 최신 버전으로 오인되는 문제를 해결; `ok/ui/qt/about/UpdateCard.py` 및 `ok/ui/qt/util/pyappify_startup.py`도 `ok.util.version.compare_versions()`를 우선 사용하며, '테스트 버전 확인' 토글 시 목록을 즉시 다시 불러옵니다.
 

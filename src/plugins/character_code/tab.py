@@ -512,18 +512,22 @@ def _patch_dialogs():
             self._target_panel_y = self.panel.y()
 
         def _update_table(self):
-            super()._update_table()
-            for row in range(self.table.rowCount()):
-                holder = self.table.cellWidget(row, 5)
-                if holder is None:
-                    continue
-                if holder.layout() is not None:
-                    holder.layout().setContentsMargins(0, 2, 0, 2)
-                for btn in holder.findChildren(Button):
-                    btn.set_variant("tonal")
-                    btn.setFixedHeight(28)
-                    btn.setMinimumWidth(68)
-                    btn.setMaximumWidth(86)
+            self.table.setUpdatesEnabled(False)
+            try:
+                super()._update_table()
+                for row in range(self.table.rowCount()):
+                    holder = self.table.cellWidget(row, 5)
+                    if holder is None:
+                        continue
+                    if holder.layout() is not None:
+                        holder.layout().setContentsMargins(0, 2, 0, 2)
+                    for btn in holder.findChildren(Button):
+                        btn.set_variant("tonal")
+                        btn.setFixedHeight(28)
+                        btn.setMinimumWidth(68)
+                        btn.setMaximumWidth(86)
+            finally:
+                self.table.setUpdatesEnabled(True)
 
     _upstream.WorkshopDialog = PolishedWorkshopDialog
     _upstream._okww_dialogs_polished = True

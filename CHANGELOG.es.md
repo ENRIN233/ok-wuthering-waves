@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## 4.0.3-beta.4 (2026-12-30)
+- Beta de aceleración `4.7×` en taller/diálogos/popovers y ajuste del fundido cruzado en códigos de personaje (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `surface.py` y `popover.py` añaden `opacity` a `paint_ambient_shadow()` fijando la clave de caché en `alpha` completo (`0/16 -> 15/1` aciertos); `dialogs.py` y `tab.py` animan apertura/cierre con instantánea `QPixmap` + `setMask` y envuelven la tabla del taller con `setUpdatesEnabled(False)` (`307.85ms -> 65.23ms` en 16 fotogramas); `motion.py` limita el fundido `smoothstep` de `260ms` solo al **entrar** en la página de códigos de personaje, conservando el deslizamiento al salir.
+
 ## 4.0.3-beta.3 (2026-12-30)
 - Beta de corrección de detección de actualizaciones de prueba (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `is_greater_version()` en `pyappify/versions.py` ahora prioriza `version_tag_key()` (`alpha < beta < rc < release` y sufijos numéricos), corrigiendo el fallo al comparar `4.0.3-beta.2` vs `4.0.3-beta.1` que mostraba erróneamente «sin actualizaciones»; `ok/ui/qt/about/UpdateCard.py` y `ok/ui/qt/util/pyappify_startup.py` priorizan `ok.util.version.compare_versions()` y activan recarga automática al alternar «Comprobar versión de prueba».
 

@@ -53,7 +53,8 @@ class _FloatingShadow(QWidget):
             card_rect,
             self._radius,
             spread=20,
-            alpha=round(base_alpha * self._opacity),
+            alpha=base_alpha,
+            opacity=self._opacity,
             y_offset=6.0,
         )
 

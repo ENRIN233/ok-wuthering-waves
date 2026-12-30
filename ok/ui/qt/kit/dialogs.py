@@ -1,10 +1,10 @@
-from PySide6.QtCore import QEvent, QEventLoop, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtCore import QEvent, QEventLoop, QPoint, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPixmap, QRegion
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.labels import Label
-from ok.ui.qt.kit.spring import SPRING_SNAPPY, Spring
+from ok.ui.qt.kit.spring import SPRING_MICRO, SPRING_SNAPPY, Spring
 from ok.ui.qt.kit.surface import paint_ambient_shadow
 from ok.ui.qt.kit.theme import theme
 
@@ -58,6 +58,8 @@ class Dialog(QWidget):
         self._closing = False
         self._pending_result = None
         self._target_panel_y = 0
+        self._panel_snapshot: QPixmap | None = None
+        self._panel_masked = False
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
         self.panel = DialogPanel(self)
@@ -128,10 +130,53 @@ class Dialog(QWidget):
     def result(self) -> bool:
         return self._result
 
+    def _capture_panel_snapshot(self) -> QPixmap | None:
+        if self._panel_snapshot is not None and not self._panel_snapshot.isNull():
+            return self._panel_snapshot
+        size = self.panel.size()
+        if size.width() <= 0 or size.height() <= 0:
+            return None
+        dpr = max(1.0, float(self.devicePixelRatioF()))
+        pix = QPixmap(max(1, round(size.width() * dpr)), max(1, round(size.height() * dpr)))
+        pix.setDevicePixelRatio(dpr)
+        pix.fill(Qt.GlobalColor.transparent)
+        was_masked = self._panel_masked
+        if was_masked:
+            self.panel.clearMask()
+        try:
+            self.panel.render(pix, QPoint(0, 0), QRegion(0, 0, size.width(), size.height()),
+                              QWidget.RenderFlag.DrawWindowBackground | QWidget.RenderFlag.DrawChildren)
+        finally:
+            if was_masked:
+                self.panel.setMask(QRegion(-1, -1, 1, 1))
+        return pix if not pix.isNull() else None
+
+    def _begin_panel_snapshot(self) -> None:
+        pix = self._capture_panel_snapshot()
+        if pix is None:
+            return
+        self._panel_snapshot = pix
+        if not self._panel_masked:
+            self.panel.setMask(QRegion(-1, -1, 1, 1))
+            self._panel_masked = True
+
+    def _release_panel_snapshot(self) -> None:
+        self._panel_snapshot = None
+        if self._panel_masked:
+            self._panel_masked = False
+            try:
+                self.panel.clearMask()
+            except RuntimeError:
+                pass
+
+    def _anim_panel_y(self) -> int:
+        return round(self._target_panel_y + (1.0 - self._progress) * 10.0)
+
     def _step_enter(self, value: float) -> None:
         progress = max(0.0, min(1.2, float(value)))
         self._progress = progress
-        self.panel.move(self.panel.x(), round(self._target_panel_y + (1.0 - progress) * 12.0))
+        if self._panel_snapshot is None:
+            self.panel.move(self.panel.x(), self._anim_panel_y())
         self.update()
 
     def _settle_enter(self) -> None:
@@ -139,10 +184,13 @@ class Dialog(QWidget):
             self._finalize_close()
             return
         self._progress = 1.0
+        self._enter_spring.snap(1.0, notify=False)
+        self._release_panel_snapshot()
         self.panel.move(self.panel.x(), self._target_panel_y)
         self.update()
 
     def open(self) -> None:
+        from ok.ui.qt.kit.spring import should_skip_motion
         was_closing = self._closing
         self._result = False
         self.choice = None
@@ -154,6 +202,8 @@ class Dialog(QWidget):
             fixed = self.panel.minimumWidth()
             if fixed == self.panel.maximumWidth() and fixed > self._width:
                 self._width = fixed
+        if not was_closing:
+            self._release_panel_snapshot()
         self._fit()
         self._target_panel_y = self.panel.y()
         self.show()
@@ -162,7 +212,13 @@ class Dialog(QWidget):
             self.cancel_button.setFocus()
         else:
             self.ok_button.setFocus()
+        self._enter_spring.set_spec(SPRING_SNAPPY)
+        if should_skip_motion(self):
+            self._enter_spring.stop()
+            self._settle_enter()
+            return
         if not was_closing:
+            self._begin_panel_snapshot()
             self._enter_spring.snap(0.0, notify=False)
             self._step_enter(0.0)
         self._enter_spring.set_target(1.0)
@@ -195,6 +251,9 @@ class Dialog(QWidget):
             self._enter_spring.stop()
             self._finalize_close()
             return
+        self._begin_panel_snapshot()
+        self._enter_spring.snap(self._progress, notify=False)
+        self._enter_spring.set_spec(SPRING_MICRO)
         self._enter_spring.set_target(0.0)
         if not self._enter_spring.is_running() and self._closing:
             self._finalize_close()
@@ -204,6 +263,7 @@ class Dialog(QWidget):
         result = bool(self._pending_result)
         self._closing = False
         self._pending_result = None
+        self._release_panel_snapshot()
         self.hide()
         prev = self._prev_focus
         self._prev_focus = None
@@ -241,6 +301,8 @@ class Dialog(QWidget):
 
     def eventFilter(self, watched, event) -> bool:
         if watched is self.parentWidget() and event.type() == QEvent.Type.Resize and self.isVisible():
+            if self._panel_snapshot is not None:
+                self._release_panel_snapshot()
             self._fit()
         return False
 
@@ -288,16 +350,25 @@ class Dialog(QWidget):
         p = max(0.0, min(1.0, self._progress))
         scrim.setAlpha(round(scrim.alpha() * p))
         painter.fillRect(self.rect(), scrim)
-        if self.panel.isVisible():
-            shadow_alpha = round((112 if theme.is_dark() else 52) * p)
+        snap = self._panel_snapshot
+        if self.panel.isVisible() or (snap is not None and not snap.isNull()):
+            panel_rect = QRectF(self.panel.x(), self._anim_panel_y(), self.panel.width(), self.panel.height()) \
+                if snap is not None and not snap.isNull() else QRectF(self.panel.geometry())
+            base_alpha = 112 if theme.is_dark() else 52
             paint_ambient_shadow(
                 painter,
-                QRectF(self.panel.geometry()),
+                panel_rect,
                 16.0,
                 spread=26,
-                alpha=shadow_alpha,
+                alpha=base_alpha,
+                opacity=p,
                 y_offset=7.0,
             )
+            if snap is not None and not snap.isNull():
+                painter.save()
+                painter.setOpacity(p)
+                painter.drawPixmap(QPoint(round(panel_rect.x()), round(panel_rect.y())), snap)
+                painter.restore()
 
 
 def confirm(parent: QWidget, title: str, message: str = None, ok_text: str = None, danger: bool = False) -> bool:
