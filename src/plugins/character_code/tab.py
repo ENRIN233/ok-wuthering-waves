@@ -549,6 +549,7 @@ class CharacterCodeTab(_BuiltinTab):
         self._defer_diff = False
         self._diff_timer = None
         super().__init__()
+        self.setProperty("transition_style", "fade")
         self._diff_timer = QTimer(self)
         self._diff_timer.setSingleShot(True)
         self._diff_timer.setInterval(150)

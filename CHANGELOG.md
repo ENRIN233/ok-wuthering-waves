@@ -4,6 +4,11 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## 4.0.3-beta.2 (2026-12-30)
+- Floating map overlay OpenCV crash fix & zero-bounce crossfade for Character Code page (no release package built, appears in launcher under prerelease/test versions):
+  - **Floating map overlay startup crash fix** (`src/mapoverlay/look.py`): guarded missing `cv2.calcOpticalFlowPyrLK` and `cv2.OPTFLOW_USE_INITIAL_FLOW` under bundled `ok-opencv-minimal 5.1.0` (`HAS_OPTFLOW` flag). Fixes immediate `AttributeError` crash on startup (4× restart loop); map overlay, 8 preloaded routes, route workshop, and `Alt+J` all work normally, while the experimental default-off in-game cursor degrades cleanly to yaw-only (`sure=False`) without pitch optical flow.
+  - **Character Code page zero-bounce crossfade** (`ok/ui/qt/kit/motion.py`, `src/plugins/character_code/tab.py`): replaced the `14px` vertical spring slide on `CharacterCodeTab` (`transition_style = "fade"`) with a monotonic `200ms` `ease-out cubic` opaque dual-`QPixmap` crossfade driven by the shared `frame_clock` (zero bounce, zero overshoot, zero black flash, zero `QGraphicsOpacityEffect`, zero mid-flight reflow/repaint, interruptible via `capture_current()`). Other pages keep the existing slide transition.
+
 ## 4.0.3-beta.1 (2026-12-30)
 - Dual-upstream sync beta (`okww v4.0.2 → v4.0.3`, `ok-script 3.0.35 → 3.0.37`, `coco-ww v4.0.11 → v4.0.15`) + local P1/P2/P3 log fixes (no release package built, appears in launcher under prerelease/test versions):
   - **`ok-script 3.0.35 → 3.0.37` (3-way delta across 12 `ok/` files)**: WGC silent-session reopen & SDR HDR-fallback skip (`#170`); decoupled ADB refresh & `request_close_captured_window()` (`#174`); explicit exit code on one-time task errors (`#177`); child-session agent retry on connected desktop & `AGENT_TIMEOUT_SECONDS=300` (`#178`, keeping Apple-design `child_session_tab`); browser pointer-lock mode & stepped moves (`#159`, keeping WebRTC backoff & `back()` `down_time=0.08`); `editor_factory` / `on_form_ready()` hooks (`#168`, keeping `optionChip`/`keycapEdit`).

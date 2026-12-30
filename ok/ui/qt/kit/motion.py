@@ -18,14 +18,68 @@ from ok.ui.qt.kit.spring import (
     RectSpring,
     Spring,
     SpringSpec,
+    frame_clock,
     should_skip_motion,
 )
 from ok.ui.qt.kit.theme import theme
 
 INDICATOR_DURATION = 160
 PAGE_DURATION = 160
+PAGE_FADE_DURATION = 200
 PAGE_DISTANCE = 14
 QWIDGETSIZE_MAX = (1 << 24) - 1
+
+
+def _ease_out_cubic(t: float) -> float:
+    """Monotonic zero-bounce easing curve for calm crossfades."""
+    inv = 1.0 - max(0.0, min(1.0, float(t)))
+    return 1.0 - inv * inv * inv
+
+
+class _PageFadeDriver:
+    """Elapsed-time fade driver on the shared ``frame_clock`` (zero bounce, zero idle CPU)."""
+
+    def __init__(self, duration_ms: int, on_update, on_rest, owner: QWidget):
+        self._duration = max(0.001, duration_ms / 1000.0)
+        self._elapsed = 0.0
+        self._on_update = on_update
+        self._on_rest = on_rest
+        self._owner = owner
+        self._running = False
+
+    def is_running(self) -> bool:
+        return self._running
+
+    def start(self, *, duration_ms: int | None = None) -> None:
+        if duration_ms is not None:
+            self._duration = max(0.001, duration_ms / 1000.0)
+        self._elapsed = 0.0
+        self._running = True
+        frame_clock.add(self)
+
+    def stop(self) -> None:
+        if self._running:
+            self._running = False
+            frame_clock.remove(self)
+
+    def _advance(self, dt: float) -> bool:
+        if not self._running:
+            return False
+        if not shiboken6.isValid(self._owner) or should_skip_motion(self._owner):
+            self.stop()
+            if shiboken6.isValid(self._owner) and self._on_rest is not None:
+                self._on_rest()
+            return False
+        self._elapsed += max(0.0, dt)
+        t = min(1.0, self._elapsed / self._duration)
+        if self._on_update is not None:
+            self._on_update(_ease_out_cubic(t))
+        if t >= 1.0:
+            self.stop()
+            if self._on_rest is not None:
+                self._on_rest()
+            return False
+        return True
 
 
 def _spec_for_duration(duration_ms: int, default: SpringSpec = SPRING_FLUID) -> SpringSpec:
@@ -178,11 +232,13 @@ def paint_rounded(widget: QWidget, rect: QRectF, radius: float, fill, border=Non
 
 
 class _PageSlideOverlay(QWidget):
-    """Mouse-transparent cached snapshot overlay for glitch-free page slides."""
+    """Mouse-transparent cached snapshot overlay for glitch-free slides and crossfades."""
 
     def __init__(self, parent: QWidget):
         super().__init__(parent)
         self._pixmap: QPixmap | None = None
+        self._out_pixmap: QPixmap | None = None
+        self._fade_progress = 1.0
         self._dx = 0
         self._dy = 0
         self._clip_radius = 0.0
@@ -191,9 +247,25 @@ class _PageSlideOverlay(QWidget):
         self.hide()
 
     def set_snapshot(self, pixmap: QPixmap, rect: QRect, dx: int, dy: int, clip_radius: float = 0.0) -> None:
+        self._out_pixmap = None
+        self._fade_progress = 1.0
         self._pixmap = pixmap
         self._dx = dx
         self._dy = dy
+        self._clip_radius = clip_radius
+        if self.geometry() != rect:
+            self.setGeometry(rect)
+        self.show()
+        self.raise_()
+        self.update()
+
+    def set_crossfade(self, out_pixmap: QPixmap, in_pixmap: QPixmap, rect: QRect,
+                      clip_radius: float = 0.0) -> None:
+        self._out_pixmap = out_pixmap
+        self._pixmap = in_pixmap
+        self._fade_progress = 0.0
+        self._dx = 0
+        self._dy = 0
         self._clip_radius = clip_radius
         if self.geometry() != rect:
             self.setGeometry(rect)
@@ -208,8 +280,33 @@ class _PageSlideOverlay(QWidget):
         self._dy = dy
         self.update()
 
+    def set_fade_progress(self, progress: float) -> None:
+        clamped = max(0.0, min(1.0, float(progress)))
+        if abs(clamped - self._fade_progress) < 0.002 and clamped not in (0.0, 1.0):
+            return
+        self._fade_progress = clamped
+        self.update()
+
+    def capture_current(self, size: QSize) -> QPixmap | None:
+        """Composite the currently visible overlay frame into one opaque snapshot for mid-flight interrupts."""
+        if self._pixmap is None or self._pixmap.isNull() or size.width() <= 0 or size.height() <= 0:
+            return None
+        dpr = max(1.0, float(self.devicePixelRatioF()))
+        pix = QPixmap(max(1, round(size.width() * dpr)), max(1, round(size.height() * dpr)))
+        pix.setDevicePixelRatio(dpr)
+        pix.fill(theme.color("window"))
+        painter = QPainter(pix)
+        if self._out_pixmap is not None and not self._out_pixmap.isNull():
+            painter.drawPixmap(QPoint(0, 0), self._out_pixmap)
+            painter.setOpacity(self._fade_progress)
+        painter.drawPixmap(QPoint(self._dx, self._dy), self._pixmap)
+        painter.end()
+        return pix
+
     def clear_snapshot(self) -> None:
         self._pixmap = None
+        self._out_pixmap = None
+        self._fade_progress = 1.0
         self._dx = 0
         self._dy = 0
         self.hide()
@@ -224,10 +321,16 @@ class _PageSlideOverlay(QWidget):
             path = QPainterPath()
             path.addRoundedRect(QRectF(0.0, 0.0, self.width() + r * 2.0, self.height() + r * 2.0), r, r)
             painter.setClipPath(path)
-        painter.drawPixmap(QPoint(self._dx, self._dy), pix)
+        out_pix = self._out_pixmap
+        if out_pix is not None and not out_pix.isNull():
+            painter.drawPixmap(QPoint(0, 0), out_pix)
+            painter.setOpacity(self._fade_progress)
+            painter.drawPixmap(QPoint(0, 0), pix)
+        else:
+            painter.drawPixmap(QPoint(self._dx, self._dy), pix)
 
 
-def _snapshot_widget_transparent(page: QWidget, size: QSize) -> QPixmap | None:
+def _snapshot_widget_transparent(page: QWidget, size: QSize, *, fill: QColor | None = None) -> QPixmap | None:
     """Capture ``page`` without leaking OS dark QPalette.Window (#1e1e1e) on transparent roots."""
     w, h = size.width(), size.height()
     if w <= 0 or h <= 0:
@@ -235,7 +338,7 @@ def _snapshot_widget_transparent(page: QWidget, size: QSize) -> QPixmap | None:
     dpr = max(1.0, float(page.devicePixelRatioF()))
     pix = QPixmap(max(1, round(w * dpr)), max(1, round(h * dpr)))
     pix.setDevicePixelRatio(dpr)
-    pix.fill(Qt.GlobalColor.transparent)
+    pix.fill(fill if fill is not None else Qt.GlobalColor.transparent)
     has_own_bg = (
         isinstance(page, (QFrame, QAbstractScrollArea))
         or page.autoFillBackground()
@@ -277,6 +380,33 @@ class AnimatedStackedWidget(QStackedWidget):
             on_rest=self._settle,
             owner=self,
         )
+        self._fade = _PageFadeDriver(
+            PAGE_FADE_DURATION,
+            on_update=self._step_fade,
+            on_rest=self._settle,
+            owner=self,
+        )
+
+    def _uses_fade(self, prev_page: QWidget | None, next_page: QWidget | None) -> bool:
+        return (
+            (prev_page is not None and prev_page.property("transition_style") == "fade")
+            or (next_page is not None and next_page.property("transition_style") == "fade")
+        )
+
+    def _can_transition_page(self, page: QWidget | None) -> bool:
+        if page is None:
+            return False
+        return (
+            page.graphicsEffect() is None
+            and not page.property("skip_transition")
+            and not page.testAttribute(Qt.WidgetAttribute.WA_NativeWindow)
+        )
+
+    def _clip_radius(self) -> float:
+        parent = self.parentWidget()
+        return float(getattr(parent, "RADIUS", 0.0)) if (
+            parent is not None and type(parent).__name__ == "ContentLayer"
+        ) else 0.0
 
     def setCurrentWidget(self, widget) -> None:
         index = self.indexOf(widget)
@@ -288,26 +418,73 @@ class AnimatedStackedWidget(QStackedWidget):
         if index == previous or not 0 <= index < self.count():
             super().setCurrentIndex(index)
             return
+        prev_page = self.widget(previous) if previous >= 0 else None
+        next_page = self.widget(index)
+        use_fade = self._uses_fade(prev_page, next_page)
+        out_pix = None
+        rect = self.contentsRect()
+        if (use_fade and previous >= 0 and self._duration > 0 and not should_skip_motion(self)
+                and self._can_transition_page(prev_page) and self._can_transition_page(next_page)
+                and rect.width() > 0 and rect.height() > 0):
+            if self.is_animating():
+                out_pix = self._overlay.capture_current(rect.size())
+            else:
+                out_pix = _snapshot_widget_transparent(prev_page, rect.size(), fill=theme.color("window"))
         carry_vel = self._spring.velocity if self._spring.is_running() else 0.0
         self._settle_page_only()
         super().setCurrentIndex(index)
         if previous >= 0:
-            horizontal = self._orientation == Qt.Orientation.Horizontal
-            sign = -1 if horizontal and index < previous else 1
-            self._enter(sign, carry_vel=carry_vel)
+            if use_fade:
+                if out_pix is not None:
+                    self._enter_crossfade(out_pix, rect)
+            else:
+                horizontal = self._orientation == Qt.Orientation.Horizontal
+                sign = -1 if horizontal and index < previous else 1
+                self._enter(sign, carry_vel=carry_vel)
 
     def animate_current(self) -> None:
         """Play the entrance of the current page again, e.g. once a LazyPage has finished building."""
         self._settle_page_only()
+        page = self.currentWidget()
+        if self._uses_fade(None, page):
+            rect = self.contentsRect()
+            if (self._duration > 0 and not should_skip_motion(self)
+                    and self._can_transition_page(page) and rect.width() > 0 and rect.height() > 0):
+                bg_pix = QPixmap(max(1, round(rect.width() * max(1.0, float(self.devicePixelRatioF())))),
+                                 max(1, round(rect.height() * max(1.0, float(self.devicePixelRatioF())))))
+                bg_pix.setDevicePixelRatio(max(1.0, float(self.devicePixelRatioF())))
+                bg_pix.fill(theme.color("window"))
+                self._enter_crossfade(bg_pix, rect)
+            return
         self._enter(self._sign)
+
+    def _enter_crossfade(self, out_pix: QPixmap, rect: QRect) -> None:
+        page = self.currentWidget()
+        if not self._can_transition_page(page) or should_skip_motion(self):
+            return
+        if rect.width() <= 0 or rect.height() <= 0:
+            return
+        if page.size() != rect.size():
+            page.resize(rect.size())
+        lay = page.layout()
+        if lay is not None:
+            lay.activate()
+        in_pix = _snapshot_widget_transparent(page, rect.size(), fill=theme.color("window"))
+        if in_pix is None:
+            return
+        self._page = page
+        self._masked_page = page
+        page.setMask(QRegion(-1, -1, 1, 1))
+        self._overlay.set_crossfade(out_pix, in_pix, rect, clip_radius=self._clip_radius())
+        if self._page is not page:
+            return
+        self._fade.start(duration_ms=PAGE_FADE_DURATION)
 
     def _enter(self, sign: int, carry_vel: float = 0.0) -> None:
         page = self.currentWidget()
         if page is None or self._duration <= 0 or should_skip_motion(self):
             return
-        if (page.graphicsEffect() is not None
-                or page.property("skip_transition")
-                or page.testAttribute(Qt.WidgetAttribute.WA_NativeWindow)):
+        if not self._can_transition_page(page):
             return  # never disturb custom effects or native child HWNDs
         rect = self.contentsRect()
         if rect.width() <= 0 or rect.height() <= 0:
@@ -320,10 +497,7 @@ class AnimatedStackedWidget(QStackedWidget):
         pix = _snapshot_widget_transparent(page, rect.size())
         if pix is None:
             return
-        parent = self.parentWidget()
-        clip_r = float(getattr(parent, "RADIUS", 0.0)) if (
-            parent is not None and type(parent).__name__ == "ContentLayer"
-        ) else 0.0
+        clip_r = self._clip_radius()
         self._sign = sign
         self._base_pos = rect.topLeft()
         self._page = page
@@ -343,7 +517,7 @@ class AnimatedStackedWidget(QStackedWidget):
         self._spring.set_target(0.0, velocity=blended_vel)
 
     def is_animating(self) -> bool:
-        return self._page is not None and self._spring.is_running()
+        return self._page is not None and (self._spring.is_running() or self._fade.is_running())
 
     def _step_offset(self, offset_val: float) -> None:
         if self._page is None:
@@ -354,10 +528,16 @@ class AnimatedStackedWidget(QStackedWidget):
         else:
             self._overlay.set_offset(0, offset)
 
+    def _step_fade(self, progress: float) -> None:
+        if self._page is None:
+            return
+        self._overlay.set_fade_progress(progress)
+
     def _settle_page_only(self) -> None:
         page, self._page = self._page, None
         masked, self._masked_page = self._masked_page, None
         self._spring.stop()
+        self._fade.stop()
         self._overlay.clear_snapshot()
         target = masked if masked is not None else page
         if target is None:

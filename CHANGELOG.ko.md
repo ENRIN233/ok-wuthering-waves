@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.3-beta.2 (2026-12-30)
+- 플로팅 대지도 경량 OpenCV 크래시 수정 및 캐릭터 코드 페이지 무탄성 크로스페이드 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `src/mapoverlay/look.py`에 `HAS_OPTFLOW` 가드를 추가해 `ok-opencv-minimal 5.1.0`에 없는 `OPTFLOW_USE_INITIAL_FLOW`/`calcOpticalFlowPyrLK` 시작 크래시 해결(대지도 본체·기본 8개 경로·워크숍 정상, 기본 꺼짐 화면 커서는 좌우 방향만 표시로 안전 강등); `ok/ui/qt/kit/motion.py` 및 `src/plugins/character_code/tab.py`에서 캐릭터 코드 페이지 전환을 `200ms` `ease-out cubic` 불투명 이중 `QPixmap` 크로스페이드(무탄성·깜빡임/QGraphicsOpacityEffect 없음·중단 가능)로 교체.
+
 ## 4.0.3-beta.1 (2026-12-30)
 - 듀얼 업스트림 델타 동기화(`okww v4.0.2 → v4.0.3`, `ok-script 3.0.35 → 3.0.37`, `coco-ww v4.0.11 → v4.0.15`) 및 로컬 P1/P2/P3 로그 수정 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `ok-script 3.0.37`(WGC 재오픈/SDR HDR 생략, ADB 분리, 명시적 종료 코드, 자식 세션 재시도, `pointer_lock_mode`, `editor_factory`/`on_form_ready()`)을 `ESC 80ms` 및 Apple-design UI 유지 하에 병합; `okww v4.0.3` 수정 7건과 `MainQuestTask`, `boss_picker`/`TargetEditor`, `guide_targets`, `standard_fusion`, `cloud_restart`, `Mouse Lock Mode`, 5개 언어 `i18n` 증분 추가; `coco-ww v4.0.15`의 S3 매트릭스 대응, 경기장 내 '재도전' 오클릭 방지, 4C 비경 재시작, 플로팅 대지도/경로 워크숍(`mouse.py`를 `src.plugins.axis_recorder`로 어댑트), `_drop_wheel_filter()` 및 로컬 비경 탈출 가드/`is_con_full` 경고 스로틀/`matrix_cards.py` 파싱 수정을 통합.
 

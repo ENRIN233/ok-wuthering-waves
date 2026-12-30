@@ -4,6 +4,11 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.3-beta.2 (2026-12-30)
+- 悬浮大地图精简版 OpenCV 闪退修复 & 角色代码页无弹性交叉渐变测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **修复悬浮大地图启动即崩**（`src/mapoverlay/look.py`）：内置精简版 `ok-opencv-minimal 5.1.0` 不含光流模块（`cv2.OPTFLOW_USE_INITIAL_FLOW` / `cv2.calcOpticalFlowPyrLK`），新增 `HAS_OPTFLOW` 安全探测并在缺失时跳过光流跟踪（修复连续 4 次 `AttributeError` 闪退）。悬浮大地图主体、8 条预装路线、路线工坊与 `Alt+J` 完全恢复正常；默认关闭的测试功能「画面里的光标」自动降级为仅指左右方向（`sure=False`）。
+  - **角色代码页无弹性渐变动效**（`ok/ui/qt/kit/motion.py`、`src/plugins/character_code/tab.py`）：为内容较多的「角色代码」页启用 `transition_style = "fade"`，以 `200ms` 单调 `ease-out cubic` 不透明双层 `QPixmap` 快照交叉渐变（复用全局 `frame_clock`，零弹性、零闪黑、零透底发灰、零 `QGraphicsOpacityEffect`、动画期零重排重绘、支持中途打断续接）替代原 `14px` 垂直弹性位移；其余页面保留原动效不变。
+
 ## 4.0.3-beta.1 (2026-12-30)
 - 双上游全量增量同步（`okww v4.0.2 → v4.0.3`、`ok-script 3.0.35 → 3.0.37`、`coco-ww v4.0.11 → v4.0.15`）+ 本地 P1/P2/P3 日志修复测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **`ok-script 3.0.35 → 3.0.37`（12 个 `ok/` 文件三方精确合并）**：WGC 静默会话重开与 SDR 跳过 HDR 回退（`#170`）；ADB 刷新失败与 PC/浏览器发现解耦及 `request_close_captured_window()`（`#174`）；一次性任务报错尊重显式退出（`#177`）；子会话桌面已连接时重试拉起 agent 与 `AGENT_TIMEOUT_SECONDS=300`（`#178`，保留 Apple-design `child_session_tab`）；浏览器指针锁定模式与分步移动（`#159`，保留 WebRTC 退避日志与 `back()` `down_time=0.08`）；自定义配置编辑器 `editor_factory`/`on_form_ready()`（`#168`，保留 `optionChip`/`keycapEdit`）。

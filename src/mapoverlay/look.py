@@ -40,7 +40,13 @@ def _mask():
 
 MASK = _mask()
 _even = cv2.createCLAHE(3.0, (12, 8))  # 夜里、阴影里也要有点可跟
-_flow = {'winSize': (17, 17), 'maxLevel': 2, 'criteria': (3, 12, .02), 'flags': cv2.OPTFLOW_USE_INITIAL_FLOW}
+# ok-opencv-minimal 不含光流模块；缺失时安全降级（仅用小地图扇形读朝向，不影响悬浮大地图主体）。
+HAS_OPTFLOW = hasattr(cv2, 'calcOpticalFlowPyrLK') and hasattr(cv2, 'OPTFLOW_USE_INITIAL_FLOW')
+_flow = (
+    {'winSize': (17, 17), 'maxLevel': 2, 'criteria': (3, 12, .02), 'flags': cv2.OPTFLOW_USE_INITIAL_FLOW}
+    if HAS_OPTFLOW
+    else None
+)
 
 
 def shrink(pixels):
@@ -79,8 +85,8 @@ def _expected(points, before, after, moved):
 
 def _follow(before, after, points, expected):
     """(跑到哪, 跟上没有); 倒着能跟回原处才算。"""
-    if not len(points):
-        return points, np.zeros(0, bool)
+    if not len(points) or not HAS_OPTFLOW:
+        return points, np.zeros(len(points), bool)
     found, good, error = cv2.calcOpticalFlowPyrLK(before, after, points[:, None], expected[:, None].copy(), **_flow)
     back, returned, _ = cv2.calcOpticalFlowPyrLK(after, before, found, points[:, None].copy(), **_flow)
     found, good = found[:, 0], (good[:, 0] > 0) & (returned[:, 0] > 0) & (error[:, 0] < 25)

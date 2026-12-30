@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.3-beta.2 (2026-12-30)
+- フローティングマップの軽量 OpenCV クラッシュ修正＆キャラコードページのバウンスなしクロスフェード ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`src/mapoverlay/look.py` に `HAS_OPTFLOW` 判定を追加し、`ok-opencv-minimal 5.1.0` で欠落している `OPTFLOW_USE_INITIAL_FLOW`/`calcOpticalFlowPyrLK` による起動クラッシュを解消（マップ本体・8 本の同梱ルート・工房は正常動作、既定オフの画面カーソルは左右方向のみへ安全降格）；`ok/ui/qt/kit/motion.py` と `src/plugins/character_code/tab.py` でキャラコードページの切替を `200ms` `ease-out cubic` 不透明 2 層 `QPixmap` クロスフェード（バウンス・黒フラッシュ・`QGraphicsOpacityEffect` なし、割り込み対応）へ変更。
+
 ## 4.0.3-beta.1 (2026-12-30)
 - デュアル上流デルタ同期（`okww v4.0.2 → v4.0.3`、`ok-script 3.0.35 → 3.0.37`、`coco-ww v4.0.11 → v4.0.15`）＆ローカル P1/P2/P3 ログ修正ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`ok-script 3.0.37`（WGC 再開・HDR フォールバック抑止、ADB 分離、明示終了コード、子セッション再試行、`pointer_lock_mode`、`editor_factory`/`on_form_ready()`）を `ESC 80ms`・Apple-design UI を維持したまま適用；`okww v4.0.3` の 7 修正および `MainQuestTask`・`boss_picker`/`TargetEditor`・`guide_targets`・`standard_fusion`・`cloud_restart`・`Mouse Lock Mode`・5 言語 `i18n` 差分を統合；`coco-ww v4.0.15` の S3 マトリックス対応・会場内「再挑戦」誤クリック防止・4C 秘境リスタート・フローティングマップ＆ルート工房（`mouse.py` を `src.plugins.axis_recorder` に適合）・`_drop_wheel_filter()` を収録し、ローカルの秘境離脱ガード・`is_con_full` 警告間引き・`matrix_cards.py` 解析修正を維持。
 

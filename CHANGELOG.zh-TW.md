@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.3-beta.2 (2026-12-30)
+- 懸浮大地圖精簡版 OpenCV 閃退修復與角色程式碼頁無彈性交叉漸變測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`src/mapoverlay/look.py` 新增 `HAS_OPTFLOW` 偵測，避免 `ok-opencv-minimal 5.1.0` 缺少 `OPTFLOW_USE_INITIAL_FLOW`/`calcOpticalFlowPyrLK` 造成啟動即崩（懸浮地圖本體、8 條預裝路線與工坊恢復正常，預設關閉的畫面游標降級為僅指左右）；`ok/ui/qt/kit/motion.py` 與 `src/plugins/character_code/tab.py` 將角色程式碼頁切換改為 `200ms` `ease-out cubic` 不透明雙層 `QPixmap` 交叉漸變（無彈性、零閃黑、無 `QGraphicsOpacityEffect`、可中斷），其餘頁面保留原滑入動效。
+
 ## 4.0.3-beta.1 (2026-12-30)
 - 雙上游全量增量同步（`okww v4.0.2 → v4.0.3`、`ok-script 3.0.35 → 3.0.37`、`coco-ww v4.0.11 → v4.0.15`）+ 本地 P1/P2/P3 日誌修復測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：整合 `ok-script 3.0.37`（WGC 重開與 SDR 跳過 HDR、ADB 解耦、顯式結束碼、子會話已連線重試、`pointer_lock_mode` 與 `editor_factory`/`on_form_ready()`，保留 `ESC 80ms` 與 Apple-design UI）；整合 `okww v4.0.3`（`GardenTask`/`CultivationTask`/`DailyTask`/`BaseWWTask`/`TacetTask` `[1,4,5,5,7]`/`ChangeEchoTask`/`EnhanceEchoTask` 修復，新增 `MainQuestTask`、`boss_picker`/`TargetEditor`、`guide_targets`/`GuideTargetPicker`、`standard_fusion`、`cloud_restart`、`Mouse Lock Mode` 及 5 語系 `i18n` 增量）；整合 `coco-ww v4.0.15`（自動矩陣 S3 圓頭像與金箭頭強化、`TowerTask`/`WastesTask` 場地防誤點「重新挑戰」、4C 副本重開、懸浮大地圖與路線工坊/測試中游標、`_drop_wheel_filter()`）；並保留本地秘境離境守衛、`is_con_full` `5.0s` 節流、`matrix_cards.py` 海維夏詞條與錯字修正。
 

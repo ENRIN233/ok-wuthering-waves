@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## 4.0.3-beta.2 (2026-12-30)
+- Beta de corrección del cierre del mapa flotante con OpenCV mínimo y fundido cruzado sin rebote en la página de códigos de personaje (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `src/mapoverlay/look.py` añade `HAS_OPTFLOW` para evitar el `AttributeError` por ausencia de `OPTFLOW_USE_INITIAL_FLOW`/`calcOpticalFlowPyrLK` en `ok-opencv-minimal 5.1.0` (mapa, 8 rutas integradas y taller operativos; cursor experimental desactivado por defecto degradado a solo dirección horizontal); `ok/ui/qt/kit/motion.py` y `src/plugins/character_code/tab.py` sustituyen el deslizamiento elástico de `14px` por un fundido cruzado opaco de `200ms` (`ease-out cubic`, doble `QPixmap`, sin rebote, sin parpadeo negro, sin `QGraphicsOpacityEffect` e interrumpible).
+
 ## 4.0.3-beta.1 (2026-12-30)
 - Beta de sincronización delta dual (`okww v4.0.2 → v4.0.3`, `ok-script 3.0.35 → 3.0.37`, `coco-ww v4.0.11 → v4.0.15`) y correcciones locales P1/P2/P3 (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): integra `ok-script 3.0.37` (reapertura WGC y omisión HDR en SDR, desacople ADB, código de salida explícito, reintento en sesión hija, `pointer_lock_mode`, `editor_factory`/`on_form_ready()`, conservando `ESC 80ms` y UI Apple-design); `okww v4.0.3` (7 correcciones, `MainQuestTask`, `boss_picker`/`TargetEditor`, `guide_targets`, `standard_fusion`, `cloud_restart`, `Mouse Lock Mode` e `i18n` incremental en 5 idiomas); `coco-ww v4.0.15` (adaptación S3 de Matriz, protección anti-reintento en arena, reinicio en dominio 4C, mapa flotante + taller de rutas adaptado a `src.plugins.axis_recorder` y `_drop_wheel_filter()`); y conserva la salida de dominio en `TowerTask`, límite de `5.0s` en `is_con_full`, `matrix_cards.py` y corrección tipográfica en `zh_CN`.
 
