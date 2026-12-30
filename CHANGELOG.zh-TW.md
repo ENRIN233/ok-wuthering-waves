@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## v4.0.2 (2026-12-30)
+- 正式版發布：彙總 `4.0.2-beta.1` 並整合角色程式碼工坊崩潰修復、陣亡隊友切換備援與內建莫寧補協奏最佳化（觸發 GitHub Actions CI 建置可攜包）：`src/gui/CharacterCodeTab.py` 補回缺失的 `import threading`，修復 `_open_workshop()`（避免工坊按鈕永久停用）與 `_import_workshop_code()` 的 `NameError`；`src/task/BaseCombatTask.py` 新增 `_is_char_portrait_dead()`（取 `box_char_{i+1}` 內圈，`mean_chroma < 4.0 and p90 < 6.0`），切換目標逾 `2.0s` 且連續 `2` 幀純灰時自動改切其他存活隊友（僅剩自己時就地繼續戰鬥）並為 `wait_switch()` 補齊 `10s` 逾時保護；`src/char/Mornye.py` 於空中 `2s` 補協奏迴圈優先釋放 `R` 並避開擊飛後補放聲骸；另整合 `4.0.2-beta.1` 之雲端 `ESC` `80ms`、終端 `X` 關閉備援、去 `Alt` 開指南、`wait_book()` 門檻 `0.5`、消除 `too many 2` 洗版與 `TacetTask` 重試。
+
 ## 4.0.2-beta.1 (2026-12-30)
 - 雲端遊戲 `ESC` / `F2` / 無音區分頁點擊可靠性與 `too many` 洗版修復測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：重寫 `BrowserInteraction.back()` 為 `down_time=0.08`（避免 WebRTC 幀邊界吞掉 `ESC`）；`BaseWWTask.py` 新增終端選單右上角 `X` 關閉兜底（`(0.942, 0.058)`，上限 `2` 次）解決 `claim_mail()` 後 `ESC` 關不掉逾時問題、`_diagnose_main_hud()` 雲端改輸出 `mode=browser browser_hwnd=<hwnd>`、`use_stamina()` 修正剩餘體力日誌；`openF2Book()` 雲端改用 `80ms` 按鍵與回應等待並在未開啟時改走 `_open_book_from_terminal()`（去除 `Alt+Click` 滯留問題）、PC 端對齊時序與 `(0.7745, 0.0471)`、`wait_book()` 門檻提至 `0.5`；新增 `_find_best_feature()` 消除多別名 `too many 2` 洗版；`TacetTask.py` 體力首檢 `2.5s` 失敗即重按 `gray_book_boss`（備援座標改為 `(0.04, 0.297)`）。
 

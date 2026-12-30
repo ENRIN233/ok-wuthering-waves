@@ -4,6 +4,13 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v4.0.2 (2026-12-30)
+- 正式版发布：汇总 `4.0.2-beta.1` 并合入角色代码工坊崩溃修复、阵亡队友切换兜底与内置莫宁补协奏优化（触发 GitHub Actions CI 构建便携包）：
+  - **修复角色代码页「工坊」必现崩溃**（`src/gui/CharacterCodeTab.py`）：补回缺失的 `import threading`，消除 `_open_workshop()`（原异常还会导致工坊按钮永久置灰）与 `_import_workshop_code()` 的 `NameError` 崩溃。
+  - **阵亡队友切换自动兜底**（`src/task/BaseCombatTask.py`）：新增 `_is_char_portrait_dead()` 读取 `box_char_{i+1}` 内圈（`25%–75% × 28%–72%`，跨 1080p/2K/4K 自适应，经 24 个实拍槽位零误判校准），以 `mean_chroma < 4.0 and p90 < 6.0` 识别阵亡纯灰头像。在 `switch_next_char()` 中仅当目标超过 `2.0s` 未切出且连续 `2` 帧纯灰时自动改切其余存活队友（全队只剩当前角色时就地继续战斗），不再干等 `10s` 崩成 `failed switch chars`；同时为 `if switch_to.wait_switch():` 分支补齐 `10s` 超时保护。
+  - **内置莫宁补协奏循环优先放 `R`**（`src/char/Mornye.py`）：在空中重击后的 `2s` 补协奏循环中补上 `self.check_combat()` 与 `self.click_liberation()` 优先释放，并在已满协奏或被击飞时跳过补放 `click_echo(duration=0.2)`。
+  - **汇总 `4.0.2-beta.1`**：浏览器 `BrowserInteraction.back()` `80ms` `ESC` 防云游戏吞键、终端菜单右上角 `X` 关闭兜底（`(0.942, 0.058)`，上限 `2` 次）、云游戏 `mode=browser` 诊断日志、云游戏 `openF2Book()` 去 `Alt` 改走终端 OCR `索拉指南`、`wait_book()` 阈值 `0.3 -> 0.5`、`_find_best_feature()` 消除多别名 `too many 2` 刷屏、`TacetTask` 侧边栏漏点重试（兜底 `(0.04, 0.297)`）与 `use_stamina()` 日志明确化。
+
 ## 4.0.2-beta.1 (2026-12-30)
 - 云游戏 `ESC` / `F2` / 无音区标签点击可靠性与 `too many` 刷屏修复测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **延长浏览器 `ESC` 按键时长**（`ok/device/interaction_methods/browser.py`）：重写 `BrowserInteraction.back()` 为 `down_time=0.08`（由 `20ms` 拉长至 `80ms`），避免 WebRTC 云游戏帧边界吞掉 `ESC`（战斗热键保持 `20ms`）。

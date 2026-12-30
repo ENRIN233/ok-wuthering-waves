@@ -51,14 +51,17 @@ class Mornye(BaseChar):
                         check_fun=lambda: self.is_mouse_forte_full() and not self.detect_elbow_strike()):
                     if self.detect_elbow_strike():
                         continue
-                    # 协奏未满则先普攻补满（最多 2s），仍不满再放声骸
+                    # 协奏未满则先普攻补满（最多 2s；大招亮起优先释放），仍不满再放声骸
                     if not self.task.wait_until(lambda: self.is_con_full(), time_out=1.5):
                         fill_start = time.time()
                         while not self.is_con_full() and time.time() - fill_start < 2 and self.on_air():
+                            self.check_combat()
+                            if self.click_liberation():
+                                break
                             self.continues_normal_attack(0.5)
                             if self.detect_elbow_strike():
                                 break
-                        if not self.is_con_full():
+                        if not self.is_con_full() and not self.detect_elbow_strike():
                             self.click_echo(duration=0.2)
                     self.last_heavy = time.time()
                     self.check_f_on_switch = False

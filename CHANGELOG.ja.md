@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## v4.0.2 (2026-12-30)
+- 正式リリース：`4.0.2-beta.1` を統合し、ワークショップ起動クラッシュ修正・戦闘不能メンバー切替フォールバック・内蔵モーニェ協奏補充改善を収録（CI ポータブルパッケージをビルド）：`src/gui/CharacterCodeTab.py` に不足していた `import threading` を追加し、`_open_workshop()`（ボタン永久無効化を含む）と `_import_workshop_code()` の `NameError` を解消；`src/task/BaseCombatTask.py` に `_is_char_portrait_dead()`（`box_char_{i+1}` 内側、`mean_chroma < 4.0 and p90 < 6.0`）を追加し、`2.0s` 未切替かつ `2` フレーム連続グレースケール時は生存メンバーへ自動フォールバック（単独生存時は続行）、`wait_switch()` にも `10s` タイムアウト保護を追加；`src/char/Mornye.py` の空中 `2s` 協奏補充ループで解放 `R` を優先；あわせてクラウド `ESC` `80ms`・ターミナル `X` 閉じ補完・`Alt` レスガイドブック・`wait_book()` 閾値 `0.5`・`too many 2` 抑制・`TacetTask` 再クリックを含みます。
+
 ## 4.0.2-beta.1 (2026-12-30)
 - クラウド版 `ESC` / `F2` / 無音区タブ操作の信頼性向上＆`too many` 警告抑制ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`BrowserInteraction.back()` を `down_time=0.08` に延長して WebRTC の `ESC` 取りこぼしを防止；`BaseWWTask.py` でターミナル閉じ忘れ時の右上 `X` クリック補完（`(0.942, 0.058)`、上限 `2` 回）、クラウド時の `mode=browser browser_hwnd=<hwnd>` 診断ログ、`use_stamina()` ログ明確化を実施；`openF2Book()` はクラウドで `Alt+Click` を廃止し `_open_book_from_terminal()`（`ESC` → `索拉指南`/多言語タイトル OCR）へ変更、PC 時序と座標 `(0.7745, 0.0471)` を調整し `wait_book()` の閾値を `0.3 -> 0.5` へ引き上げ；`_find_best_feature()` で複数エイリアスの `too many 2` 連発を解消；`TacetTask.py` で初回 `2.5s` スタミナ未検出時に `gray_book_boss` を再クリック（予備座標を `(0.04, 0.297)` へ修正）。
 

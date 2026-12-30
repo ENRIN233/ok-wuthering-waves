@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## v4.0.2 (2026-12-30)
+- 정식 릴리스: `4.0.2-beta.1`을 통합하고 워크숍 크래시 수정, 전투불능 팀원 교체 폴백, 내장 모르니 협주 보충 개선을 반영(CI 포터블 패키지 빌드): `src/gui/CharacterCodeTab.py`에 누락된 `import threading`을 복원해 `_open_workshop()`(버튼 영구 비활성화 포함)과 `_import_workshop_code()`의 `NameError`를 해결; `src/task/BaseCombatTask.py`에 `_is_char_portrait_dead()`(`box_char_{i+1}` 내부 영역, `mean_chroma < 4.0 and p90 < 6.0`)를 추가해 `2.0s` 이상 미전환 및 `2`프레임 연속 회색조 시 생존 팀원으로 자동 전환(단독 생존 시 계속 전투)하고 `wait_switch()`에 `10s` 타임아웃 가드를 추가; `src/char/Mornye.py`의 공중 `2s` 협주 보충 루프에서 해방 `R`을 우선 시전; 클라우드 `ESC` `80ms`, 터미널 `X` 닫기 폴백, `Alt` 없는 가이드북 열기, `wait_book()` 임계값 `0.5`, `too many 2` 스팸 제거 및 `TacetTask` 재클릭을 포함합니다.
+
 ## 4.0.2-beta.1 (2026-12-30)
 - 클라우드 게임 `ESC` / `F2` / 무음 구역 탭 안정성 및 `too many` 로그 폭주 수정 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `BrowserInteraction.back()`을 `down_time=0.08`로 늘려 WebRTC `ESC` 누락을 방지; `BaseWWTask.py`에 터미널 닫기 `X` 폴백(`(0.942, 0.058)`, 최대 `2`회), 클라우드 진단 `mode=browser browser_hwnd=<hwnd>`, `use_stamina()` 잔여량 로그 개선을 추가; `openF2Book()`은 클라우드에서 `Alt+Click`을 제거하고 `_open_book_from_terminal()`(`ESC` → `索拉指南`/다국어 제목 OCR)을 사용하며 PC 타이밍과 좌표 `(0.7745, 0.0471)` 정렬 및 `wait_book()` 임계값 `0.3 -> 0.5` 상향; `_find_best_feature()`로 다중 별칭 `too many 2` 스팸을 제거; `TacetTask.py`에서 `2.5s` 내 스태미나 미감지 시 `gray_book_boss`를 재클릭(폴백 좌표 `(0.04, 0.297)` 수정).
 

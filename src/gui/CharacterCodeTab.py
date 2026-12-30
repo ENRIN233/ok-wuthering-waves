@@ -2,6 +2,7 @@ import difflib
 import json
 import re
 import tempfile
+import threading
 from datetime import datetime
 from pathlib import Path
 from urllib.error import HTTPError

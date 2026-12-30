@@ -4,6 +4,13 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v4.0.2 (2026-12-30)
+- Formal release consolidating `4.0.2-beta.1` with workshop crash protection, dead-teammate switch recovery, and built-in Mornye robustness fixes (triggers GitHub Actions CI portable package build):
+  - **Character Code Workshop crash fix** (`src/gui/CharacterCodeTab.py`): restored missing `import threading`, fixing the `NameError` crash in `_open_workshop()` (which also left `workshop_button` stuck disabled until restart) and `_import_workshop_code()`.
+  - **Dead-teammate switch recovery** (`src/task/BaseCombatTask.py`): added `_is_char_portrait_dead()` using the inner face crop (`25%–75% × 28%–72%`) of `box_char_{i+1}` (`mean_chroma < 4.0 and p90 < 6.0`; calibrated across 24 real 2K/1080p slots with zero false positives). In `switch_next_char()`, if the target stays unswitched for `>= 2.0s` and reads monochrome gray for 2 consecutive frames, automatically excludes it for that switch and falls back to the next living teammate (or stays on the current character if solo alive) instead of timing out with `failed switch chars`; also added the missing `10s` timeout guard inside `if switch_to.wait_switch():`.
+  - **Built-in Mornye fill-loop liberation priority** (`src/char/Mornye.py`): added `self.check_combat()` and `self.click_liberation()` priority inside the 2s aerial concerto fill loop after heavy attack, skipping `click_echo()` if airborne knockback (`detect_elbow_strike()`) occurred or concerto already filled.
+  - **Consolidated from `4.0.2-beta.1`**: `BrowserInteraction.back()` `80ms` `ESC` hold for WebRTC cloud games, Terminal menu close-`X` fallback (`(0.942, 0.058)`, max `2` clicks), browser `mode=browser` HUD diagnostics, cloud-safe `openF2Book()` via `_open_book_from_terminal()` (no `Alt+Click`), `wait_book()` `0.3 -> 0.5` threshold, `_find_best_feature()` eliminating multi-alias `too many 2` warning spam, `TacetTask` `gray_book_boss` tab-click retry (fallback `(0.04, 0.297)`), and clearer `use_stamina()` remaining-stamina logging.
+
 ## 4.0.2-beta.1 (2026-12-30)
 - Cloud-game `ESC` / `F2` / Tacet-tab reliability & warning-spam fix beta (no release package built, appears in launcher under prerelease/test versions):
   - **Longer browser `ESC` press** (`ok/device/interaction_methods/browser.py`): overrode `BrowserInteraction.back()` to hold `esc` for `80ms` (`down_time=0.08`) instead of `20ms` so WebRTC cloud-game frame boundaries do not swallow `ESC` presses (combat keys remain `20ms`).

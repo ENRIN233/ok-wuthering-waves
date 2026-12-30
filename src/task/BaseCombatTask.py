@@ -863,10 +863,33 @@ class BaseCombatTask(CombatCheck):
 
         return self._switch_rule_3_target(candidates)
 
-    def _choose_switch_target(self, current_char, has_intro, target_low_con=False):
+    def _is_char_portrait_dead(self, char_index):
+        """Return True when an off-field teammate portrait is rendered monochrome gray (KO'd)."""
+        frame = getattr(self, 'frame', None)
+        if frame is None or getattr(frame, 'ndim', 0) < 3 or getattr(frame, 'size', 0) == 0:
+            return False
+        try:
+            box = self.get_box_by_name(f'box_char_{char_index + 1}')
+            if box is None:
+                return False
+            h, w = frame.shape[:2]
+            x1 = max(0, int(box.x + 0.25 * box.width))
+            x2 = min(w, int(box.x + 0.75 * box.width))
+            y1 = max(0, int(box.y + 0.28 * box.height))
+            y2 = min(h, int(box.y + 0.72 * box.height))
+            if x2 <= x1 or y2 <= y1:
+                return False
+            roi = frame[y1:y2, x1:x2, :3].astype(np.float32)
+            diff = np.abs(roi[:, :, 0] - roi[:, :, 1]) + np.abs(roi[:, :, 1] - roi[:, :, 2])
+            return float(diff.mean()) < 4.0 and float(np.percentile(diff, 90)) < 6.0
+        except Exception:
+            return False
+
+    def _choose_switch_target(self, current_char, has_intro, target_low_con=False, exclude_indices=None):
+        excluded = exclude_indices or ()
         candidates = [
             char for char in self.chars
-            if char is not None and char != current_char
+            if char is not None and char != current_char and char.index not in excluded
         ]
         if not candidates:
             return current_char
@@ -965,18 +988,45 @@ class BaseCombatTask(CombatCheck):
         from src.char.ShoreKeeper import ShoreKeeper
         last_click = 0
         start = time.time()
+        switch_started_at = start
+        dead_indices = set()
+        dead_confirm = 0
         while True:
             if not (isinstance(switch_to, ShoreKeeper) and has_intro):
                 self.check_combat()
             now = time.time()
-            _, current_index, _ = self.in_team()
-            if current_index == current_char.index:
+            in_team_now, current_index, _ = self.in_team()
+            if in_team_now and current_index == current_char.index:
+                if now - switch_started_at >= 2.0 and self._is_char_portrait_dead(switch_to.index):
+                    dead_confirm += 1
+                    if dead_confirm >= 2:
+                        dead_indices.add(switch_to.index)
+                        fallback = self._choose_switch_target(
+                            current_char, has_intro, target_low_con=target_low_con, exclude_indices=dead_indices)
+                        if not fallback or fallback == current_char or fallback.index in dead_indices:
+                            logger.warning(
+                                f"switch_next_char: target {switch_to} appears dead/grayscale after "
+                                f"{now - switch_started_at:.1f}s and no alive fallback remains; staying on {current_char}")
+                            return
+                        logger.warning(
+                            f"switch_next_char: target {switch_to} appears dead/grayscale after "
+                            f"{now - switch_started_at:.1f}s; falling back to {fallback}")
+                        switch_to = fallback
+                        self._apply_intro_flags(current_char, switch_to, has_intro)
+                        switch_started_at = now
+                        dead_confirm = 0
+                        last_click = 0
+                        start = max(start, now - 5.0)  # keep total retry bounded while giving fallback >= 5s
+                        continue
+                else:
+                    dead_confirm = 0
                 self.update_lib_portrait_icon()
                 refreshed_has_intro = has_intro or current_char.is_con_full()
                 if refreshed_has_intro != has_intro:
                     has_intro = refreshed_has_intro
                     switch_to = self._choose_switch_target(current_char, has_intro,
-                                                           target_low_con=target_low_con)
+                                                           target_low_con=target_low_con,
+                                                           exclude_indices=dead_indices)
                     if not switch_to or switch_to == current_char:
                         logger.warning(
                             f"{current_char} can't find next char to switch to after intro refresh, "
@@ -984,10 +1034,14 @@ class BaseCombatTask(CombatCheck):
                         current_char.continues_normal_attack(0.2)
                         return
                     logger.info(f'switch_next_char refreshed target after intro became available: {switch_to}')
+                    switch_started_at = now
+                    dead_confirm = 0
                 self._apply_intro_flags(current_char, switch_to, has_intro)
                 if has_intro:
                     current_char.f_break(check_f_on_switch=True)
             if switch_to.wait_switch():
+                if now - start > 10:
+                    self.raise_not_in_combat('failed switch chars')
                 self.click()
                 self.sleep(0.1)
                 continue
