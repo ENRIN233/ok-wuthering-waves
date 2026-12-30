@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.3-beta.7 (2026-12-30)
+- 角色程式碼左平移/右漸變與視口 diff、自動打本快照快取/閒置預熱/行隱藏最佳化測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`src/plugins/character_code/tab.py` 恢復 `team_list` 底層 `150ms RectSpring` 平移膠囊、右欄 `editor_frame` 掛載 `220ms smoothstep` SIMD 交叉漸變、新增 diff 快取與延後（`280ms`）並改為**僅視口可見行**高亮（`3,000` 行僅 `4.64ms`）；`motion.py`/`MainWindow.py`/`EndgameTab.py` 新增 opt-in 快照 LRU 快取與閒置預熱（首切 `154.0ms → 45.1ms`、復切 `14.9ms`），`plan_table` 改用 `setRowHidden()` 保留控制項（`matrix → tower` `162.94ms → 28.18ms`、`wastes` 復切 `23.18ms`），摺疊態略過 `41` 行 `excluded_table` 建置並將 `_deferred_replan` 延至 `320ms`。
+
 ## 4.0.3-beta.6 (2026-12-30)
 - 修復 Windows 高分屏（`1.5×` DPR）切換頁面/彈窗漸變「先變大再縮回」問題測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`ok/ui/qt/kit/motion.py` 的 `_CrossfadeBlender.prepare()` 改為在 `_src_img`/`_dst_img`/`_out_img` 保留實際控制項 `eff_dpr`，並移除 `motion.py` 與 `ok/ui/qt/kit/dialogs.py` 的 `painter.resetTransform()`，避免 Windows HiDPI `QBackingStore` 重複套用 DPR 造成漸變幀放大 `1.5×`；已於真實 `windows` QPA（`DPR=1.5`）驗證嚴格 1:1 對齊（`max=0`，約 `4.44ms/幀`）。
 

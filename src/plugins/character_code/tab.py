@@ -31,6 +31,7 @@
 import src.gui.CharacterCodeTab as _upstream
 from src.gui.CharacterCodeTab import CharacterCodeTab as _BuiltinTab
 
+from collections import OrderedDict
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QTimer
@@ -45,10 +46,220 @@ from ok.ui.qt.kit.dialogs import Dialog
 from ok.ui.qt.kit.feedback import show_toast
 from ok.ui.qt.kit.icons import icon as kit_icon
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.motion import _CrossfadeBlender, _PageFadeDriver, _spec_for_duration, paint_rounded
+from ok.ui.qt.kit.spring import RectSpring, should_skip_motion
 from ok.ui.qt.kit.tabs import TabStrip
 from ok.ui.qt.kit.theme import MONO_FONT_FAMILY, rgba, set_style_property, theme
 
 from . import presets as team_presets
+
+CODE_FADE_DURATION = 220
+TEAM_INDICATOR_DURATION = 150
+_DIFF_CACHE_MAX = 12
+
+
+class _TeamListRowIndicator:
+    """Velocity-continuous spring selection pill rendered behind QListWidget items."""
+
+    def __init__(self, team_list):
+        self._list = team_list
+        self._current_row = -1
+        self._last_painted: QRectF | None = None
+        self._spring = RectSpring(
+            _spec_for_duration(TEAM_INDICATOR_DURATION),
+            on_update=self._on_step,
+            on_rest=self._on_rest,
+            owner=team_list,
+        )
+        team_list.currentRowChanged.connect(self._on_row_changed)
+        team_list.verticalScrollBar().valueChanged.connect(self._sync_scroll)
+        self._orig_paint = team_list.paintEvent
+        team_list.paintEvent = self._paint_event
+        theme.changed.connect(lambda: team_list.viewport().update())
+
+    def _target_rect(self) -> QRectF | None:
+        row = self._list.currentRow()
+        if not 0 <= row < self._list.count():
+            return None
+        item = self._list.item(row)
+        if item is None or item.isHidden():
+            return None
+        rect = self._list.visualItemRect(item)
+        if rect.isEmpty():
+            return None
+        return QRectF(rect).adjusted(1.0, 1.0, -1.0, -1.0)
+
+    def _invalidate(self, old_rect: QRectF | None, new_rect: QRectF | None) -> None:
+        vp = self._list.viewport()
+        dirty = QRectF()
+        for r in (old_rect, new_rect, self._last_painted):
+            if r is not None and not r.isEmpty():
+                dirty = r if dirty.isEmpty() else dirty.united(r)
+        self._last_painted = QRectF(new_rect) if new_rect is not None else None
+        if dirty.isEmpty():
+            vp.update()
+        else:
+            vp.update(dirty.adjusted(-6, -6, 6, 6).toAlignedRect())
+
+    def _on_row_changed(self, row: int) -> None:
+        prev = self._spring.rect() if self._spring.is_initialized() else None
+        self._current_row = row
+        target = self._target_rect()
+        if target is None:
+            self._spring.clear()
+            self._invalidate(prev, None)
+            return
+        can_anim = (
+            prev is not None
+            and self._list.isVisible()
+            and not should_skip_motion(self._list)
+        )
+        if can_anim:
+            self._spring.set_target(target, animate=True)
+        else:
+            self._spring.snap(target)
+        self._invalidate(prev, self._spring.rect())
+
+    def _sync_scroll(self, *_args) -> None:
+        self.sync(animate=False)
+
+    def sync(self, *, animate: bool = False) -> None:
+        prev = self._spring.rect() if self._spring.is_initialized() else None
+        target = self._target_rect()
+        if target is None:
+            self._spring.clear()
+            self._invalidate(prev, None)
+            return
+        if animate and prev is not None and self._list.isVisible() and not should_skip_motion(self._list):
+            self._spring.set_target(target, animate=True)
+        else:
+            self._spring.snap(target)
+        self._invalidate(prev, self._spring.rect())
+
+    def _on_step(self, current: QRectF | None) -> None:
+        self._invalidate(self._last_painted, current)
+
+    def _on_rest(self) -> None:
+        self._list.viewport().update()
+
+    def current_rect(self) -> QRectF | None:
+        target = self._target_rect()
+        if target is None:
+            self._spring.clear()
+            return None
+        if not self._spring.is_running():
+            self._spring.snap(target)
+            return target
+        self._spring.set_target(target, animate=True)
+        cur = self._spring.rect()
+        if cur is None:
+            return target
+        vy = self._spring.velocity().y()
+        sy = min(4.0, abs(vy) * 0.0028)
+        if sy > 0.25:
+            top = cur.top() - (sy * 0.35 if vy < 0 else 0.0)
+            cur = QRectF(cur.left(), top, cur.width(), cur.height() + sy)
+        return cur
+
+    def _paint_event(self, event) -> None:
+        rect = self.current_rect()
+        if rect is not None and not rect.isEmpty():
+            accent = theme.accent()
+            dark = theme.is_dark()
+            fill = QColor(accent)
+            fill.setAlphaF(0.16 if dark else 0.13)
+            border = QColor(accent)
+            border.setAlphaF(0.42 if dark else 0.30)
+            paint_rounded(self._list.viewport(), rect, 8.0, fill, border, specular=0.12 if dark else 0.45)
+        self._orig_paint(event)
+
+
+class _CodeCrossfadeOverlay(QWidget):
+    """Mouse-transparent SIMD smoothstep crossfade overlay for the right code panel."""
+
+    def __init__(self, host: QWidget):
+        super().__init__(host)
+        self._host = host
+        self._blender = _CrossfadeBlender()
+        self._out_pix: QPixmap | None = None
+        self._in_pix: QPixmap | None = None
+        self._progress = 1.0
+        self._fade = _PageFadeDriver(
+            CODE_FADE_DURATION,
+            on_update=self._on_step,
+            on_rest=self.clear,
+            owner=self,
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.hide()
+
+    def is_animating(self) -> bool:
+        return self._fade.is_running()
+
+    def capture_host(self) -> QPixmap | None:
+        if self._fade.is_running() and self._blender.ready():
+            pix = self._blender.capture_pixmap(self._progress)
+            if pix is not None:
+                return pix
+        host = self._host
+        w, h = host.width(), host.height()
+        if w <= 0 or h <= 0:
+            return None
+        dpr = max(1.0, float(host.devicePixelRatioF() or 1.0))
+        pix = QPixmap(max(1, round(w * dpr)), max(1, round(h * dpr)))
+        pix.setDevicePixelRatio(dpr)
+        pix.fill(theme.color("inset"))
+        host.render(
+            pix,
+            host.rect().topLeft(),
+            host.rect(),
+            QWidget.RenderFlag.DrawWindowBackground | QWidget.RenderFlag.DrawChildren,
+        )
+        return pix if not pix.isNull() else None
+
+    def start(self, out_pix: QPixmap | None, in_pix: QPixmap | None) -> None:
+        if out_pix is None or in_pix is None or out_pix.isNull() or in_pix.isNull():
+            self.clear()
+            return
+        dpr = max(1.0, float(in_pix.devicePixelRatioF() or self.devicePixelRatioF() or 1.0))
+        self._out_pix = out_pix
+        self._in_pix = in_pix
+        self._progress = 0.0
+        self._blender.prepare(out_pix, in_pix, dpr=dpr)
+        self.setGeometry(self._host.rect())
+        self.show()
+        self.raise_()
+        self._fade.start(duration_ms=CODE_FADE_DURATION)
+        self.update()
+
+    def _on_step(self, value: float) -> None:
+        self._progress = max(0.0, min(1.0, float(value)))
+        self.update()
+
+    def clear(self) -> None:
+        self._fade.stop()
+        self._blender.clear()
+        self._out_pix = None
+        self._in_pix = None
+        self._progress = 1.0
+        self.hide()
+
+    def paintEvent(self, _event) -> None:
+        if self._in_pix is None or self._in_pix.isNull():
+            return
+        painter = QPainter(self)
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 10.5, 10.5)
+        painter.setClipPath(path)
+        blended = self._blender.render(self._progress)
+        if blended is not None:
+            painter.drawImage(0, 0, blended)
+            return
+        if self._out_pix is not None and not self._out_pix.isNull():
+            painter.drawPixmap(0, 0, self._out_pix)
+        painter.setOpacity(self._progress)
+        painter.drawPixmap(0, 0, self._in_pix)
 
 # 2026-11：原 Pages 站点与数据仓库均已下线。社区在 2026-11-08 建立了完整快照
 # yamadafz/ok-ww-char-code（50 队 / 72 配置），索引与 zip 都走 raw.githubusercontent.com；
@@ -550,13 +761,20 @@ class CharacterCodeTab(_BuiltinTab):
         _patch_workshop_endpoints()
         self._ui_ready = False
         self._diff_count = 0
+        self._diff_line_set: frozenset[int] = frozenset()
         self._defer_diff = False
         self._diff_timer = None
+        self._diff_cache: OrderedDict[tuple, frozenset[int]] = OrderedDict()
+        self._builtin_code_cache: dict[str, list[str]] = {}
+        self._in_code_transition = False
+        self._team_indicator = None
+        self._code_overlay = None
+        self._last_filter_sig = None
         super().__init__()
         self.setProperty("transition_style", "fade")
         self._diff_timer = QTimer(self)
         self._diff_timer.setSingleShot(True)
-        self._diff_timer.setInterval(150)
+        self._diff_timer.setInterval(280)
         self._diff_timer.timeout.connect(self._run_deferred_diff)
         self._buttons_aligned = True
         # 插件导入时 og.app 可能还没建好，页面真正创建时再补一次（只跑一次）。
@@ -612,6 +830,7 @@ class CharacterCodeTab(_BuiltinTab):
         self.team_list.setMinimumWidth(0)
         self.team_list.setMaximumWidth(16777215)
         self.team_list.setSpacing(2)
+        self._team_indicator = _TeamListRowIndicator(self.team_list)
         ll.addWidget(self.team_list, 1)
 
         # 全切状态按钮兼作蓝/红圆点图例，独立占一行保证文字不截断
@@ -740,6 +959,9 @@ class CharacterCodeTab(_BuiltinTab):
         mono.setPointSize(10)
         self.editor.setFont(mono)
         efl.addWidget(self.editor, 1)
+        self.editor.verticalScrollBar().valueChanged.connect(self._sync_visible_diff_selections)
+        self.editor.updateRequest.connect(self._on_editor_update_request)
+        self._code_overlay = _CodeCrossfadeOverlay(self.editor_frame)
         rl.addWidget(self.editor_frame, 1)
 
         bottom = QHBoxLayout()
@@ -795,8 +1017,8 @@ QListWidget#teamSidebarList::item {{
 }}
 QListWidget#teamSidebarList::item:hover {{ background: {tokens['control_hover']}; }}
 QListWidget#teamSidebarList::item:selected {{
-    background: {rgba(accent, 0.16 if dark else 0.13)};
-    border: 1px solid {rgba(accent, 0.42 if dark else 0.30)};
+    background: transparent;
+    border: 1px solid transparent;
     color: {tokens['text']};
     font-weight: 600;
 }}
@@ -862,17 +1084,26 @@ QLabel#editorStatusLabel {{
     def _filter_team_list(self, text):
         q = text.strip().casefold()
         visible_count = 0
+        hidden_flags = []
         for row in range(self.team_list.count()):
             item = self.team_list.item(row)
             team = item.data(Qt.ItemDataRole.UserRole) or ()
             haystack = " ".join([item.text()] + [str(n) for n in team]).casefold()
             matched = not q or all(tok in haystack for tok in q.split())
-            item.setHidden(not matched)
+            is_hidden = not matched
+            if item.isHidden() != is_hidden:
+                item.setHidden(is_hidden)
+            hidden_flags.append(is_hidden)
             if matched:
                 visible_count += 1
         if hasattr(self, "team_count_chip"):
             total = self.team_list.count()
             self.team_count_chip.setText(f"{visible_count}/{total}" if q else f"{total} 支")
+        sig = (q, tuple(hidden_flags))
+        if sig != self._last_filter_sig:
+            self._last_filter_sig = sig
+            if self._team_indicator is not None:
+                self._team_indicator.sync(animate=False)
 
     def _sync_more_menu(self):
         self._act_export.setEnabled(self.export_team_button.isEnabled())
@@ -989,38 +1220,142 @@ QLabel#editorStatusLabel {{
             return
         self._highlight_changed_lines()
 
+    def _on_editor_update_request(self, _rect, dy):
+        if dy and self._diff_line_set:
+            self._sync_visible_diff_selections()
+
+    def _sync_visible_diff_selections(self, *_args):
+        diff_set = self._diff_line_set
+        if not diff_set:
+            if self.editor.extraSelections():
+                self.editor.setExtraSelections([])
+            return
+        highlight = QColor(245, 184, 61, 36 if theme.is_dark() else 55)
+        vp_h = self.editor.viewport().height()
+        offset = self.editor.contentOffset()
+        block = self.editor.firstVisibleBlock()
+        selections = []
+        while block.isValid():
+            geom = self.editor.blockBoundingGeometry(block).translated(offset)
+            if geom.top() > vp_h + 24:
+                break
+            if block.isVisible() and geom.bottom() >= -24 and block.blockNumber() in diff_set:
+                sel = QTextEdit.ExtraSelection()
+                sel.cursor = _upstream.QTextCursor(block)
+                sel.format.setBackground(highlight)
+                sel.format.setProperty(_upstream.QTextFormat.FullWidthSelection, True)
+                selections.append(sel)
+            block = block.next()
+        self.editor.setExtraSelections(selections)
+
+    def _apply_diff_lines(self, changed_lines):
+        # Viewport-only ExtraSelections: ~40 visible blocks (<0.5ms) even on 3,000+ line diffs.
+        self._diff_line_set = changed_lines if isinstance(changed_lines, frozenset) else frozenset(changed_lines)
+        self._diff_count = len(self._diff_line_set)
+        self._sync_visible_diff_selections()
+        self._sync_studio_chrome()
+
+    def _compute_diff_lines(self, cls, current_text):
+        key = (cls.__name__, hash(current_text), len(current_text))
+        cached = self._diff_cache.get(key)
+        if cached is not None:
+            self._diff_cache.move_to_end(key)
+            return cached
+        builtin_lines = self._builtin_code_cache.get(cls.__name__)
+        if builtin_lines is None:
+            builtin_lines = _upstream.read_builtin_char_code(cls).splitlines()
+            self._builtin_code_cache[cls.__name__] = builtin_lines
+        current_lines = current_text.splitlines()
+        changed = set()
+        for tag, _i1, _i2, j1, j2 in _upstream.difflib.SequenceMatcher(
+            None, builtin_lines, current_lines
+        ).get_opcodes():
+            if tag != "equal":
+                changed.update(range(j1, max(j2, j1 + 1)))
+        lines = frozenset(changed)
+        self._diff_cache[key] = lines
+        while len(self._diff_cache) > _DIFF_CACHE_MAX:
+            self._diff_cache.popitem(last=False)
+        return lines
+
     def _highlight_changed_lines(self):
+        cls = getattr(self, "current_char_cls", None)
+        if cls is None:
+            if self._diff_timer is not None:
+                self._diff_timer.stop()
+            self._diff_line_set = frozenset()
+            self.editor.setExtraSelections([])
+            self._diff_count = 0
+            self._sync_studio_chrome()
+            return
+        current_text = self.editor.toPlainText()
+        cache_key = (cls.__name__, hash(current_text), len(current_text))
+        if cache_key in self._diff_cache:
+            cached = self._diff_cache[cache_key]
+            self._diff_cache.move_to_end(cache_key)
+            if self._diff_timer is not None:
+                self._diff_timer.stop()
+            self._apply_diff_lines(cached)
+            return
         if getattr(self, "_defer_diff", False) and self._diff_timer is not None:
             self._diff_timer.start()
             return
         if self._diff_timer is not None:
             self._diff_timer.stop()
-        super()._highlight_changed_lines()
-        selections = self.editor.extraSelections()
-        if selections:
-            highlight = QColor(245, 184, 61, 36 if theme.is_dark() else 55)
-            for sel in selections:
-                sel.format.setBackground(highlight)
-            self.editor.setExtraSelections(selections)
-        self._diff_count = len(selections)
-        self._sync_studio_chrome()
+        lines = self._compute_diff_lines(cls, current_text)
+        self._apply_diff_lines(lines)
 
     def _editor_text_changed(self):
+        prev_defer = self._defer_diff
         self._defer_diff = True
         try:
             super()._editor_text_changed()
         finally:
-            self._defer_diff = False
+            self._defer_diff = prev_defer
         self._sync_studio_chrome()
 
     def _update_code_mode_button(self):
         super()._update_code_mode_button()
         self._sync_studio_chrome()
 
+    def _run_code_crossfade(self, action):
+        overlay = getattr(self, "_code_overlay", None)
+        can_fade = (
+            self._ui_ready
+            and not self._in_code_transition
+            and overlay is not None
+            and self.isVisible()
+            and not should_skip_motion(self)
+            and self.editor_frame.width() > 0
+            and self.editor_frame.height() > 0
+        )
+        if not can_fade:
+            action()
+            return
+        prev_state = (getattr(self, "current_team", None), getattr(self, "current_char_cls", None))
+        out_pix = overlay.capture_host()
+        self._in_code_transition = True
+        prev_defer = self._defer_diff
+        self._defer_diff = True
+        try:
+            action()
+        finally:
+            self._defer_diff = prev_defer
+            self._in_code_transition = False
+        next_state = (getattr(self, "current_team", None), getattr(self, "current_char_cls", None))
+        if prev_state == next_state or out_pix is None:
+            return
+        if self.editor_frame.layout() is not None:
+            self.editor_frame.layout().activate()
+        in_pix = overlay.capture_host()
+        overlay.start(out_pix, in_pix)
+
     def _member_selected(self, index):
-        super()._member_selected(index)
-        self._sync_member_tab_selection()
-        self._sync_studio_chrome()
+        def _do():
+            super(CharacterCodeTab, self)._member_selected(index)
+            self._sync_member_tab_selection()
+            self._sync_studio_chrome()
+        self._run_code_crossfade(_do)
 
     # ------------------------------------------------------------ 代码预设
 
@@ -1183,12 +1518,16 @@ QLabel#editorStatusLabel {{
         self._rebuild_member_tabs()
         self._update_preset_button()
         self._sync_studio_chrome()
+        if self._team_indicator is not None:
+            self._team_indicator.sync(animate=False)
 
     def _team_selected(self, row):
-        super()._team_selected(row)
-        self._rebuild_member_tabs()
-        self._update_preset_button()
-        self._sync_studio_chrome()
+        def _do():
+            super(CharacterCodeTab, self)._team_selected(row)
+            self._rebuild_member_tabs()
+            self._update_preset_button()
+            self._sync_studio_chrome()
+        self._run_code_crossfade(_do)
 
     def _preview_and_import_archive(self, archive_path, expected_team=None):
         """导入成功后额外存一套预设：导入方式（zip/工坊）保持原样。"""

@@ -4,6 +4,11 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.3-beta.7 (2026-12-30)
+- 角色代码左平移/右渐变与视口 diff、自动打本快照缓存/空闲预热/行隐藏优化测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **角色代码左栏平移胶囊 + 右栏 SIMD 渐变 + 视口级差异高亮**（`src/plugins/character_code/tab.py`）：恢复 `team_list` 底层圆角胶囊平移（`_TeamListRowIndicator`，`150ms RectSpring` + 纵向拉伸，`item:selected` 透明底不遮圆点与文字，支持筛选隐藏与滚动紧贴且不打断平移）；右栏 `editor_frame` 挂载 `_CodeCrossfadeOverlay`（`220ms smoothstep` SIMD 交叉渐变，切队/切人同步生效、1:1 高分屏对齐、取消未保存弹窗时跳过）；新增 12 槽 diff 缓存并推迟未缓存 diff 至渐变后（`280ms`，修复 `_editor_text_changed` 覆盖 `_defer_diff`），高亮改为**仅视口可见行**（`3,000` 行差异应用仅 **`4.64ms`** / `37` 条选区，缓存切人 `96.1ms` 即时呈现）。
+  - **自动打本重页面快照缓存 + 启动空闲预热 + 行隐藏复用 + 懒加载**（`ok/ui/qt/kit/motion.py`、`ok/ui/qt/MainWindow.py`、`src/gui/EndgameTab.py`）：新增 opt-in 脏标感知 LRU 快照缓存（最多 `2` 页，换肤/缩放/变更自动失效）并在 `MainWindow._warmup_next_page()` 空闲预热（首切 **`154.0ms → 45.1ms`**，复切 **`14.9ms`**，快 **`10.3×`**）；`plan_table` 改为 `setRowHidden()` 保留全部 `PickCombo`/`ComboBox` 存活（`matrix → tower` **`162.94ms → 28.18ms`**、`wastes → matrix` **`15.54ms`**、复切 `wastes` **`78.75ms → 23.18ms`**）；折叠态跳过 `41` 行 / `164` 个 `excluded_table` 节点构建；`_deferred_replan` 推后至 `320ms`（避免渐变中途卡顿）；`_on_mode_changed()` 批量化更新；`showEvent()` 仅同步当前玩法并复用 `Button._icon_source` 与 `not isHidden()` 做差量守卫。
+
 ## 4.0.3-beta.6 (2026-12-30)
 - 修复 Windows 高分屏（`1.5×` DPR）切页/弹窗渐变时「先变大再缩回」问题测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **修复 `_CrossfadeBlender` 高分屏 `1.5×` 缩放错位**（`ok/ui/qt/kit/motion.py`、`ok/ui/qt/kit/dialogs.py`）：`4.0.3-beta.5` 将物理像素尺寸的 `QImage` 强设为 `dpr=1.0` 并在 `paintEvent()` 调用 `painter.resetTransform()`；在真实 Windows HiDPI `QBackingStore` 下 Qt 仍保留设备级 DPR 缩放，导致渐变帧被放大 `1.5×`、结束时缩回正常尺寸。改为在 `_src_img`/`_dst_img`/`_out_img` 保留实际控件 `eff_dpr` 并移除 `painter.resetTransform()`；已在真实 `windows` QPA（`DPR=1.5`）逐像素验证偏移切页、`12px` 圆角裁切与弹窗开合严格 1:1 对齐（`max=0`，中位数 `4.44ms/帧`）。

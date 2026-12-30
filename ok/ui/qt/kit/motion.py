@@ -7,6 +7,10 @@ preserve live on-screen position and velocity with zero jumps and zero
 
 from __future__ import annotations
 
+from collections import OrderedDict
+import time
+import weakref
+
 import shiboken6
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRegion
@@ -529,6 +533,74 @@ class AnimatedStackedWidget(QStackedWidget):
             on_rest=self._settle,
             owner=self,
         )
+        # Opt-in LRU cache (page must set property("cache_snapshot", True) and maintain
+        # property("snapshot_dirty", True) on mutations) so heavy tabs skip synchronous
+        # 20-80ms re-renders on repeat switches while guaranteeing zero stale frames.
+        self._page_snap_cache: OrderedDict[int, tuple] = OrderedDict()
+        theme.changed.connect(self._clear_page_snap_cache)
+
+    def _theme_sig(self) -> tuple:
+        return (theme.is_dark(), theme.accent().rgb())
+
+    def _clear_page_snap_cache(self) -> None:
+        self._page_snap_cache.clear()
+
+    def _store_page_snap(self, page: QWidget | None, pix: QPixmap | None,
+                         size: QSize, render_ms: float, *, force: bool = False) -> None:
+        if (page is None or pix is None or pix.isNull()
+                or not page.property("cache_snapshot") or (not force and render_ms < 8.0)):
+            return
+        dpr = max(1.0, float(pix.devicePixelRatioF() or self.devicePixelRatioF() or 1.0))
+        key = id(page)
+        self._page_snap_cache[key] = (weakref.ref(page), pix, QSize(size), dpr, self._theme_sig())
+        self._page_snap_cache.move_to_end(key)
+        page.setProperty("snapshot_dirty", False)
+        while len(self._page_snap_cache) > 2:
+            self._page_snap_cache.popitem(last=False)
+
+    def warm_page_snapshot(self, page: QWidget | None) -> bool:
+        """Pre-render an opt-in heavy page snapshot during idle time so first switch hits cache."""
+        if (page is None or not page.property("cache_snapshot")
+                or page is self.currentWidget() or self.is_animating()
+                or not self.isVisible() or should_skip_motion(self)):
+            return False
+        rect = self.contentsRect()
+        if rect.width() <= 0 or rect.height() <= 0:
+            return False
+        if id(page) in self._page_snap_cache and not page.property("snapshot_dirty"):
+            return False
+        prep = getattr(page, "prepare_for_snapshot", None)
+        if callable(prep):
+            if prep() is False:
+                return False
+        if page.size() != rect.size():
+            page.resize(rect.size())
+        lay = page.layout()
+        if lay is not None:
+            lay.activate()
+        t0 = time.perf_counter()
+        pix = _snapshot_widget_transparent(page, rect.size(), fill=theme.color("window"))
+        render_ms = (time.perf_counter() - t0) * 1000.0
+        if pix is None:
+            return False
+        self._store_page_snap(page, pix, rect.size(), render_ms, force=True)
+        return True
+
+    def _take_cached_page_snap(self, page: QWidget | None, size: QSize) -> QPixmap | None:
+        if page is None or not page.property("cache_snapshot"):
+            return None
+        entry = self._page_snap_cache.pop(id(page), None)
+        if entry is None:
+            return None
+        ref, pix, c_size, c_dpr, c_theme = entry
+        if ref() is not page or pix is None or pix.isNull():
+            return None
+        if page.property("snapshot_dirty"):
+            return None
+        dpr = max(1.0, float(self.devicePixelRatioF() or 1.0))
+        if c_size != size or abs(c_dpr - dpr) > 1e-3 or c_theme != self._theme_sig():
+            return None
+        return pix
 
     def _uses_fade(self, _prev_page: QWidget | None, next_page: QWidget | None) -> bool:
         # All stacked page transitions use the symmetric zero-bounce smoothstep crossfade.
@@ -563,14 +635,20 @@ class AnimatedStackedWidget(QStackedWidget):
         next_page = self.widget(index)
         use_fade = self._uses_fade(prev_page, next_page)
         out_pix = None
+        out_render_ms = 0.0
+        was_animating = self.is_animating()
         rect = self.contentsRect()
         if (use_fade and previous >= 0 and self._duration > 0 and not should_skip_motion(self)
                 and self._can_transition_page(prev_page) and self._can_transition_page(next_page)
                 and rect.width() > 0 and rect.height() > 0):
-            if self.is_animating():
+            if was_animating:
                 out_pix = self._overlay.capture_current(rect.size())
             else:
+                t0 = time.perf_counter()
                 out_pix = _snapshot_widget_transparent(prev_page, rect.size(), fill=theme.color("window"))
+                out_render_ms = (time.perf_counter() - t0) * 1000.0
+                if out_pix is not None:
+                    self._store_page_snap(prev_page, out_pix, rect.size(), out_render_ms)
         carry_vel = self._spring.velocity if self._spring.is_running() else 0.0
         self._settle_page_only()
         super().setCurrentIndex(index)
@@ -607,10 +685,12 @@ class AnimatedStackedWidget(QStackedWidget):
             return
         if page.size() != rect.size():
             page.resize(rect.size())
-        lay = page.layout()
-        if lay is not None:
-            lay.activate()
-        in_pix = _snapshot_widget_transparent(page, rect.size(), fill=theme.color("window"))
+        in_pix = self._take_cached_page_snap(page, rect.size())
+        if in_pix is None:
+            lay = page.layout()
+            if lay is not None:
+                lay.activate()
+            in_pix = _snapshot_widget_transparent(page, rect.size(), fill=theme.color("window"))
         if in_pix is None:
             return
         self._page = page
@@ -697,6 +777,7 @@ class AnimatedStackedWidget(QStackedWidget):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
+        self._clear_page_snap_cache()
         if self._page is not None:
             self._settle_page_only()
 

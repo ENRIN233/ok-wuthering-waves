@@ -337,6 +337,9 @@ class MainWindow(KitWindow):
         candidates = [self.setting_tab]
         candidates.extend(tab for _cfg, tab in self.global_config_tabs)
         self._warmup_queue = [p for p in candidates if isinstance(p, LazyPage) and not p.is_built()]
+        for page in self._pages.values():
+            if page.property("cache_snapshot") and page is not self.stack.currentWidget():
+                self._warmup_queue.append(("snap", page))
         if self._warmup_queue:
             QTimer.singleShot(1500, self._warmup_next_page)
 
@@ -351,9 +354,12 @@ class MainWindow(KitWindow):
             QTimer.singleShot(2000, self._warmup_next_page)
             return
         while self._warmup_queue:
-            page = self._warmup_queue.pop(0)
-            if not page.is_built():
-                page.page()
+            entry = self._warmup_queue.pop(0)
+            if isinstance(entry, tuple) and entry[0] == "snap":
+                self.stack.warm_page_snapshot(entry[1])
+                break
+            if not entry.is_built():
+                entry.page()
                 break
         if self._warmup_queue:
             QTimer.singleShot(800, self._warmup_next_page)

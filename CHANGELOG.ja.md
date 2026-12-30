@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.3-beta.7 (2026-12-30)
+- キャラコード左スライド/右フェード＆可視行 diff、エンドコンテンツ スナップショットキャッシュ/アイドル事前ウォーム/行非表示最適化ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`src/plugins/character_code/tab.py` で左リストに `150ms RectSpring` スライドピルを復元し、右 `editor_frame` に `220ms smoothstep` SIMD クロスフェードを導入、diff キャッシュと可視行限定ハイライト化（`3,000` 行 `4.64ms`）；`motion.py`/`MainWindow.py`/`EndgameTab.py` で opt-in LRU キャッシュ＆アイドル事前ウォーム（初回 `154.0ms → 45.1ms`、再切替 `14.9ms`）、`setRowHidden()` によるセル再利用（`matrix → tower` `162.94ms → 28.18ms`）、`excluded_table` 遅延生成、`_deferred_replan` `320ms` 化を実施。
+
 ## 4.0.3-beta.6 (2026-12-30)
 - Windows 高 DPI（`1.5×`）でのクロスフェード拡大縮小不具合修正ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`ok/ui/qt/kit/motion.py` の `_CrossfadeBlender.prepare()` で `eff_dpr` を保持し、`motion.py`・`ok/ui/qt/kit/dialogs.py` の `painter.resetTransform()` を撤去することで、Windows `QBackingStore` が DPR を二重適用しフレームが `1.5×` に拡大されて終了時に戻る不具合を解消（実 `windows` QPA `DPR=1.5` で `max=0` 検証済み、`4.44ms/フレーム`）。
 

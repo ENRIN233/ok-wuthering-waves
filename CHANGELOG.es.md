@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## 4.0.3-beta.7 (2026-12-30)
+- Beta de animaciones divididas en código de personaje, diff de viewport y caché/precalentamiento/ocultación de filas en EndgameTab (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `src/plugins/character_code/tab.py` restaura el indicador `150ms RectSpring` en la lista izquierda, añade fundido SIMD `220ms smoothstep` en `editor_frame`, caché de diff y resaltado solo en líneas visibles (`3,000` líneas en `4.64ms`); `motion.py`/`MainWindow.py`/`EndgameTab.py` añaden caché LRU opt-in con precalentamiento inactivo (`154.0ms → 45.1ms` primera vez, `14.9ms` repetida), `setRowHidden()` (`matrix → tower` `162.94ms → 28.18ms`), `excluded_table` diferida y `_deferred_replan` a `320ms`.
+
 ## 4.0.3-beta.6 (2026-12-30)
 - Beta de corrección de escala en fundidos cruzados con alto DPI (`1.5×`) en Windows (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `_CrossfadeBlender.prepare()` en `ok/ui/qt/kit/motion.py` ahora conserva `eff_dpr` y se eliminó `painter.resetTransform()` en `motion.py` y `ok/ui/qt/kit/dialogs.py`, corrigiendo el efecto donde los fotogramas se dibujaban `1.5×` más grandes y volvían a su tamaño al finalizar (verificado en `windows` QPA real `DPR=1.5` con `max=0`, `4.44ms/fotograma`).
 

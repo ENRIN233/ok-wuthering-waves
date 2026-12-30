@@ -1478,6 +1478,10 @@ class EndgameTab(CustomTab):
         self._wastes_active = False
         self._last_task_info = {}
         self._last_row_height_sig = None
+        self._pending_excluded = ()
+        self._last_excluded_sig = None
+        self.setProperty('cache_snapshot', True)
+        self.setProperty('snapshot_dirty', True)
         self.chain_popover = ChainPopover(self)
         self.chain_popover.picked.connect(self._on_chain)
         self.axis_picker = AxisPicker(self)
@@ -1747,7 +1751,12 @@ class EndgameTab(CustomTab):
             return self.book.uses(ROVER, key[1]), self.book.chain(ROVER, key[1])
         return self.book.uses(key), self.book.chain(key)
 
+    def _mark_snapshot_dirty(self):
+        if not self.property('snapshot_dirty'):
+            self.setProperty('snapshot_dirty', True)
+
     def _refresh_roster_view(self):
+        self._mark_snapshot_dirty()
         for key, tile in self.tiles.items():
             tile.set_state(*self._tile_state(key))
         roster = self._roster()
@@ -2227,6 +2236,7 @@ class EndgameTab(CustomTab):
 
     def _update_mode_view(self):
         """只属于某个本的东西跟着页签显示: 深塔的复写、矩阵打不打稳态和加队、增幅、海墟打哪几层和信物、各本的自动打。"""
+        self._mark_snapshot_dirty()
         mode = self._current_mode()
         self._update_tower_box()
         self.tower_card.setVisible(mode == MODE_TOWER)
@@ -2277,13 +2287,34 @@ class EndgameTab(CustomTab):
         status_map = {MODE_TOWER: self.tower_status, MODE_MATRIX: self.matrix_status, MODE_WASTES: self.wastes_status}
         src_btn = btn_map[mode]
         active = src_btn.text() == '停止'
-        self.hero_run_button.setText('停止' if active else MODE_RUN_LABELS[mode])
-        self.hero_run_button.set_icon('stop' if active else 'play')
-        self.hero_run_button.set_variant('danger' if active else 'primary')
-        self.hero_run_button.setEnabled(src_btn.isEnabled())
+        want_text = '停止' if active else MODE_RUN_LABELS[mode]
+        want_icon = 'stop' if active else 'play'
+        want_variant = 'danger' if active else 'primary'
+        want_enabled = src_btn.isEnabled()
+        changed = False
+        if self.hero_run_button.text() != want_text:
+            self.hero_run_button.setText(want_text)
+            changed = True
+        if getattr(self.hero_run_button, '_icon_source', None) != want_icon:
+            self.hero_run_button.set_icon(want_icon)
+            changed = True
+        if self.hero_run_button.property('variant') != want_variant:
+            self.hero_run_button.set_variant(want_variant)
+            changed = True
+        if self.hero_run_button.isEnabled() != want_enabled:
+            self.hero_run_button.setEnabled(want_enabled)
+            changed = True
         status_text = status_map[mode].text().strip()
-        self.hero_status.setText(status_text if status_text else ('正在自动运行…' if active else ''))
-        self.hero_status_box.setVisible(active or bool(status_text))
+        want_status = status_text if status_text else ('正在自动运行…' if active else '')
+        if self.hero_status.text() != want_status:
+            self.hero_status.setText(want_status)
+            changed = True
+        want_box_vis = active or bool(status_text)
+        if (not self.hero_status_box.isHidden()) != want_box_vis:
+            self.hero_status_box.setVisible(want_box_vis)
+            changed = True
+        if changed:
+            self._mark_snapshot_dirty()
         if isinstance(self.hero_dot, StatusDot):
             self.hero_dot.set_tone('success' if active else 'neutral')
             self.hero_dot.set_pulsing(active)
@@ -2316,15 +2347,20 @@ class EndgameTab(CustomTab):
 
     def _on_mode_changed(self, mode):
         self.options['mode'] = mode
-        self._sync_mode_options()
-        self._update_mode_view()
-        self._replan()
-        if mode == MODE_TOWER:
-            self._refresh_tower_state()
-        elif mode == MODE_MATRIX:
-            self._refresh_matrix_state()
-        elif mode == MODE_WASTES:
-            self._refresh_wastes_state()
+        self._mark_snapshot_dirty()
+        self.view.setUpdatesEnabled(False)
+        try:
+            self._sync_mode_options()
+            self._update_mode_view()
+            self._replan()
+            if mode == MODE_TOWER:
+                self._refresh_tower_state()
+            elif mode == MODE_MATRIX:
+                self._refresh_matrix_state()
+            elif mode == MODE_WASTES:
+                self._refresh_wastes_state()
+        finally:
+            self.view.setUpdatesEnabled(True)
 
     def show_mode(self, mode):
         """首页右卡点齿轮、目标框跳过来时切到那个本的页签(跟手点页签一样存、重排)。"""
@@ -2334,32 +2370,38 @@ class EndgameTab(CustomTab):
     def showEvent(self, event):
         super().showEvent(event)
         if self.catalog is None and not self.catalog_loading:
+            self._mark_snapshot_dirty()
             self._load_catalog()
         elif not self.catalog_loading and not self.busy and self.catalog_stamp != workshop_cache_stamp():
             # 角色代码页打开工坊时更新了工坊索引缓存: 重读目录, 配队和悬停卡片跟上新索引
+            self._mark_snapshot_dirty()
             self._load_catalog()
-        self._sync_tower_options()
-        self._refresh_tower_state()
-        self._sync_matrix_options()
-        self._refresh_matrix_state()
-        self._sync_wastes_options()
-        self._refresh_wastes_state()
+        mode = self._current_mode()
+        if mode == MODE_TOWER:
+            self._sync_tower_options()
+            self._refresh_tower_state()
+        elif mode == MODE_MATRIX:
+            self._sync_matrix_options()
+            self._refresh_matrix_state()
+        else:
+            self._sync_wastes_options()
+            self._refresh_wastes_state()
         need_replan = False
         if self.wastes_cache is not None:  # 藏着的时候可能打过海墟: 读到的金色信物、抗性重读
             self.wastes_cache = None
-            if self._current_mode() == MODE_WASTES:
+            if mode == MODE_WASTES:
                 need_replan = True
         if self.tower_cache is not None:  # 藏着的时候可能打过深塔: 读到的怪和干扰重读
             self.tower_cache = None
-            if self._current_mode() == MODE_TOWER:
+            if mode == MODE_TOWER:
                 need_replan = True
         if need_replan and self.catalog is not None:
-            # Defer replan until the page slide settles so frame 0 stays smooth.
+            # Defer replan until after the 260ms crossfade settles so it never stalls mid-fade.
             def _deferred_replan():
                 import shiboken6
                 if shiboken6.isValid(self) and self.isVisible():
                     self._replan()
-            QTimer.singleShot(180, _deferred_replan)
+            QTimer.singleShot(320, _deferred_replan)
         self.tower_timer.start()
 
     def hideEvent(self, event):
@@ -2416,24 +2458,50 @@ class EndgameTab(CustomTab):
         self._set_status(self._catalog_summary())
         self._show_plan(self.plan)
 
+    def prepare_for_snapshot(self):
+        """Idle-warmup hook: load local catalog (2ms) and settle layout so first switch hits cache."""
+        if self.catalog is None and not self.catalog_loading:
+            try:
+                self.catalog = build_catalog()
+                self.catalog_stamp = workshop_cache_stamp()
+                self._replan()
+            except Exception:
+                return False
+        mode = self._current_mode()
+        if mode == MODE_TOWER:
+            self._sync_tower_options()
+        elif mode == MODE_MATRIX:
+            self._sync_matrix_options()
+        else:
+            self._sync_wastes_options()
+        self.view.ensurePolished()
+        return self.catalog is not None
+
     def _show_plan(self, plan):
         table = self.plan_table
         ratio = screen_ratio(self)
         self.axis_picker.close_popover()  # 两个面板都挂在表里的格子上, 避免展示过期选项
         self.team_picker.close_popover()
         self._buff_titles = {}  # 增幅回路卡名(打本时读到的), 每次重建表重读
-        old_row_count = table.rowCount()
+        allocated_rows = table.rowCount()
         new_row_count = len(plan.rows)
         table.setUpdatesEnabled(False)
         try:
-            if new_row_count != old_row_count:
+            # Never shrink rowCount back to 0: hiding unused rows keeps every PickCombo/ComboBox
+            # alive in place with zero reparenting, zero setCellWidget(None), and zero rebuild cost.
+            if new_row_count > allocated_rows:
                 table.setRowCount(new_row_count)
+            for row in range(max(allocated_rows, new_row_count)):
+                should_hide = row >= new_row_count
+                if table.isRowHidden(row) != should_hide:
+                    table.setRowHidden(row, should_hide)
             row_height_sig = []
             for row, item in enumerate(plan.rows):
                 if isinstance(item, CopiedRow):
                     for col in (TEAM_COLUMN, AXIS_COLUMN, BUFF_COLUMN):
-                        if table.cellWidget(row, col) is not None:
-                            table.removeCellWidget(row, col)
+                        cw = table.cellWidget(row, col)
+                        if cw is not None:
+                            cw.hide()
                     self._show_copied_row(table, row, item, ratio)
                     row_height_sig.append(('copied', item.slot, item.note))
                     continue
@@ -2495,6 +2563,8 @@ class EndgameTab(CustomTab):
                 if not (isinstance(team_existing, PickCombo) and getattr(team_existing, '_cell_kind', None) == 'team'):
                     team_existing = None
                 team_widget = self._team_combo(item, ratio, team_existing)
+                if team_widget.isHidden():
+                    team_widget.show()
                 if team_widget is not team_existing:
                     table.setCellWidget(row, TEAM_COLUMN, team_widget)
 
@@ -2502,6 +2572,8 @@ class EndgameTab(CustomTab):
                 if not (isinstance(axis_existing, PickCombo) and getattr(axis_existing, '_cell_kind', None) == 'axis'):
                     axis_existing = None
                 axis_widget = self._pick_combo(item, axis_existing)
+                if axis_widget.isHidden():
+                    axis_widget.show()
                 if axis_widget is not axis_existing:
                     table.setCellWidget(row, AXIS_COLUMN, axis_widget)
 
@@ -2510,6 +2582,8 @@ class EndgameTab(CustomTab):
                     if not (isinstance(buff_existing, ComboBox) and getattr(buff_existing, '_cell_kind', None) == 'buff'):
                         buff_existing = None
                     buff_widget = self._buff_combo(item, buff_existing)
+                    if buff_widget.isHidden():
+                        buff_widget.show()
                     if buff_widget is not buff_existing:
                         table.setCellWidget(row, BUFF_COLUMN, buff_widget)
                     row_height_sig.append(('matrix', slot_text, kind_text_val, hint_text))
@@ -2518,15 +2592,18 @@ class EndgameTab(CustomTab):
                     if not (isinstance(token_existing, ComboBox) and getattr(token_existing, '_cell_kind', None) == 'token'):
                         token_existing = None
                     token_widget = self._token_combo(item, token_existing)
+                    if token_widget.isHidden():
+                        token_widget.show()
                     if token_widget is not token_existing:
                         table.setCellWidget(row, BUFF_COLUMN, token_widget)
                     row_height_sig.append(('wastes', slot_text, kind_text_val, hint_text))
                 else:
-                    if table.cellWidget(row, BUFF_COLUMN) is not None:
-                        table.removeCellWidget(row, BUFF_COLUMN)
+                    cw = table.cellWidget(row, BUFF_COLUMN)
+                    if cw is not None:
+                        cw.hide()
                     row_height_sig.append(('plain', slot_text, kind_text_val, hint_text))
             row_height_sig = tuple(row_height_sig)
-            if new_row_count != old_row_count or row_height_sig != self._last_row_height_sig:
+            if row_height_sig != self._last_row_height_sig:
                 self._last_row_height_sig = row_height_sig
                 table.resizeRowsToContents()
         finally:
@@ -2539,13 +2616,10 @@ class EndgameTab(CustomTab):
         self.auto_button.setEnabled(bool(manual_count) or (plan.mode == MODE_MATRIX and bool(counts)))
         self.excluded_button.setText(f'看不能用的轴({len(plan.excluded)})' if not self.excluded_pane.is_expanded()
                                      else f'收起不能用的轴({len(plan.excluded)})')
-        excluded = self.excluded_table
-        excluded.setRowCount(len(plan.excluded))
-        for row, candidate in enumerate(plan.excluded):
-            entry = candidate.entry
-            values = (team_zh(entry.members, entry.rover_form), entry.title, entry.author, candidate.excluded)
-            for column, value in enumerate(values):
-                excluded.setItem(row, column, QTableWidgetItem(value))
+        self._pending_excluded = tuple(plan.excluded)
+        if self.excluded_pane.is_expanded():
+            self._rebuild_excluded_table()
+        self._mark_snapshot_dirty()
         download = [entry for entry in plan.entries_in_use() if code_status(entry) == CODE_DOWNLOAD]
         self.download_button.setText(f'下载要用的轴({len(download)})' if download else '要用的轴本地都有')
         self.download_button.set_variant('tonal' if download else 'secondary')
@@ -3000,8 +3074,31 @@ class EndgameTab(CustomTab):
                 cell.setToolTip('\n'.join(notes))
             table.setItem(row, column, cell)
 
+    def _rebuild_excluded_table(self):
+        items = self._pending_excluded
+        rows = [
+            (team_zh(c.entry.members, c.entry.rover_form), c.entry.title, c.entry.author, c.excluded)
+            for c in items
+        ]
+        sig = tuple(rows)
+        if sig == self._last_excluded_sig:
+            return
+        self._last_excluded_sig = sig
+        excluded = self.excluded_table
+        excluded.setUpdatesEnabled(False)
+        try:
+            excluded.setRowCount(len(rows))
+            for row, values in enumerate(rows):
+                for column, value in enumerate(values):
+                    excluded.setItem(row, column, QTableWidgetItem(value))
+        finally:
+            excluded.setUpdatesEnabled(True)
+
     def _toggle_excluded(self):
         visible = not self.excluded_pane.is_expanded()
+        if visible:
+            self._rebuild_excluded_table()
+        self._mark_snapshot_dirty()
         self.excluded_pane.set_expanded(visible, animate=self.isVisible())
         count = len(self.plan.excluded) if self.plan else 0
         self.excluded_button.setText(f'收起不能用的轴({count})' if visible else f'看不能用的轴({count})')
@@ -3192,9 +3289,19 @@ class EndgameTab(CustomTab):
     def _sync_mode_task_ui(self, mode, button, status_label, task, idle_text):
         from ok.ui.qt.tasks.tasks_page import task_active
         active = task_active(task)
-        button.setText('停止' if active else idle_text)
-        button.set_icon('stop' if active else 'play')
-        button.set_variant('danger' if active else 'primary')
+        want_text = '停止' if active else idle_text
+        want_icon = 'stop' if active else 'play'
+        want_variant = 'danger' if active else 'primary'
+        changed = False
+        if button.text() != want_text:
+            button.setText(want_text)
+            changed = True
+        if getattr(button, '_icon_source', None) != want_icon:
+            button.set_icon(want_icon)
+            changed = True
+        if button.property('variant') != want_variant:
+            button.set_variant(want_variant)
+            changed = True
         if self._current_mode() == mode:
             info = dict(getattr(task, 'info', None) or {})
             if self._last_task_info.get(mode) != info:
@@ -3203,7 +3310,10 @@ class EndgameTab(CustomTab):
                 text = '\n'.join(lines)
                 if status_label.text() != text:
                     status_label.setText(text)
+                    changed = True
             self._sync_hero_controls()
+        if changed:
+            self._mark_snapshot_dirty()
         return active
 
     def _refresh_tower_state(self):

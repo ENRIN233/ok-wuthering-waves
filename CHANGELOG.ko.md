@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.3-beta.7 (2026-12-30)
+- 캐릭터 코드 좌측 슬라이드/우측 페이드·뷰포트 diff 및 엔드게임 스냅샷 캐시/유휴 예열/행 숨김 최적화 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `src/plugins/character_code/tab.py`에서 좌측 목록 `150ms RectSpring` 슬라이드 필 복원, 우측 `editor_frame` `220ms smoothstep` SIMD 크로스페이드, diff 캐시 및 가시 영역 전용 강조(`3,000`행 `4.64ms`); `motion.py`/`MainWindow.py`/`EndgameTab.py`에 opt-in LRU 캐시·유휴 예열(첫 진입 `154.0ms → 45.1ms`, 재진입 `14.9ms`), `setRowHidden()` 재사용(`matrix → tower` `162.94ms → 28.18ms`), `excluded_table` 지연 생성, `_deferred_replan` `320ms` 적용.
+
 ## 4.0.3-beta.6 (2026-12-30)
 - Windows 고해상도(`1.5×` DPR) 크로스페이드 확대/축소 버그 수정 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `ok/ui/qt/kit/motion.py`의 `_CrossfadeBlender.prepare()`에서 `eff_dpr`을 유지하고 `motion.py`/`ok/ui/qt/kit/dialogs.py`의 `painter.resetTransform()`을 제거해 Windows `QBackingStore`에서 프레임이 `1.5×` 확대되었다가 종료 시 복원되는 문제를 해결(실제 `windows` QPA `DPR=1.5`에서 `max=0` 검증, `4.44ms/프레임`).
 
