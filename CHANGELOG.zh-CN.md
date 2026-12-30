@@ -4,6 +4,12 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.3-beta.9 (2026-12-30)
+- 修复「自动打本」顶部摘要行底部裁切，新增「自动打本」三页切换与「跑轴复盘」冷启动/切局渐入渐出测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **修复 `hero_summary` 底部笔画裁切**（`src/gui/EndgameTab.py`）：`hero_card` 上下边距增至 `16px`、行距增至 `4px`，为 `hero_title`/`hero_summary` 补充垂直留白与 `setMinimumHeight(fontMetrics().height() + 6)`（`1.5×` DPR 下实测底部留白由 `2px` 提升至 `7px`，`top=6px / bot=7px` 对称清晰）。
+  - **新增共用区域渐变组件 `_RegionCrossfadeOverlay`**（`ok/ui/qt/kit/motion.py`）：复用 `_CrossfadeBlender` + `_PageFadeDriver`（不透明 SIMD `smoothstep`、保留 `eff_dpr`、截图时自动隐藏自身防自遮挡、半入取整对齐 Qt `qRound()`、支持打断且闲置 `0 MB`）。
+  - **「自动打本」三页渐变 & 「跑轴复盘」冷启动/切局渐变**（`src/gui/EndgameTab.py`、`src/plugins/axis_recorder/RecorderTab.py`）：深塔 ↔ 矩阵 ↔ 海墟 切换在 `mode_tabs` 下沿平滑交叉渐变（`260ms`，奇数 `top_y` 向上对齐偶数逻辑像素以精确匹配 `1.5×` 物理像素行，`mean=0.1244`、`flashes=0`，`hideEvent` 自动清理）；`AxisRecorderTab` 首次 `showEvent()` 将同步 `refresh(force=True)` 推迟至 `340ms`（待主窗体 `320ms` 切页渐变收尾，提前切走自动复位）并以 `260ms` 柔和淡入，切换不同对局记录同步接入 `220ms` 交叉渐变。
+
 ## 4.0.3-beta.8 (2026-12-30)
 - 修复「自动打本」切换时闪现大量小窗口，新增重页面 `320ms` 自适应渐变与 `165 Hz` 帧率上限测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **修复 `EndgameTab` 顶层小窗闪现**（`src/gui/EndgameTab.py`）：`4.0.3-beta.7` 在 `table.setCellWidget()` 之前对无父控件的新建 `PickCombo`/`ComboBox` 调用 `.show()`，导致 Qt 短暂弹出并立刻关闭多个顶层小窗。现改为先 `setCellWidget()` 挂载（自动显示），仅复用隐藏的已有子控件时才 `.show()`（全局探针验证 `TOP_LEVEL_FLASH_COUNT=0`）。

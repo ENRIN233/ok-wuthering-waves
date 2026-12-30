@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.3-beta.9 (2026-12-30)
+- `EndgameTab` 상단 요약 잘림 수정 및 3모드 전환/`AxisRecorderTab` 첫 로딩·기록 전환 크로스페이드 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `src/gui/EndgameTab.py`에서 `hero_summary` 여백과 최소 높이 확보(`1.5×` DPR 하단 여백 `2px → 7px`); `motion.py`에 공용 `_RegionCrossfadeOverlay` 추가(자기 가림 방지·반올림 일치); `EndgameTab` 3모드 전환에 `260ms` 페이드 적용(짝수 `top_y` 정렬, `mean=0.1244`, `flashes=0`); `RecorderTab.py` 첫 `refresh(force=True)`를 `340ms` 지연 후 `260ms` 페이드 표시, 기록 전환도 `220ms` 페이드 적용.
+
 ## 4.0.3-beta.8 (2026-12-30)
 - `EndgameTab` 전환 시 작은 창 깜빡임 수정·무거운 페이지 `320ms` 적응형 페이드·`FrameClock` `165 Hz` 상향 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `src/gui/EndgameTab.py`에서 `setCellWidget()` 이후에만 기존 숨김 위젯에 `.show()` 호출(`TOP_LEVEL_FLASH_COUNT=0`); `ok/ui/qt/kit/motion.py`에 `PAGE_HEAVY_FADE_DURATION = 320` ms 추가(일반 페이지 `260ms` 유지); `ok/ui/qt/kit/spring.py`의 `_FrameClock` 상한을 `120 Hz`(`8ms`)에서 `165 Hz`(`6ms`)로 상향.
 

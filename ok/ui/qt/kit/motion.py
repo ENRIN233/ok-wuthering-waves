@@ -478,6 +478,119 @@ class _PageSlideOverlay(QWidget):
             painter.drawPixmap(QPoint(self._dx, self._dy), pix)
 
 
+class _RegionCrossfadeOverlay(QWidget):
+    """Reusable opaque SIMD smoothstep crossfade overlay for sub-region transitions.
+
+    Always preserves ``eff_dpr`` (no ``resetTransform()``), frees all buffers at
+    rest (0 MB idle), and supports continuous mid-flight interruption.
+    """
+
+    def __init__(self, host: QWidget, duration_ms: int = PAGE_FADE_DURATION, corner_radius: float = 0.0):
+        super().__init__(host)
+        self._host = host
+        self._default_duration_ms = max(1, int(duration_ms))
+        self._corner_radius = max(0.0, float(corner_radius))
+        self._blender = _CrossfadeBlender()
+        self._out_pix: QPixmap | None = None
+        self._in_pix: QPixmap | None = None
+        self._progress = 1.0
+        self._fade = _PageFadeDriver(
+            self._default_duration_ms,
+            on_update=self._on_step,
+            on_rest=self.clear,
+            owner=self,
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.hide()
+
+    def is_animating(self) -> bool:
+        return self._fade.is_running()
+
+    def capture(self, rect: QRect | None = None, *, fill: QColor | None = None,
+                reuse_midflight: bool = True) -> QPixmap | None:
+        target_rect = QRect(rect) if rect is not None else self._host.rect()
+        if target_rect.width() <= 0 or target_rect.height() <= 0:
+            return None
+        if reuse_midflight and self._fade.is_running() and self._blender.ready() and self.geometry() == target_rect:
+            pix = self._blender.capture_pixmap(self._progress)
+            if pix is not None:
+                return pix
+        dpr = max(1.0, float(self._host.devicePixelRatioF() or 1.0))
+        pix = QPixmap(max(1, int(target_rect.width() * dpr + 0.5)),
+                      max(1, int(target_rect.height() * dpr + 0.5)))
+        pix.setDevicePixelRatio(dpr)
+        pix.fill(fill if fill is not None else theme.color("window"))
+        was_visible = not self.isHidden()
+        if was_visible:
+            self.hide()
+        try:
+            self._host.render(
+                pix,
+                QPoint(0, 0),
+                QRegion(target_rect),
+                QWidget.RenderFlag.DrawWindowBackground | QWidget.RenderFlag.DrawChildren,
+            )
+        finally:
+            if was_visible:
+                self.show()
+                self.raise_()
+        return pix if not pix.isNull() else None
+
+    def start(self, out_pix: QPixmap | None, in_pix: QPixmap | None, rect: QRect | None = None,
+              *, duration_ms: int | None = None) -> None:
+        if out_pix is None or in_pix is None or out_pix.isNull() or in_pix.isNull():
+            self.clear()
+            return
+        target_rect = QRect(rect) if rect is not None else self._host.rect()
+        if target_rect.width() <= 0 or target_rect.height() <= 0:
+            self.clear()
+            return
+        dpr = max(1.0, float(in_pix.devicePixelRatioF() or self.devicePixelRatioF() or 1.0))
+        self._out_pix = out_pix
+        self._in_pix = in_pix
+        self._progress = 0.0
+        self._blender.prepare(out_pix, in_pix, dpr=dpr)
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, self._corner_radius <= 0.0)
+        if self.geometry() != target_rect:
+            self.setGeometry(target_rect)
+        self.show()
+        self.raise_()
+        self._fade.start(duration_ms=duration_ms or self._default_duration_ms)
+        self.update()
+
+    def _on_step(self, value: float) -> None:
+        self._progress = max(0.0, min(1.0, float(value)))
+        self.update()
+
+    def clear(self) -> None:
+        self._fade.stop()
+        self._blender.clear()
+        self._out_pix = None
+        self._in_pix = None
+        self._progress = 1.0
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, False)
+        self.hide()
+
+    def paintEvent(self, _event) -> None:
+        if self._in_pix is None or self._in_pix.isNull():
+            return
+        painter = QPainter(self)
+        if self._corner_radius > 0.0:
+            r = self._corner_radius
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), r, r)
+            painter.setClipPath(path)
+        blended = self._blender.render(self._progress)
+        if blended is not None:
+            painter.drawImage(0, 0, blended)
+            return
+        if self._out_pix is not None and not self._out_pix.isNull():
+            painter.drawPixmap(QPoint(0, 0), self._out_pix)
+        painter.setOpacity(self._progress)
+        painter.drawPixmap(QPoint(0, 0), self._in_pix)
+
+
 def _snapshot_widget_transparent(page: QWidget, size: QSize, *, fill: QColor | None = None) -> QPixmap | None:
     """Capture ``page`` without leaking OS dark QPalette.Window (#1e1e1e) on transparent roots."""
     w, h = size.width(), size.height()

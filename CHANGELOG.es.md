@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## 4.0.3-beta.9 (2026-12-30)
+- Beta de corrección de recorte en `hero_summary` y fundido cruzado en los 3 modos de `EndgameTab` y carga inicial/cambio de registro en `AxisRecorderTab` (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `src/gui/EndgameTab.py` añade margen vertical y altura mínima en `hero_summary` (`2px → 7px` inferior a `1.5×` DPR); `motion.py` añade `_RegionCrossfadeOverlay` reutilizable (evita auto-oclusión y alinea redondeo); `EndgameTab` aplica fundido de `260ms` bajo `mode_tabs` (`top_y` par, `mean=0.1244`, `flashes=0`); `RecorderTab.py` difiere el primer `refresh(force=True)` a `340ms` con fundido de `260ms` y aplica `220ms` al cambiar de registro.
+
 ## 4.0.3-beta.8 (2026-12-30)
 - Beta de corrección de ventanas emergentes breves en `EndgameTab`, fundido adaptativo de `320ms` en páginas pesadas y límite de `FrameClock` a `165 Hz` (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `src/gui/EndgameTab.py` ahora llama a `setCellWidget()` antes de `.show()` solo en widgets existentes ocultos (`TOP_LEVEL_FLASH_COUNT=0`); `ok/ui/qt/kit/motion.py` añade `PAGE_HEAVY_FADE_DURATION = 320` ms (manteniendo `260ms` en páginas ligeras); `ok/ui/qt/kit/spring.py` eleva el tope de `_FrameClock` de `120 Hz` (`8ms`) a `165 Hz` (`6ms`).
 

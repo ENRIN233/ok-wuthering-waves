@@ -40,8 +40,8 @@ from ok.ui.qt.kit.feedback import Pill, show_toast
 from ok.ui.qt.kit.icons import icon as kit_icon
 from ok.ui.qt.kit.inputs import ComboBox
 from ok.ui.qt.kit.labels import Label as BodyLabel
-from ok.ui.qt.kit.motion import AnimatedStackedWidget
-from ok.ui.qt.kit.spring import SPRING_MICRO, SPRING_SNAPPY, Spring
+from ok.ui.qt.kit.motion import AnimatedStackedWidget, _RegionCrossfadeOverlay
+from ok.ui.qt.kit.spring import SPRING_MICRO, SPRING_SNAPPY, Spring, should_skip_motion
 from ok.ui.qt.kit.tabs import TabStrip
 from ok.ui.qt.kit.theme import MONO_FONT_FAMILY, rgba, theme
 
@@ -2435,15 +2435,44 @@ class AxisRecorderTab(QWidget):
         self.timer.setInterval(TICK_MS)
         self.timer.timeout.connect(self._tick)
         self._loaded = False
+        self._cold_loading = False
+        self._cold_overlay = _RegionCrossfadeOverlay(self, duration_ms=260)
         self._apply_local_qss()
         theme.changed.connect(self._on_theme_changed)
         self._fit_progress()
+
+    def _run_cold_load(self):
+        import shiboken6
+        self._cold_loading = False
+        if not shiboken6.isValid(self) or not self.isVisible():
+            self._loaded = False
+            return
+        can_fade = (
+            not should_skip_motion(self)
+            and self.width() > 0
+            and self.height() > 0
+        )
+        out_pix = self._cold_overlay.capture(self.rect(), fill=theme.color('window')) if can_fade else None
+        self.setUpdatesEnabled(False)
+        try:
+            self.refresh(force=True)
+        finally:
+            self.setUpdatesEnabled(True)
+        if out_pix is not None:
+            if self.layout() is not None:
+                self.layout().activate()
+            in_pix = self._cold_overlay.capture(self.rect(), fill=theme.color('window'), reuse_midflight=False)
+            self._cold_overlay.start(out_pix, in_pix, self.rect(), duration_ms=260)
+        self.timer.start()
 
     def showEvent(self, event):
         super().showEvent(event)
         if not self._loaded:
             self._loaded = True
-            self.refresh(force=True)
+            self._cold_loading = True
+            # Defer first disk/chart load past the 320ms page crossfade, then fade in cleanly.
+            QTimer.singleShot(340, self._run_cold_load)
+            return
         else:
             self._refresh_due = 0
             self._export_due = 0
@@ -2453,6 +2482,11 @@ class AxisRecorderTab(QWidget):
         super().hideEvent(event)
         self.timer.stop()
         self._stop_play()
+        if self._cold_loading:
+            self._cold_loading = False
+            self._loaded = False
+        if hasattr(self, '_cold_overlay'):
+            self._cold_overlay.clear()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -2956,7 +2990,21 @@ QFrame#nowSectionCard {{
 
     def _on_run_selected(self, index):
         if 0 <= index < len(self.summaries):
-            self.load(self.summaries[index].path)
+            path = self.summaries[index].path
+            if self.isVisible() and not should_skip_motion(self) and self.width() > 0 and self.height() > 0:
+                out_pix = self._cold_overlay.capture(self.rect(), fill=theme.color('window'))
+                self.setUpdatesEnabled(False)
+                try:
+                    self.load(path)
+                finally:
+                    self.setUpdatesEnabled(True)
+                if out_pix is not None:
+                    if self.layout() is not None:
+                        self.layout().activate()
+                    in_pix = self._cold_overlay.capture(self.rect(), fill=theme.color('window'), reuse_midflight=False)
+                    self._cold_overlay.start(out_pix, in_pix, self.rect(), duration_ms=220)
+                return
+            self.load(path)
 
     def _on_lap_changed(self, _index):
         if self.run is not None:

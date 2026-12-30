@@ -44,9 +44,9 @@ from ok.ui.qt.kit.feedback import StatusDot, show_toast
 from ok.ui.qt.kit.icons import icon
 from ok.ui.qt.kit.inputs import ComboBox, NumberBox
 from ok.ui.qt.kit.labels import Label
-from ok.ui.qt.kit.motion import CollapsiblePane
+from ok.ui.qt.kit.motion import CollapsiblePane, _RegionCrossfadeOverlay
 from ok.ui.qt.kit.popover import Popover
-from ok.ui.qt.kit.spring import SPRING_GENTLE, SPRING_MICRO, Spring
+from ok.ui.qt.kit.spring import SPRING_GENTLE, SPRING_MICRO, Spring, should_skip_motion
 from ok.ui.qt.kit.surface import lerp_color, paint_glass_surface
 from ok.ui.qt.kit.switch import Switch
 from ok.ui.qt.kit.tabs import TabStrip
@@ -1482,6 +1482,7 @@ class EndgameTab(CustomTab):
         self._last_excluded_sig = None
         self.setProperty('cache_snapshot', True)
         self.setProperty('snapshot_dirty', True)
+        self._mode_overlay = _RegionCrossfadeOverlay(self.viewport(), duration_ms=260)
         self.chain_popover = ChainPopover(self)
         self.chain_popover.picked.connect(self._on_chain)
         self.axis_picker = AxisPicker(self)
@@ -1559,15 +1560,19 @@ class EndgameTab(CustomTab):
     def _build_hero_card(self):
         card = _HeroCockpitCard(self._current_mode())
         outer = QVBoxLayout(card)
-        outer.setContentsMargins(20, 14, 20, 14)
+        outer.setContentsMargins(20, 16, 20, 16)
         outer.setSpacing(10)
         top = QHBoxLayout()
         top.setSpacing(16)
         info = QVBoxLayout()
-        info.setSpacing(3)
+        info.setSpacing(4)
         self.hero_title = Label('', role='subtitle')
+        self.hero_title.setContentsMargins(0, 1, 0, 1)
         info.addWidget(self.hero_title)
         self.hero_summary = Label('正在读轴目录…', role='secondary', word_wrap=True)
+        # Pad vertical metrics so CJK descenders never clip at 1.5x DPI under word wrap.
+        self.hero_summary.setContentsMargins(0, 1, 0, 3)
+        self.hero_summary.setMinimumHeight(self.hero_summary.fontMetrics().height() + 6)
         info.addWidget(self.hero_summary)
         top.addLayout(info, 1)
         self.hero_download_button = Button('', icon='download', variant='tonal')
@@ -2234,7 +2239,7 @@ class EndgameTab(CustomTab):
         self.options['wastes_levels'] = [level for level, check in self.level_checks.items() if check.isChecked()]
         self._replan()
 
-    def _update_mode_view(self):
+    def _update_mode_view(self, *, animate_hero: bool = True):
         """只属于某个本的东西跟着页签显示: 深塔的复写、矩阵打不打稳态和加队、增幅、海墟打哪几层和信物、各本的自动打。"""
         self._mark_snapshot_dirty()
         mode = self._current_mode()
@@ -2254,7 +2259,7 @@ class EndgameTab(CustomTab):
         self._update_style_view()
         self.hero_title.setText(MODE_TITLES[mode])
         if hasattr(self, 'hero_card') and hasattr(self.hero_card, 'set_mode'):
-            self.hero_card.set_mode(mode)
+            self.hero_card.set_mode(mode, animate=animate_hero)
         self._sync_hero_controls()
 
     def _update_style_view(self):
@@ -2345,13 +2350,31 @@ class EndgameTab(CustomTab):
         self.hero_download_button.setVisible(bool(download_count))
         self.hero_download_button.setEnabled(bool(download_count) and not self.busy)
 
+    def _mode_fade_rect(self):
+        vp = self.viewport()
+        top_y = max(0, self.mode_tabs.mapTo(vp, QPoint(0, self.mode_tabs.height())).y())
+        # Snap odd logical Y up to an even pixel so 1.5x DPR maps to an exact physical pixel row.
+        if top_y % 2:
+            top_y += 1
+        return QRect(0, top_y, vp.width(), max(0, vp.height() - top_y))
+
     def _on_mode_changed(self, mode):
         self.options['mode'] = mode
         self._mark_snapshot_dirty()
+        overlay = getattr(self, '_mode_overlay', None)
+        can_fade = (
+            overlay is not None
+            and self.isVisible()
+            and not should_skip_motion(self)
+            and self.viewport().width() > 0
+            and self.viewport().height() > 0
+        )
+        rect = self._mode_fade_rect() if can_fade else QRect()
+        out_pix = overlay.capture(rect, fill=theme.color('window')) if can_fade and rect.height() > 0 else None
         self.view.setUpdatesEnabled(False)
         try:
             self._sync_mode_options()
-            self._update_mode_view()
+            self._update_mode_view(animate_hero=out_pix is None)
             self._replan()
             if mode == MODE_TOWER:
                 self._refresh_tower_state()
@@ -2361,6 +2384,11 @@ class EndgameTab(CustomTab):
                 self._refresh_wastes_state()
         finally:
             self.view.setUpdatesEnabled(True)
+        if out_pix is not None:
+            if self.view.layout() is not None:
+                self.view.layout().activate()
+            in_pix = overlay.capture(rect, fill=theme.color('window'), reuse_midflight=False)
+            overlay.start(out_pix, in_pix, rect, duration_ms=260)
 
     def show_mode(self, mode):
         """首页右卡点齿轮、目标框跳过来时切到那个本的页签(跟手点页签一样存、重排)。"""
@@ -2407,6 +2435,8 @@ class EndgameTab(CustomTab):
     def hideEvent(self, event):
         super().hideEvent(event)
         self.tower_timer.stop()
+        if hasattr(self, '_mode_overlay'):
+            self._mode_overlay.clear()
 
     def _run_in_background(self, work, done):
         def runner():

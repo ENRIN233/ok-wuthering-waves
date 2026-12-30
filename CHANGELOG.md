@@ -4,6 +4,12 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## 4.0.3-beta.9 (2026-12-30)
+- Fix clipped EndgameTab hero summary text, add reusable `_RegionCrossfadeOverlay`, and add crossfades to EndgameTab modes & RecorderTab cold-start/run switching (no release package built, appears in launcher under prerelease/test versions):
+  - **Fix `hero_summary` bottom CJK clipping at `1.5×` DPI** (`src/gui/EndgameTab.py`): increased `hero_card` vertical padding (`16px`) and row spacing (`4px`), added vertical margins and `setMinimumHeight(fontMetrics().height() + 6)` on `hero_summary` (`logical_h=22 / phys=33px`, symmetric `top=6px / bot=7px` vs previous `2px`).
+  - **Reusable `_RegionCrossfadeOverlay` & pixel-aligned fades** (`ok/ui/qt/kit/motion.py`): added opaque SIMD `smoothstep` region crossfade helper preserving `eff_dpr`, hiding itself during capture to avoid self-occlusion, and using half-up rounding to match Qt `qRound()`.
+  - **EndgameTab 3-mode crossfade & RecorderTab cold-start/run-switch crossfade** (`src/gui/EndgameTab.py`, `src/plugins/axis_recorder/RecorderTab.py`): `深塔 ↔ 矩阵 ↔ 海墟` switches now crossfade (`260ms`) below `mode_tabs` (snapping odd logical `top_y` up to even pixels for exact `1.5×` DPR alignment: `ov_top=62`, `mean=0.1244`, `flashes=0`; passes `animate=False` to `hero_card.set_mode()` and clears on `hideEvent`); `AxisRecorderTab` defers its first `refresh(force=True)` to `340ms` (past the `320ms` page fade, resetting `_loaded` if hidden early) and fades loaded content in (`260ms`), plus `220ms` crossfade on recorded run selection (`_on_run_selected`).
+
 ## 4.0.3-beta.8 (2026-12-30)
 - Fix flashing top-level combo windows on EndgameTab, add adaptive `320ms` heavy-page fade, and raise `FrameClock` cap to `165 Hz` (no release package built, appears in launcher under prerelease/test versions):
   - **Fix flashing combo pop-up windows in `EndgameTab`** (`src/gui/EndgameTab.py`): `4.0.3-beta.7` called `.show()` on newly created parentless `PickCombo`/`ComboBox` widgets before `table.setCellWidget()` reparented them, briefly opening and closing OS top-level windows when switching modes or building rows. Now calls `setCellWidget()` first and only invokes `.show()` when reusing an existing hidden cell widget (verified `TOP_LEVEL_FLASH_COUNT=0`).

@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.3-beta.9 (2026-12-30)
+- `EndgameTab` 上部サマリー見切れ修正、3 モード切替＆`AxisRecorderTab` 初回読込/記録切替クロスフェード対応ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`src/gui/EndgameTab.py` で `hero_summary` に余白と最小高さを確保（`1.5×` DPR 下余白 `2px → 7px`）；`motion.py` に共通 `_RegionCrossfadeOverlay` を追加（自己遮蔽防止・丸め一致）；`EndgameTab` の 3 モード切替を `260ms` クロスフェード化（偶数 `top_y` で `1.5×` 整列、`mean=0.1244`、`flashes=0`）；`RecorderTab.py` の初回 `refresh(force=True)` を `340ms` に遅延して `260ms` フェード表示、記録切替も `220ms` フェード化。
+
 ## 4.0.3-beta.8 (2026-12-30)
 - `EndgameTab` 切替時の小ウィンドウ一瞬表示修正・重ページ `320ms` 適応フェード・`FrameClock` `165 Hz` 対応ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`src/gui/EndgameTab.py` で `setCellWidget()` 後にのみ既存非表示セルへ `.show()` を呼ぶよう修正（`TOP_LEVEL_FLASH_COUNT=0`）；`ok/ui/qt/kit/motion.py` に `PAGE_HEAVY_FADE_DURATION = 320` ms を追加（軽量ページは `260ms` 維持）；`ok/ui/qt/kit/spring.py` で `_FrameClock` 上限を `120 Hz`（`8ms`）から `165 Hz`（`6ms`）へ引き上げ。
 

@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.3-beta.9 (2026-12-30)
+- 修復「自動打本」頂部摘要行裁切，並為三頁切換與「跑軸復盤」冷啟動/切局加入漸入漸出測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`src/gui/EndgameTab.py` 增加 `hero_summary` 垂直留白與最小高度（`1.5×` DPR 底部留白 `2px → 7px`）；`ok/ui/qt/kit/motion.py` 新增共用 `_RegionCrossfadeOverlay`（防自遮擋、半入取整對齊）；`EndgameTab` 深塔↔矩陣↔海墟 加入 `260ms` 區域漸變（偶數 `top_y` 對齊物理像素，`mean=0.1244`、`flashes=0`）；`src/plugins/axis_recorder/RecorderTab.py` 首次 `refresh(force=True)` 延後至 `340ms` 並以 `260ms` 淡入，切局接入 `220ms` 漸變。
+
 ## 4.0.3-beta.8 (2026-12-30)
 - 修復「自動打本」切換閃現大量小視窗，新增重頁面 `320ms` 自適應漸變與 `165 Hz` 幀率上限測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`src/gui/EndgameTab.py` 改為先 `table.setCellWidget()` 再對既有隱藏子控制項呼叫 `.show()`（消除無父控制項頂層閃窗，`TOP_LEVEL_FLASH_COUNT=0`）；`ok/ui/qt/kit/motion.py` 新增 `PAGE_HEAVY_FADE_DURATION = 320` ms（重頁面 `320ms`、輕量頁 `260ms`）；`ok/ui/qt/kit/spring.py` 將 `_FrameClock` 上限從 `120 Hz`（`8ms`）提至 `165 Hz`（`6ms`）。
 
