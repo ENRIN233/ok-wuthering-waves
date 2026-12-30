@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## v4.0.3 (2026-12-30)
+- 正式版發布：彙總 `4.0.3-beta.1`–`4.0.3-beta.9` 並合入「自動打本」配隊表格漸變零跳變修復（觸發 GitHub Actions CI 建置可攜包）：整合雙上游增量同步（`okww v4.0.3`、`ok-script 3.0.37`、`coco-ww v4.0.15`：自動主線、頭像/目標選擇、標準融合、雲端重啟、S3 矩陣與防誤點「重新挑戰」、懸浮大地圖與路線工坊）及本地秘境離境/`is_con_full` 節流修復；修復 `ok-opencv-minimal` 光流閃退與預發布版本比較（含切換「檢查測試版本」自動重整）；全面升級陰影快取、不透明 SIMD `Dialog`/工坊漸變（快 `4.7×`+）、全域 `260ms`/`320ms` 自適應交叉漸變（修復 Windows `1.5×` DPR 放大錯位）、`165 Hz` `FrameClock`；角色程式碼頁恢復左欄 `150ms` 平移膠囊、右欄 `220ms` 漸變與視口級 diff（`3,000` 行僅 `4.64ms`）；自動打本加入快照快取/閒置預熱、`setRowHidden()` 復用、消除閃窗、`hero_summary` 留白修正、三頁漸變與 `_fit_plan_table_height()`/`_settle_scroll_layout()` 消除 `458px → 300px` 跳變（`Δy=0, Δh=0`）；跑軸復盤補齊冷啟動與切局漸變。
+
 ## 4.0.3-beta.9 (2026-12-30)
 - 修復「自動打本」頂部摘要行裁切，並為三頁切換與「跑軸復盤」冷啟動/切局加入漸入漸出測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`src/gui/EndgameTab.py` 增加 `hero_summary` 垂直留白與最小高度（`1.5×` DPR 底部留白 `2px → 7px`）；`ok/ui/qt/kit/motion.py` 新增共用 `_RegionCrossfadeOverlay`（防自遮擋、半入取整對齊）；`EndgameTab` 深塔↔矩陣↔海墟 加入 `260ms` 區域漸變（偶數 `top_y` 對齊物理像素，`mean=0.1244`、`flashes=0`）；`src/plugins/axis_recorder/RecorderTab.py` 首次 `refresh(force=True)` 延後至 `340ms` 並以 `260ms` 淡入，切局接入 `220ms` 漸變。
 

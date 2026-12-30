@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## v4.0.3 (2026-12-30)
+- 正式リリース：`4.0.3-beta.1`〜`4.0.3-beta.9` を統合し、`EndgameTab` `plan_table` の展開→縮小ジャンプ修正を反映（CI ポータブルパッケージをビルド）：デュアル上流デルタ同期（`okww v4.0.3`、`ok-script 3.0.37`、`coco-ww v4.0.15`）およびローカルログ修正、`ok-opencv-minimal` 光流ガード、プレリリース版比較修正（自動再取得対応）、陰影キャッシュ固定＆SIMD `Dialog`/工房高速化、全画面 `260ms`/`320ms` 適応クロスフェード（Windows `1.5×` DPR 拡大不具合解消）、`165 Hz` `FrameClock`、キャラコード左スライド/右フェード＆可視行 diff（`3,000` 行 `4.64ms`）、`EndgameTab` スナップショットキャッシュ/事前ウォーム/`setRowHidden()` 再利用/小窓フラッシュ修正/`hero_summary` 見切れ修正/3 モードフェード/`_fit_plan_table_height()`＋`_settle_scroll_layout()`（`Δy=0, Δh=0`）、および `AxisRecorderTab` 初回読込/記録切替フェードを収録。
+
 ## 4.0.3-beta.9 (2026-12-30)
 - `EndgameTab` 上部サマリー見切れ修正、3 モード切替＆`AxisRecorderTab` 初回読込/記録切替クロスフェード対応ベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`src/gui/EndgameTab.py` で `hero_summary` に余白と最小高さを確保（`1.5×` DPR 下余白 `2px → 7px`）；`motion.py` に共通 `_RegionCrossfadeOverlay` を追加（自己遮蔽防止・丸め一致）；`EndgameTab` の 3 モード切替を `260ms` クロスフェード化（偶数 `top_y` で `1.5×` 整列、`mean=0.1244`、`flashes=0`）；`RecorderTab.py` の初回 `refresh(force=True)` を `340ms` に遅延して `260ms` フェード表示、記録切替も `220ms` フェード化。
 

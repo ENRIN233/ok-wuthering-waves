@@ -1478,6 +1478,7 @@ class EndgameTab(CustomTab):
         self._wastes_active = False
         self._last_task_info = {}
         self._last_row_height_sig = None
+        self._last_plan_table_h = None
         self._pending_excluded = ()
         self._last_excluded_sig = None
         self.setProperty('cache_snapshot', True)
@@ -2350,6 +2351,30 @@ class EndgameTab(CustomTab):
         self.hero_download_button.setVisible(bool(download_count))
         self.hero_download_button.setEnabled(bool(download_count) and not self.busy)
 
+    def _fit_plan_table_height(self, table, visible_rows):
+        header_h = table.horizontalHeader().height() or 34
+        rows_h = sum(table.rowHeight(r) for r in range(visible_rows))
+        hscroll_h = table.horizontalScrollBar().sizeHint().height() if table.horizontalScrollBar().maximum() > 0 else 0
+        target_h = max(300, min(560, header_h + rows_h + hscroll_h + 6))
+        if target_h != self._last_plan_table_h:
+            self._last_plan_table_h = target_h
+            table.setFixedHeight(target_h)
+
+    def _settle_scroll_layout(self):
+        lay = self.view.layout()
+        if lay is not None:
+            lay.invalidate()
+            lay.activate()
+        QApplication.sendPostedEvents(self.view, QEvent.Type.LayoutRequest)
+        QApplication.sendPostedEvents(self, QEvent.Type.LayoutRequest)
+        vp = self.viewport()
+        if vp.width() > 0 and lay is not None:
+            need_h = lay.totalHeightForWidth(vp.width()) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
+            want_h = max(vp.height(), need_h)
+            if self.view.width() != vp.width() or self.view.height() != want_h:
+                self.view.resize(vp.width(), want_h)
+            lay.activate()
+
     def _mode_fade_rect(self):
         vp = self.viewport()
         top_y = max(0, self.mode_tabs.mapTo(vp, QPoint(0, self.mode_tabs.height())).y())
@@ -2385,8 +2410,7 @@ class EndgameTab(CustomTab):
         finally:
             self.view.setUpdatesEnabled(True)
         if out_pix is not None:
-            if self.view.layout() is not None:
-                self.view.layout().activate()
+            self._settle_scroll_layout()
             in_pix = overlay.capture(rect, fill=theme.color('window'), reuse_midflight=False)
             overlay.start(out_pix, in_pix, rect, duration_ms=260)
 
@@ -2636,6 +2660,7 @@ class EndgameTab(CustomTab):
             if row_height_sig != self._last_row_height_sig:
                 self._last_row_height_sig = row_height_sig
                 table.resizeRowsToContents()
+            self._fit_plan_table_height(table, new_row_count)
         finally:
             table.setUpdatesEnabled(True)
         prefix = f'{plan.mode}|'

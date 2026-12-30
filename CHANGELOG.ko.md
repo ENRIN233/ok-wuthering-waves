@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## v4.0.3 (2026-12-30)
+- 정식 릴리스: `4.0.3-beta.1`~`4.0.3-beta.9`를 통합하고 `EndgameTab` `plan_table` 확장→축소 점프 수정을 반영(CI 포터블 패키지 빌드): 듀얼 업스트림 델타 동기화(`okww v4.0.3`, `ok-script 3.0.37`, `coco-ww v4.0.15`) 및 로컬 로그 수정, `ok-opencv-minimal` 광류 가드, 프리릴리스 버전 비교 수정(자동 새로고침), 그림자 캐시 고정 및 SIMD `Dialog`/워크숍 고속화, 전역 `260ms`/`320ms` 적응형 크로스페이드(Windows `1.5×` DPR 확대 버그 수정), `165 Hz` `FrameClock`, 캐릭터 코드 좌측 슬라이드/우측 페이드 및 가시 영역 diff(`3,000`행 `4.64ms`), `EndgameTab` 스냅샷 캐시/유휴 예열/`setRowHidden()` 재사용/팝업 깜빡임 수정/`hero_summary` 잘림 수정/3모드 페이드/`_fit_plan_table_height()`+`_settle_scroll_layout()`(`Δy=0, Δh=0`), `AxisRecorderTab` 첫 로딩/기록 전환 페이드를 포함합니다.
+
 ## 4.0.3-beta.9 (2026-12-30)
 - `EndgameTab` 상단 요약 잘림 수정 및 3모드 전환/`AxisRecorderTab` 첫 로딩·기록 전환 크로스페이드 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `src/gui/EndgameTab.py`에서 `hero_summary` 여백과 최소 높이 확보(`1.5×` DPR 하단 여백 `2px → 7px`); `motion.py`에 공용 `_RegionCrossfadeOverlay` 추가(자기 가림 방지·반올림 일치); `EndgameTab` 3모드 전환에 `260ms` 페이드 적용(짝수 `top_y` 정렬, `mean=0.1244`, `flashes=0`); `RecorderTab.py` 첫 `refresh(force=True)`를 `340ms` 지연 후 `260ms` 페이드 표시, 기록 전환도 `220ms` 페이드 적용.
 

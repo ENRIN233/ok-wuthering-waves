@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v4.0.3 (2026-12-30)
+- Lanzamiento formal que consolida `4.0.3-beta.1`–`4.0.3-beta.9` y corrige el salto expandir→encoger de `plan_table` en `EndgameTab` (dispara la compilación CI): sincronización delta dual (`okww v4.0.3`, `ok-script 3.0.37`, `coco-ww v4.0.15`) y correcciones locales, guarda de flujo óptico para `ok-opencv-minimal`, comparación de versiones de prueba (con recarga automática), caché fija de sombras y `Dialog`/talleres acelerados por SIMD, fundido cruzado adaptativo `260ms`/`320ms` (corrigiendo escala `1.5×` DPR en Windows), `FrameClock` a `165 Hz`, animaciones divididas y diff de viewport en código de personaje (`3,000` líneas en `4.64ms`), caché/precalentamiento/`setRowHidden()`/sin ventanas emergentes/`hero_summary` sin recorte/fundido en 3 modos/`_fit_plan_table_height()`+`_settle_scroll_layout()` (`Δy=0, Δh=0`) en `EndgameTab`, y fundido de carga inicial/cambio de registro en `AxisRecorderTab`.
+
 ## 4.0.3-beta.9 (2026-12-30)
 - Beta de corrección de recorte en `hero_summary` y fundido cruzado en los 3 modos de `EndgameTab` y carga inicial/cambio de registro en `AxisRecorderTab` (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `src/gui/EndgameTab.py` añade margen vertical y altura mínima en `hero_summary` (`2px → 7px` inferior a `1.5×` DPR); `motion.py` añade `_RegionCrossfadeOverlay` reutilizable (evita auto-oclusión y alinea redondeo); `EndgameTab` aplica fundido de `260ms` bajo `mode_tabs` (`top_y` par, `mean=0.1244`, `flashes=0`); `RecorderTab.py` difiere el primer `refresh(force=True)` a `340ms` con fundido de `260ms` y aplica `220ms` al cambiar de registro.
 

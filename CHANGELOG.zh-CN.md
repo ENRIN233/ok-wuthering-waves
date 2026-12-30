@@ -4,6 +4,26 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v4.0.3 (2026-12-30)
+- 正式版发布：汇总 `4.0.3-beta.1`–`4.0.3-beta.9` 并合入「自动打本」配队表格渐变零跳变修复（触发 GitHub Actions CI 构建便携包）：
+  - **双上游全量增量同步（`okww v4.0.2 → v4.0.3`、`ok-script 3.0.35 → 3.0.37`、`coco-ww v4.0.11 → v4.0.15`）+ 本地 P1/P2/P3 日志修复**（自 `4.0.3-beta.1`）：
+    - **`ok-script 3.0.37`**：WGC 静默会话重开与 SDR 跳过 HDR 回退、ADB 解耦与 `request_close_captured_window()`、显式任务退出码、子会话重连重试与 `AGENT_TIMEOUT_SECONDS=300`、浏览器指针锁定与分步移动（保留 `ESC 80ms`）、`editor_factory`/`on_form_ready()`（保留 Apple-design UI）。
+    - **`okww v4.0.3`**：修复 `GardenTask`/`CultivationTask`/`DailyTask`/`BaseWWTask`（保留 `_find_best_feature`）/`TacetTask` `[1,4,5,5,7]`（保留页签重试）/`ChangeEchoTask`/`EnhanceEchoTask`；新增 `MainQuestTask`（+22 个 `quest_*.py`）、`boss_picker.py`/`TargetEditor.py`、`guide_targets.py`/`GuideTargetPicker.py`、`standard_fusion.py`、`cloud_restart.py`、`Mouse Lock Mode`（保留 `2560x1440`）、`coco_annotations.json` 无损增量与 5 语种 `i18n`。
+    - **`coco-ww v4.0.15`**：自动矩阵 S3 适配与场地防误点「重新挑战」守卫、4C 副本重开（兼容头像选择）、悬浮大地图 + 预装 8 条路线 + 路线工坊 + 画面光标（测试中）、`_drop_wheel_filter()` 与分辨率 `hint`。
+    - **本地日志修复**：`TowerTask` 离境守卫 `in_realm()`、`BaseCombatTask` `5.0s` `is_con_full` 节流（保留面积法 `count_rings`）、`matrix_cards.py` 海维夏词条解析与中文错字修正。
+  - **悬浮大地图 OpenCV 闪退与测试版更新检测修复**（自 `4.0.3-beta.2`–`4.0.3-beta.3`）：`src/mapoverlay/look.py` 新增 `HAS_OPTFLOW` 安全探测修复精简版 `ok-opencv-minimal 5.1.0` 缺光流闪退；`pyappify/versions.py`/`UpdateCard.py`/`pyappify_startup.py` 优先使用 `version_tag_key()` / `compare_versions()` 正确比较预发布版本并在切换「检查测试版本」开关时自动刷新。
+  - **全局 SIMD 渐入渐出、`Dialog`/工坊提速、高分屏 `1.5×` 修复与 `165 Hz` `FrameClock`**（自 `4.0.3-beta.4`–`4.0.3-beta.8`）：
+    - 修复阴影 LRU 缓存 `100%` 击穿并默认 `smooth=False`（`surface.py`/`popover.py`，阴影绘制快 `4.3×`）。
+    - 全仓库 `Dialog`（含角色代码工坊/路线工坊）升级为不透明双帧预合成 SIMD `smoothstep` 交叉渐变（`220ms`/`170ms`，`1200×800@1.0×` `5.60ms → 0.43ms/帧`、`1.5×` `15.80ms → 3.52ms/帧`），`PolishedWorkshopDialog._update_table()` 批量化防重排。
+    - 全局 `AnimatedStackedWidget` 切页统一改为零弹性 `smoothstep` 交叉渐变（轻量 `260ms`，重页面自适应 **`320ms`**），新增 `_CrossfadeBlender`（`cv2.addWeighted`，`1200×800@1.5×` `13.67ms → 3.52ms/帧`、`1920×1080@1.5×` `30.60ms → 7.63ms/帧`，保留 `eff_dpr` 移除 `resetTransform()` 彻底修复 `1.5×` 高分屏先大后缩错位，`max=0`）。
+    - `_FrameClock` 刷新上限提至 `165 Hz`（`6ms`，`spring.py`，闲置 `0%` CPU）。
+  - **角色代码左平移/右渐变与视口级差异高亮**（自 `4.0.3-beta.7`）：左栏恢复 `150ms RectSpring` 平移胶囊（`_TeamListRowIndicator`），右栏 `editor_frame` 挂载 `220ms` 交叉渐变（`_CodeCrossfadeOverlay`），12 槽 diff 缓存 + `280ms` 延后计算 + 仅视口可见行 `ExtraSelections`（`3,000` 行应用仅 **`4.64ms`**，缓存切人 `96.1ms`）。
+  - **自动打本与跑轴复盘流畅度、裁切与布局零跳变修复**（自 `4.0.3-beta.7`–`4.0.3-beta.9` + 终版修复）：
+    - opt-in LRU 快照缓存 + `MainWindow` 空闲预热：首次切入 **`154.0ms → 45.1ms`**，复切 **`14.9ms`**（快 `10.3×`）。
+    - `plan_table` 改为 `setRowHidden()` 保留控件（`matrix → tower` `162.94ms → 28.18ms`、复切 `wastes` `23.18ms`），修复先 `.show()` 后 `setCellWidget()` 导致的顶层小窗闪现（`TOP_LEVEL_FLASH_COUNT=0`），折叠态跳过 `41` 行 `excluded_table`，`_deferred_replan` 推至 `320ms`。
+    - 修复 `hero_summary` 底部笔画裁切（`1.5×` 下余白 `2px → 7px`）；新增共用 `_RegionCrossfadeOverlay` 为「自动打本」三页（`260ms`，偶数 `top_y` 物理对齐、`mean=0.1244`）与「跑轴复盘」冷启动（延迟 `340ms` + `260ms` 淡入）/ 切局（`220ms`）补齐渐变。
+    - **修复配队表格渐变期「先完全展开再缩回」**（`src/gui/EndgameTab.py`）：新增 `_fit_plan_table_height()` 按可见行高固定表格高度（`[300, 560]`，预留横向滚动条高度避免末行被挡），并在截 `in_pix` 前调用 `_settle_scroll_layout()` 同步结算 `self.view` 高度，彻底消除 `458px → 300px` 跳变（深塔/海墟 `Δy=0, Δh=0, Δview_h=0`）。
+
 ## 4.0.3-beta.9 (2026-12-30)
 - 修复「自动打本」顶部摘要行底部裁切，新增「自动打本」三页切换与「跑轴复盘」冷启动/切局渐入渐出测试版（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **修复 `hero_summary` 底部笔画裁切**（`src/gui/EndgameTab.py`）：`hero_card` 上下边距增至 `16px`、行距增至 `4px`，为 `hero_title`/`hero_summary` 补充垂直留白与 `setMinimumHeight(fontMetrics().height() + 6)`（`1.5×` DPR 下实测底部留白由 `2px` 提升至 `7px`，`top=6px / bot=7px` 对称清晰）。
