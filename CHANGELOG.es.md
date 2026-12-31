@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v4.0.6 (2026-12-31)
+- Lanzamiento formal de corrección urgente: soluciona el cierre inmediato de la ventana del juego en la nube tras abrirse (dispara la compilación CI de paquetes portables): implementa `Page.on(event, handler)` con deduplicación en `ok/device/browser_cdp.py` y despacha los listeners de `'load'` (con aislamiento de excepciones) dentro de `Page._on_lifecycle()` para el frame principal, corrigiendo el `AttributeError` provocado por `self.page.on('load', self._on_page_load)` en `browser.py:354` (bucle de apertura/cierre, esperas de 5s y cierre forzado por `ExitWatchdog`) y restaurando el reinicio de `pointer_lock_epoch`. También incluye las 8 imágenes de `docs/images/` (`481fd24`).
+
 ## v4.0.5 (2026-12-31)
 - Lanzamiento formal que consolida `4.0.4-beta.1`–`4.0.4-beta.2`, `4.0.5-beta.1`–`4.0.5-beta.7` y el nuevo `README.md` ilustrado (dispara la compilación CI de paquetes portables): sincronización delta dual (`coco-ww v4.0.16` con `算力支援`, 46 tarjetas reales, fatiga 1080p→2K, arrastre de filas, arreglo #18 y `okww #2002/#2006`); Liquid Glass con desenfoque `0.5×+4×` (`2.50ms` reapertura), borde único `snap_hairline`, 2 paletas claras (`Ice Porcelain` / `Wuthering Mist`), `RunBar` y `ConnectionPopover` de `468px` sin encogimiento ni recorte y altura corregida en `ComboBox`; animación elástica continua a `165 Hz` (`ENTER 314.2ms / 160.9 FPS`, `EXIT 148.2ms / 159.6 FPS`, `delta=0.0000`); auditoría Apple Design de 4 lotes, `EndgameTab` Plan A con carga diferida (**`68×`** más rápido), `AxisRecorderTab` de 3 columnas legible en ventanas estrechas, taller con vista previa, pestaña de permisos/restauración segura, UI previa de gacha restaurada y `README.md` renovado con 8 capturas en `docs/images/`.
 

@@ -4,6 +4,11 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## v4.0.6 (2026-12-31)
+- 正式版热修：彻底修复云游戏窗口拉起后立即自动关闭的问题（触发 GitHub Actions CI 构建便携包）：
+  - **修复云游戏启动崩溃 `'Page' object has no attribute 'on'`**（`ok/device/browser_cdp.py`）：为纯 CDP 的 `Page` 类补齐 `on(event, handler)` 事件注册（含去重保护），并在 `Page._on_lifecycle()` 收到主框架 `'load'` 生命周期事件时逐个安全派发回调（单回调异常隔离），完整修复 `4.0.3-beta.1`（`3d8b410`）合入 `ok-script 3.0.37` `#159` 后因 [browser.py:354](ok/device/capture_methods/browser.py) 调用 `self.page.on('load', self._on_page_load)` 导致的「拉起 → 秒关 → 5 秒强杀重试循环 → 退出触发 `ExitWatchdog`」问题，并恢复指针锁定重载复位（`pointer_lock_epoch`）。同步全量排查 `ok/device/` 与 `src/`，确认无其他 `browser_cdp` 接口缺失。
+  - **随版包含新版 README 展示图床**：将 `v4.0.5` 后补推的 `docs/images/`（`8` 张中文实机图，`481fd24`）一并纳入 `v4.0.6` 发布标签。
+
 ## v4.0.5 (2026-12-31)
 - 正式版发布：汇总 `4.0.4-beta.1`–`4.0.4-beta.2`、`4.0.5-beta.1`–`4.0.5-beta.7` 及新版图文 `README.md`（触发 GitHub Actions CI 构建便携包）：
   - **双上游增量同步（`coco-ww v4.0.15 → v4.0.16` + `okww` 预览修复 `#2002` / `#2006`）**：自动矩阵新增「算力支援」（最终增伤 `45%`、`MatrixAidDialog`、`AidPickDialog` 与 `增幅` 列 3 头像缩略条）、剔除打崩局估分（6 链下限 `25,000`、进阶/轮椅分开计数、保住现成队、照表打奇点扩张、重打 `3×` 重试、防误触「重新挑战」、深塔/矩阵/海墟开跑切前台）、46 张角色实拍卡面与 `CARD_BACK` 合成、`1080p → 2K` 疲劳放大、`TableRowDrag` 六点把手整行拖拽换序、`TeamVariants._remove_work_folder` 修复只读存档 `WinError 5`（#18）、`walk_to_treasure` 改抛 `WaitFailedException`、`DailyTask` 区分标题语言与未加载提示，并完成 5 语种增量 i18n 合并；完整保留全部自有补丁，跳过黑名单 `CustomCharLoader.py`。

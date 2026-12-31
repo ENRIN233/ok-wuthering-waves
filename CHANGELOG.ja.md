@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## v4.0.6 (2026-12-31)
+- 正式版ホットフィックス：クラウドゲーム起動直後にブラウザウィンドウが即閉じる不具合を修正（CI ポータブルパッケージをビルド）：`ok/device/browser_cdp.py` の `Page` に `on(event, handler)`（重複登録防止付き）を追加し、`Page._on_lifecycle()` のメインフレーム `'load'` イベントで例外隔離つきディスパッチを実装。`browser.py:354` の `self.page.on('load', self._on_page_load)` による `AttributeError`（起動即終了・5秒強制終了リトライ・終了時 `ExitWatchdog`）を解消し、`pointer_lock_epoch` リセットを復旧。`docs/images/` のスクリーンショット 8 枚（`481fd24`）も本リリースに含みます。
+
 ## v4.0.5 (2026-12-31)
 - 正式リリース：`4.0.4-beta.1`〜`4.0.4-beta.2`、`4.0.5-beta.1`〜`4.0.5-beta.7` および刷新した `README.md` を統合（CI ポータブルパッケージをビルド）：デュアル上流デルタ同期（`coco-ww v4.0.16` 算力支援・実写カード 46 枚・1080p 疲労拡大・ドラッグ並べ替え・#18 修正・`okww #2002/#2006`）；Liquid Glass 再設計、`0.5× + 4×` ガウスぼかし（再オープン `2.50ms`）、単線角丸、ライト 2 配色（`Ice Porcelain` / `Wuthering Mist`）、`468px` 等幅 `RunBar`＋縮小・見切れ修正済み `ConnectionPopover`、`ComboBox` 高さ修正；`165 Hz` ティッシュ引き出し風スプリング（`ENTER 314.2ms / 160.9 FPS`、`EXIT 148.2ms / 159.6 FPS`、`delta=0.0000`）；4 バッチ UI 監査、`EndgameTab` 案 A 遅延起動（**`68×`** 高速化）、`AxisRecorderTab` 3 カラム＆小幅対応、工房プレビュー、ツールボックス権限/安全復元、ガチャ UI 復元、`docs/images/` 8 枚入り `README.md` 刷新を収録。
 

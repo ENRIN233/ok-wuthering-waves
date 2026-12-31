@@ -4,6 +4,11 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## v4.0.6 (2026-12-31)
+- Formal hotfix release fixing immediate cloud-game browser shutdown after launch (triggers GitHub Actions CI portable package build):
+  - **Fix `AttributeError: 'Page' object has no attribute 'on'` on cloud game launch** (`ok/device/browser_cdp.py`): implemented `Page.on(event, handler)` with duplicate registration guard and dispatched `'load'` listeners (with per-handler exception isolation) inside `Page._on_lifecycle()` for main-frame load events, fixing the immediate launch-and-close crash loop introduced when `ok-script 3.0.37` (`#159`) added `self.page.on('load', self._on_page_load)` in `ok/device/capture_methods/browser.py:354` (which also caused 5s exit timeouts and `ExitWatchdog` forced termination when closing OK-WW mid-retry). Audited all `ok/device/` and `src/` calls — no other `browser_cdp` API gaps exist.
+  - **Includes `docs/images/` README gallery assets**: captures commit `481fd24` (8 verified Chinese showcase screenshots) inside the `v4.0.6` release tag.
+
 ## v4.0.5 (2026-12-31)
 - Formal release consolidating `4.0.4-beta.1`–`4.0.4-beta.2`, `4.0.5-beta.1`–`4.0.5-beta.7`, and the redesigned `README.md` showcase gallery (triggers GitHub Actions CI portable package build):
   - **Dual-upstream delta sync (`coco-ww v4.0.15 → v4.0.16` + `okww` previews `#2002` / `#2006`)**: Auto Matrix `算力支援` (`+45%` final damage, `MatrixAidDialog`, `AidPickDialog`, 3-avatar inline indicator), outlier-filtered scoring (6-chain floor `25,000`, separate retry counts, ready-team preservation, follow-table singularity execution, 3× retry logging, bottom retry guard, `game_to_front`), 46 real-capture card PNGs with `CARD_BACK` compositing & `1080p → 2K` fatigue enlargement, `TableRowDrag` row reordering (disabled in auto-analysis), `TeamVariants._remove_work_folder` read-only folder fix (`WinError 5`, #18), `BaseWWTask.walk_to_treasure` `WaitFailedException`, `DailyTask` distinct Simplified Chinese warnings, and 5-locale incremental i18n merge. Preserved all fork patches and skipped blacklisted `CustomCharLoader.py`.

@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## v4.0.6 (2026-12-31)
+- 정식 핫픽스: 클라우드 게임 브라우저 창이 실행 직후 즉시 닫히는 문제를 수정(CI 포터블 패키지 빌드 트리거): `ok/device/browser_cdp.py`의 `Page`에 중복 방지 `on(event, handler)`를 구현하고 `Page._on_lifecycle()`의 메인 프레임 `'load'` 이벤트에서 예외 격리 디스패치를 추가하여, `browser.py:354`의 `self.page.on('load', self._on_page_load)` `AttributeError`(실행 즉시 종료·5초 강제 종료 재시도 루프·종료 시 `ExitWatchdog`)를 해결하고 `pointer_lock_epoch` 초기화를 복구했습니다. `docs/images/`의 스크린샷 8장(`481fd24`)도 포함됩니다.
+
 ## v4.0.5 (2026-12-31)
 - 정식 릴리스: `4.0.4-beta.1`~`4.0.4-beta.2`, `4.0.5-beta.1`~`4.0.5-beta.7` 및 개편된 `README.md`를 통합(CI 포터블 패키지 빌드 트리거): 이중 업스트림 델타 동기화(`coco-ww v4.0.16` 算力支援·실사 카드 46장·1080p 피로도 확대·드래그 정렬·#18 수정 및 `okww #2002/#2006`), Liquid Glass·`0.5×+4×` 가우시안 블러(재오픈 `2.50ms`)·단일 외곽선·라이트 2색상(`Ice Porcelain`/`Wuthering Mist`)·`468px` 동일 폭 `RunBar`+축소/잘림 해결 `ConnectionPopover`·`ComboBox` 높이 수정, `165 Hz` 티슈 인출형 연속 스프링(`ENTER 314.2ms/160.9 FPS`, `EXIT 148.2ms/159.6 FPS`, `delta=0.0000`), 4단계 Apple Design 감사, `EndgameTab` 안 A 지연 셸(콜드 **`68×`** 가속), `AxisRecorderTab` 3열 및 소폭 가독성 개선, 워크숍 미리보기, 툴박스 권한/안전 복원, 가챠 UI 복원, `docs/images/` 8종 포함 `README.md` 개편을 수록합니다.
 

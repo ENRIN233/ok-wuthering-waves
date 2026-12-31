@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## v4.0.6 (2026-12-31)
+- 正式版熱修：修復雲遊戲視窗拉起後立即自動關閉的問題（觸發 GitHub Actions CI 建置可攜包）：於純 CDP `ok/device/browser_cdp.py` 的 `Page` 類補齊 `on(event, handler)`（含去重保護），並在 `Page._on_lifecycle()` 主框架 `'load'` 事件中安全派發回呼（單回呼異常隔離），根治 `browser.py:354` 呼叫 `self.page.on('load', self._on_page_load)` 拋出 `'Page' object has no attribute 'on'` 引發的拉起即關、重試迴圈與關閉觸發 `ExitWatchdog` 問題，完整恢復 `pointer_lock_epoch` 重載復位；同時將 `docs/images/`（`8` 張中文實機圖，`481fd24`）一併納入 `v4.0.6` 發布標籤。
+
 ## v4.0.5 (2026-12-31)
 - 正式版發布：彙總 `4.0.4-beta.1`–`4.0.4-beta.2`、`4.0.5-beta.1`–`4.0.5-beta.7` 及新版圖文 `README.md`（觸發 GitHub Actions CI 建置可攜包）：整合雙上游增量（`coco-ww v4.0.15 → v4.0.16` 算力支援/46 張實拍卡面/1080p 疲勞放大/拖曳換序/`WinError 5` 修復與 `okww #2002/#2006`）；重構 Liquid Glass 質感、`0.5× + 4×` 高斯模糊（復開 `2.50ms`）、單線圓角、淺色雙配色預設（`冰瓷青灰` / `鳴潮嵐青`，深色不變）、`468px` 等寬 `RunBar`＋零收縮/零裁切 `ConnectionPopover` 及全站 `ComboBox` 高度修復；上線 `165 Hz` 抽紙式彈性縮放與無停頓 `C¹` 連續回縮（`ENTER 314.2ms / 160.9 FPS`、`EXIT 148.2ms / 159.6 FPS`、`delta=0.0000`）；收斂四批次 Apple Design 審查、`EndgameTab` 方案 A 玻璃駕駛艙懶殼（冷啟動快 **`68×`**）、`AxisRecorderTab` 窄寬最佳化三欄工作台、工坊分欄預覽、工具箱目錄權限/安全還原與「抽卡紀錄」原樣式回退；同步重寫 `README.md` 並新增 `8` 張中文實機截圖至 `docs/images/`。
 
