@@ -9,8 +9,8 @@ Compact Liquid Glass redesign:
 """
 
 import shiboken6
-from PySide6.QtCore import QCoreApplication, QPoint, QPointF, QRect, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, QRectF, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from ok.core.capture_labels import capture_method_label
@@ -29,7 +29,7 @@ from ok.util.logger import Logger
 
 logger = Logger.get_logger(__name__)
 
-POPOVER_WIDTH = 446
+POPOVER_WIDTH = 468
 
 
 def _t(context: str, text: str) -> str:
@@ -128,8 +128,70 @@ def _draw_accent_check(painter: QPainter, cx: float, cy: float, color: QColor) -
     painter.restore()
 
 
+class _HeaderStatusBadge(QWidget):
+    """Borderless compact semantic status pill with a subtle leading dot."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._text = ""
+        self._tone = "neutral"
+        self.setFixedHeight(21)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        theme.changed.connect(self.update)
+
+    def setText(self, text: str) -> None:
+        self._text = text or ""
+        if self._text:
+            from PySide6.QtGui import QFontMetrics
+            f = QFont(self.font())
+            f.setPointSizeF(8.0)
+            f.setWeight(QFont.Weight.DemiBold)
+            w = max(48, QFontMetrics(f).horizontalAdvance(self._text) + 27)
+        else:
+            w = 0
+        self.setFixedWidth(w)
+        self.update()
+
+    def text(self) -> str:
+        return self._text
+
+    def set_tone(self, tone: str) -> None:
+        self._tone = tone or "neutral"
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        if not self._text:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        dark = theme.is_dark()
+        rect = QRectF(self.rect())
+        if self._tone == "success":
+            dot = theme.color("success")
+            bg = QColor(dot)
+            bg.setAlphaF(0.20 if dark else 0.13)
+            fg = dot
+        else:
+            dot = QColor("#94A3B8") if dark else QColor("#64748B")
+            bg = QColor(255, 255, 255, 22) if dark else QColor(15, 23, 42, 15)
+            fg = theme.color("text_secondary")
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(bg))
+        painter.drawRoundedRect(rect, 10.5, 10.5)
+        painter.setBrush(QBrush(dot))
+        painter.drawEllipse(QPointF(rect.left() + 10.0, rect.center().y()), 3.0, 3.0)
+        f = QFont(self.font())
+        f.setPointSizeF(8.0)
+        f.setWeight(QFont.Weight.DemiBold)
+        painter.setFont(f)
+        painter.setPen(fg)
+        painter.drawText(rect.adjusted(17.0, 0.0, -7.0, 0.0),
+                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self._text)
+        painter.end()
+
+
 class _InsetOptionRow(QPushButton):
-    """Single borderless row inside the grouped Capture Method container."""
+    """Single borderless row inside the sunken Capture Method well; active row lifts as a crisp card."""
 
     def __init__(self, title: str, desc: str, selected: bool, *, show_divider: bool, parent=None):
         super().__init__(parent)
@@ -139,7 +201,7 @@ class _InsetOptionRow(QPushButton):
         self._show_divider = show_divider
         self._hovered = False
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMinimumHeight(38)
+        self.setFixedHeight(38)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setToolTip(f"{title}\n{desc}" if desc else title)
 
@@ -158,40 +220,57 @@ class _InsetOptionRow(QPushButton):
             self._selected = selected
             self.update()
 
+    def set_show_divider(self, show: bool) -> None:
+        if show != self._show_divider:
+            self._show_divider = show
+            self.update()
+
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         dark = theme.is_dark()
+        enabled = self.isEnabled()
         rect = QRectF(self.rect())
 
-        if self._show_divider:
-            hair = QColor(255, 255, 255, 20) if dark else QColor(15, 23, 42, 16)
+        if self._show_divider and not self._selected:
+            hair = QColor(255, 255, 255, 16) if dark else QColor(15, 23, 42, 18)
             painter.setPen(QPen(hair, 1.0))
             painter.drawLine(QPointF(rect.left() + 14.0, rect.top() + 0.5),
                              QPointF(rect.right() - 14.0, rect.top() + 0.5))
 
-        if self._selected or (self._hovered and self.isEnabled()):
-            pill = rect.adjusted(3.0, 3.0, -3.0, -3.0)
-            if self._selected:
-                fill = QColor(theme.accent())
-                fill.setAlphaF(0.18 if dark else 0.09)
-            else:
-                fill = QColor(255, 255, 255, 16) if dark else QColor(15, 23, 42, 10)
+        if self._selected:
+            pill = rect.adjusted(3.0, 2.0, -3.0, -2.0)
+            accent = theme.accent()
+            if not dark:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QBrush(QColor(15, 23, 42, 16)))
+                painter.drawRoundedRect(pill.translated(0.0, 1.0), 9.0, 9.0)
+            fill = QColor("#283148") if dark else QColor("#FFFFFF")
+            border = QColor(accent.red(), accent.green(), accent.blue(), 118 if dark else 94)
+            painter.setBrush(QBrush(fill))
+            painter.setPen(QPen(border, 1.0))
+            painter.drawRoundedRect(pill, 9.0, 9.0)
+            # Crisp 3px left accent indicator bar
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(accent if enabled else theme.color("text_disabled")))
+            painter.drawRoundedRect(QRectF(pill.left() + 4.0, pill.top() + 8.5, 3.0, pill.height() - 17.0), 1.5, 1.5)
+        elif self._hovered and enabled:
+            pill = rect.adjusted(3.0, 2.0, -3.0, -2.0)
+            fill = QColor(255, 255, 255, 18) if dark else QColor(255, 255, 255, 130)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QBrush(fill))
-            painter.drawRoundedRect(pill, 8.0, 8.0)
+            painter.drawRoundedRect(pill, 9.0, 9.0)
 
-        enabled = self.isEnabled()
         fg = theme.color("text" if enabled else "text_disabled")
-        muted = theme.color("text_tertiary" if enabled else "text_disabled")
+        muted = theme.color(("text_secondary" if self._selected else "text_tertiary") if enabled else "text_disabled")
 
         title_font = QFont(self.font())
         title_font.setPointSizeF(9.0)
         title_font.setWeight(QFont.Weight.DemiBold if self._selected else QFont.Weight.Normal)
         painter.setFont(title_font)
         painter.setPen(fg)
-        title_w = min(140, max(76, int(rect.width() * 0.36)))
-        title_rect = QRect(14, 0, title_w, int(rect.height()))
+        title_w = min(136, max(76, int(rect.width() * 0.35)))
+        title_rect = QRect(16, 0, title_w, int(rect.height()))
         fm_t = painter.fontMetrics()
         painter.drawText(title_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                          fm_t.elidedText(self._title, Qt.TextElideMode.ElideRight, title_w))
@@ -201,8 +280,8 @@ class _InsetOptionRow(QPushButton):
             desc_font.setPointSizeF(8.0)
             painter.setFont(desc_font)
             painter.setPen(muted)
-            dx = 14 + title_w + 8
-            dw = max(0, int(rect.width()) - dx - 32)
+            dx = 16 + title_w + 8
+            dw = max(0, int(rect.width()) - dx - 34)
             if dw > 16:
                 fm_d = painter.fontMetrics()
                 painter.drawText(QRect(dx, 0, dw, int(rect.height())),
@@ -210,39 +289,57 @@ class _InsetOptionRow(QPushButton):
                                  fm_d.elidedText(self._desc, Qt.TextElideMode.ElideRight, dw))
 
         if self._selected:
-            _draw_accent_check(painter, rect.right() - 18.0, rect.center().y(),
+            _draw_accent_check(painter, rect.right() - 19.0, rect.center().y(),
                                theme.accent() if enabled else muted)
         painter.end()
 
 
 class _InsetOptionList(QFrame):
-    """Single grouped inset rounded list replacing bulky stacked radio cards."""
+    """Sunken grouped inset well with raised active row; updates selection in-place (zero shrink)."""
 
     selected = Signal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._rows = []
+        self._option_sig = ()
         self._layout = QVBoxLayout(self)
-        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setContentsMargins(0, 2, 0, 2)
         self._layout.setSpacing(0)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         theme.changed.connect(self.update)
 
+    def _sync_dividers(self, current_index: int) -> None:
+        for i, row in enumerate(self._rows):
+            row.set_show_divider(i > 0 and i != current_index and (i - 1) != current_index)
+
     def set_options(self, options, current_index: int = 0) -> None:
+        sig = tuple((opt[0] if len(opt) > 0 else "", opt[1] if len(opt) > 1 else "") for opt in options)
+        if sig == self._option_sig and len(self._rows) == len(options):
+            for i, row in enumerate(self._rows):
+                row.set_selected(i == current_index)
+            self._sync_dividers(current_index)
+            self.setVisible(bool(options))
+            return
+        self._option_sig = sig
         while self._layout.count():
             item = self._layout.takeAt(0)
             w = item.widget()
             if w is not None:
+                w.hide()
+                w.setParent(None)
                 w.deleteLater()
         self._rows.clear()
-        for idx, opt in enumerate(options):
-            title = opt[0] if len(opt) > 0 else ""
-            desc = opt[1] if len(opt) > 1 else ""
-            row = _InsetOptionRow(title, desc, idx == current_index, show_divider=(idx > 0), parent=self)
+        for idx, (title, desc) in enumerate(sig):
+            row = _InsetOptionRow(
+                title, desc, idx == current_index,
+                show_divider=(idx > 0 and idx != current_index and (idx - 1) != current_index),
+                parent=self,
+            )
             row.setEnabled(self.isEnabled())
             row.clicked.connect(lambda _c=False, i=idx: self._pick(i))
             self._layout.addWidget(row)
+            row.show()
             self._rows.append(row)
         self.setVisible(bool(options))
         self.updateGeometry()
@@ -250,6 +347,7 @@ class _InsetOptionList(QFrame):
     def _pick(self, idx: int) -> None:
         for i, row in enumerate(self._rows):
             row.set_selected(i == idx)
+        self._sync_dividers(idx)
         self.selected.emit(idx)
 
     def changeEvent(self, event) -> None:
@@ -265,16 +363,16 @@ class _InsetOptionList(QFrame):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         dark = theme.is_dark()
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        fill = QColor(255, 255, 255, 14) if dark else QColor(255, 255, 255, 165)
-        border = QColor(255, 255, 255, 26) if dark else QColor(15, 23, 42, 22)
+        fill = QColor(0, 0, 0, 74) if dark else QColor(15, 23, 42, 11)
+        border = QColor(255, 255, 255, 20) if dark else QColor(15, 23, 42, 24)
         painter.setBrush(QBrush(fill))
         painter.setPen(QPen(border, 1.0))
-        painter.drawRoundedRect(rect, 11.0, 11.0)
+        painter.drawRoundedRect(rect, 12.0, 12.0)
         painter.end()
 
 
 class _CompactOptionCard(QPushButton):
-    """Compact card for side-by-side 2-column Interaction Method selection."""
+    """Tactile card for side-by-side 2-column Interaction Method selection (raised active / sunken idle)."""
 
     def __init__(self, title: str, desc: str, selected: bool, parent=None):
         super().__init__(parent)
@@ -283,7 +381,7 @@ class _CompactOptionCard(QPushButton):
         self._selected = selected
         self._hovered = False
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMinimumHeight(48)
+        self.setFixedHeight(50)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setToolTip(f"{title}\n{desc}" if desc else title)
 
@@ -307,22 +405,30 @@ class _CompactOptionCard(QPushButton):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         dark = theme.is_dark()
         enabled = self.isEnabled()
-        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -1.5)
+        accent = theme.accent()
         if self._selected:
-            fill = QColor(theme.accent())
-            fill.setAlphaF(0.18 if dark else 0.09)
-            border = QColor(theme.accent())
-            border.setAlphaF(0.68 if dark else 0.52)
+            if not dark:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QBrush(QColor(accent.red(), accent.green(), accent.blue(), 22)))
+                painter.drawRoundedRect(rect.translated(0.0, 1.0), 11.0, 11.0)
+            fill = QColor("#283148") if dark else QColor("#FFFFFF")
+            border = QColor(accent.red(), accent.green(), accent.blue(), 138 if dark else 112)
+            pen_w = 1.2
         else:
-            fill = QColor(255, 255, 255, (24 if self._hovered and enabled else 14)) if dark else \
-                QColor(255, 255, 255, (220 if self._hovered and enabled else 165))
-            border = QColor(255, 255, 255, 26) if dark else QColor(15, 23, 42, 22)
+            if dark:
+                fill = QColor(255, 255, 255, 20) if (self._hovered and enabled) else QColor(0, 0, 0, 74)
+                border = QColor(255, 255, 255, 26 if (self._hovered and enabled) else 20)
+            else:
+                fill = QColor(255, 255, 255, 165) if (self._hovered and enabled) else QColor(15, 23, 42, 11)
+                border = QColor(15, 23, 42, 34 if (self._hovered and enabled) else 24)
+            pen_w = 1.0
         painter.setBrush(QBrush(fill))
-        painter.setPen(QPen(border, 1.0))
-        painter.drawRoundedRect(rect, 10.0, 10.0)
+        painter.setPen(QPen(border, pen_w))
+        painter.drawRoundedRect(rect, 11.0, 11.0)
 
         fg = theme.color("text" if enabled else "text_disabled")
-        muted = theme.color("text_tertiary" if enabled else "text_disabled")
+        muted = theme.color(("text_secondary" if self._selected else "text_tertiary") if enabled else "text_disabled")
         tf = QFont(self.font())
         tf.setPointSizeF(9.0)
         tf.setWeight(QFont.Weight.DemiBold)
@@ -343,46 +449,66 @@ class _CompactOptionCard(QPushButton):
 
         if self._selected:
             _draw_accent_check(painter, rect.right() - 16.0, 16.0,
-                               theme.accent() if enabled else muted)
+                               accent if enabled else muted)
         painter.end()
 
 
 class _PairOptionGroup(QWidget):
-    """Uses 2 side-by-side cards for exactly 2 options, falling back to an inset list otherwise."""
+    """Uses 2 side-by-side cards for exactly 2 options; updates selection in-place (zero shrink)."""
 
     selected = Signal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._cards = []
+        self._option_sig = ()
         self._outer = QVBoxLayout(self)
         self._outer.setContentsMargins(0, 0, 0, 0)
         self._outer.setSpacing(0)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         theme.changed.connect(self.update)
 
     def set_options(self, options, current_index: int = 0) -> None:
+        sig = tuple((opt[0] if len(opt) > 0 else "", opt[1] if len(opt) > 1 else "") for opt in options)
+        if sig == self._option_sig:
+            if len(options) == 2 and len(self._cards) == 2:
+                for i, card in enumerate(self._cards):
+                    card.set_selected(i == current_index)
+                self.setVisible(True)
+                return
+            if len(options) != 2:
+                insets = self.findChildren(_InsetOptionList)
+                if len(insets) == 1:
+                    insets[0].set_options(options, current_index)
+                    self.setVisible(bool(options))
+                    return
+        self._option_sig = sig
         while self._outer.count():
             item = self._outer.takeAt(0)
             w = item.widget()
             if w is not None:
+                w.hide()
+                w.setParent(None)
                 w.deleteLater()
             elif item.layout() is not None:
                 sub = item.layout()
                 while sub.count():
                     sw = sub.takeAt(0).widget()
                     if sw is not None:
+                        sw.hide()
+                        sw.setParent(None)
                         sw.deleteLater()
         self._cards.clear()
         if len(options) == 2:
             row = QHBoxLayout()
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(8)
-            for idx, opt in enumerate(options):
-                card = _CompactOptionCard(opt[0], opt[1] if len(opt) > 1 else "", idx == current_index, self)
+            for idx, (title, desc) in enumerate(sig):
+                card = _CompactOptionCard(title, desc, idx == current_index, self)
                 card.setEnabled(self.isEnabled())
                 card.clicked.connect(lambda _c=False, i=idx: self._pick(i))
                 row.addWidget(card, 1)
+                card.show()
                 self._cards.append(card)
             self._outer.addLayout(row)
         elif options:
@@ -390,6 +516,7 @@ class _PairOptionGroup(QWidget):
             inset.setEnabled(self.isEnabled())
             inset.set_options(options, current_index)
             inset.selected.connect(self.selected.emit)
+            inset.show()
             self._outer.addWidget(inset)
         self.setVisible(bool(options))
         self.updateGeometry()
@@ -418,6 +545,7 @@ class ConnectionPopover(Popover):
 
     def __init__(self, parent: QWidget):
         super().__init__(parent)
+        self._shadow._radius = 18.0
         self._frosted_pix: QPixmap | None = None
         self._frosted_key = None
         self.setFixedWidth(self._compute_popover_width())
@@ -425,7 +553,7 @@ class ConnectionPopover(Popover):
         self._capture_names = []
         self._interaction_names = []
 
-        self.status_pill = Pill("", "neutral")
+        self.status_pill = _HeaderStatusBadge(self)
         close_button = Button(icon="x", variant="subtle", size="small")
         close_button.setToolTip(self.tr("Close") + " (Esc)")
         close_button.clicked.connect(self.close_popover)
@@ -540,16 +668,30 @@ class ConnectionPopover(Popover):
         self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll_area.setWidget(self.scroll_content)
+        self.scroll_area.viewport().installEventFilter(self)
         install_smooth_scroll(self.scroll_area)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setContentsMargins(18, 16, 18, 18)
         layout.setSpacing(10)
         layout.addWidget(self._header_widget)
         layout.addWidget(self.scroll_area, 1)
 
         theme.changed.connect(self._on_theme_changed)
         self._refresh_tool_styles()
+
+    def eventFilter(self, watched, event) -> bool:
+        if not shiboken6.isValid(self):
+            return False
+        sa = getattr(self, "scroll_area", None)
+        if sa is not None and shiboken6.isValid(sa) and watched is sa.viewport() \
+                and event.type() == QEvent.Type.Resize:
+            sc = getattr(self, "scroll_content", None)
+            if sc is not None and shiboken6.isValid(sc):
+                vp_w = sa.viewport().width()
+                if vp_w > 1 and sc.width() != vp_w:
+                    sc.setFixedWidth(vp_w)
+        return super().eventFilter(watched, event)
 
     def _on_theme_changed(self) -> None:
         self._frosted_pix = None
@@ -586,9 +728,9 @@ class ConnectionPopover(Popover):
             host,
             target_global,
             dark=theme.is_dark(),
-            blur_sigma=6.2,
-            wash_alpha=0.72 if theme.is_dark() else 0.80,
-            sat_boost=1.38,
+            blur_sigma=14.0,
+            wash_alpha=0.78 if theme.is_dark() else 0.89,
+            sat_boost=1.06,
             exclude_widget=self,
         )
 
@@ -598,16 +740,21 @@ class ConnectionPopover(Popover):
         dark = theme.is_dark()
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         clip = QPainterPath()
-        clip.addRoundedRect(rect, 16.0, 16.0)
+        clip.addRoundedRect(rect, 18.0, 18.0)
         painter.save()
         painter.setClipPath(clip)
         if self._frosted_pix is not None and not self._frosted_pix.isNull() and not reduced_transparency():
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
             painter.drawPixmap(rect, self._frosted_pix, QRectF(self._frosted_pix.rect()))
         else:
-            painter.fillRect(rect, theme.color("surface_alt"))
+            painter.fillRect(rect, theme.color("surface"))
+        # Subtle top luminous glass veil anchoring the header cleanly.
+        hv = QLinearGradient(rect.topLeft(), QPointF(rect.left(), rect.top() + 56.0))
+        hv.setColorAt(0.0, QColor(255, 255, 255, 24 if dark else 185))
+        hv.setColorAt(1.0, QColor(255, 255, 255, 0))
+        painter.fillRect(QRectF(rect.left(), rect.top(), rect.width(), 56.0), hv)
         painter.restore()
-        paint_glass_rim(painter, rect, 16.0, dark, prism_alpha=24 if dark else 20, line_w=1.4)
+        paint_glass_rim(painter, rect, 18.0, dark, prism_alpha=60, line_w=1.5)
         painter.end()
 
     def popup(self, anchor: QWidget, above: bool = True, gap: int = 8) -> None:

@@ -4,6 +4,12 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.5-beta.5 (2026-12-31)
+- 方案 1 等宽 `468px` Liquid Glass 灵动岛与连接面板、彻底修复点击收缩 `-200px` 与右侧裁切、洁净乳白瓷雾，以及浅色双主体配色预设可选（`冰瓷青灰` / `鸣潮岚青`）（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **浅色双主体配色预设可选（`0 ms` 即时切换，深色模式保持不变）**（`ok/ui/qt/kit/theme.py`、`ok/ui/qt/common/config.py`、`ok/ui/qt/MainWindow.py`、`ok/ui/qt/settings/settings_page.py`）：新增 `LIGHT_PALETTES` 拉开「框架 → 画布 → 凹槽 → 浮卡」四级明度阶梯（从 `~3–4%` 扩至 `12–16%`）——**冰瓷青灰**（`porcelain`，默认：`#DFE5EF / #EDF1F7 / #E4E9F2 / #FFFFFF` + `#0F6CE8`）与**鸣潮岚青**（`wuthering`：`#D9E2E6 / #E9EFF2 / #DFE7EC / #FFFFFF` + `#0E7490`）；`configs/ui_config.json` 持久化 `light_palette`（非法值自动回退）；设置页「应用主题」下方新增「**浅色配色：冰瓷青灰 / 鸣潮岚青**」切换条（支持简/繁/英与搜索关键词），复用 `crossfade_theme_transition` 平滑切换。
+  - **浅色 Liquid Glass 质感重写与去污浊乳白磨砂**（`ok/ui/qt/kit/glass.py`）：`frost_pixmap` 默认参数调优为 `blur_sigma=14.0`、`sat_boost=1.06`、`wash_alpha=0.89`（深色 `0.78`）并按当前浅色 `surface_alt` 轻染底雾（彻底打散背后高饱和图标，消除顶部黄/蓝污渍团）；`paint_glass_rim` 改为克制冷光珠光内唇边 + 清晰 `19%` 外缘；`paint_static_glass_capsule` 加入三层柔影、上半曲面高光与底部厚度暗槽。
+  - **方案 1 `468px` 等宽 `RunBar` 与零收缩/零裁切 `ConnectionPopover`**（`ok/ui/qt/shell/run_bar.py`、`ok/ui/qt/shell/connection.py`、`ok/ui/qt/kit/qss.py`）：`RunBar` 调至 `HEIGHT=42`（控件 `0px` 精确垂直居中），未连接态改为圆点 + 游戏名 + 圆角小状态签 + 常驻待机舱（`待机 · WGC/PM`、`HDR/PN`、`BitBlt/PM`、`子会话/PM`），宽屏与下拉面板严丝合缝等宽 **`468px`**（`edge_dx=(0,0)`，窄屏自动收起），展开态改为微凹机械内槽；通过 `_option_sig` 原地更新选中态（零 `deleteLater()` 重建、零高度抖动）、真正切设备时先隐藏移除再立即 `.show()` 新行、以及带 `shiboken6.isValid` 保护的 `viewport` `Resize` 宽度锁（永远保证 `scroll_content.width == viewport.width`），彻底根治点击选项收缩 `-200px` 与强制滚动条裁切；清单升级为**微沉凹槽 + 浮起白卡 + `3px` 主题色竖光条 + 右侧 `✓`**，补齐字体对齐的 `_HeaderStatusBadge`、`18px` 圆角与 `18px` 底部留白。
+
 ## 4.0.5-beta.4 (2026-12-31)
 - 静态 Liquid Glass 灵动岛、紧凑磨砂 `ConnectionPopover`（修复右侧整列裁切）与高斯模糊 `ComboBox`（修复全站下拉框仅显示 1 项 + 动效升级）（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **共享液态玻璃与一次性磨砂底座**（`ok/ui/qt/kit/glass.py`）：纯 `QPainter` + 可选 OpenCV/NumPy 实现（零 `QGraphics*Effect`、零桌面截屏、零闪黑）；`grab_frosted_backdrop` 支持跨浮层叠加抓取窗口底层内容，`2×` 降采样高斯模糊 + `140–142%` 鲜活度提亮（仅打开一瞬 `~4–5 ms`，静止/悬停/滚动均为 `0 ms`）；`reduced_transparency` 下自动降级实底。

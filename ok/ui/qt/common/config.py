@@ -14,6 +14,8 @@ logger = Logger.get_logger(__name__)
 
 BACKDROPS = ("mica", "acrylic", "none")
 DEFAULT_BACKDROP = "acrylic"
+LIGHT_PALETTES = ("porcelain", "wuthering")
+DEFAULT_LIGHT_PALETTE = "porcelain"
 MOTION_MODES = ("fluid", "reduced")
 DEFAULT_MOTION_MODE = "fluid"
 
@@ -70,6 +72,9 @@ class UiConfig(QObject):
         self.backdrop = str(data.get("backdrop", DEFAULT_BACKDROP if legacy_on else "none")).lower()
         if self.backdrop not in BACKDROPS:
             self.backdrop = DEFAULT_BACKDROP
+        self.light_palette = str(data.get("light_palette", DEFAULT_LIGHT_PALETTE)).lower()
+        if self.light_palette not in LIGHT_PALETTES:
+            self.light_palette = DEFAULT_LIGHT_PALETTE
         self.motion_mode = str(data.get("motion", DEFAULT_MOTION_MODE)).lower()
         if self.motion_mode not in MOTION_MODES:
             self.motion_mode = DEFAULT_MOTION_MODE
@@ -91,7 +96,8 @@ class UiConfig(QObject):
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             with open(self.path, "w", encoding="utf-8") as file:
                 json.dump({"language": serialize_language(self.language), "theme": self.theme_mode,
-                           "backdrop": self.backdrop, "motion": self.motion_mode,
+                           "backdrop": self.backdrop, "light_palette": self.light_palette,
+                           "motion": self.motion_mode,
                            "skip_import_warning": self.skip_import_warning}, file, indent=4)
         except OSError as error:
             logger.error(f"Failed to save {self.path}", error)
@@ -116,6 +122,14 @@ class UiConfig(QObject):
         if backdrop == self.backdrop or backdrop not in BACKDROPS:
             return
         self.backdrop = backdrop
+        self.save()
+        self.theme_changed.emit()
+
+    def set_light_palette(self, palette: str) -> None:
+        palette = str(getattr(palette, "value", palette) or "").lower()
+        if palette == self.light_palette or palette not in LIGHT_PALETTES:
+            return
+        self.light_palette = palette
         self.save()
         self.theme_changed.emit()
 

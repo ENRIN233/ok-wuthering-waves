@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.5-beta.5 (2026-12-31)
+- 方案 1 等寬 `468px` Liquid Glass 靈動島與連線面板、徹底修復點擊收縮 `-200px` 與右側裁切、潔淨乳白瓷霧，以及淺色雙配色預設可選（`冰瓷青灰` / `鳴潮嵐青`）（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`theme.py`/`config.py`/`MainWindow.py`/`settings_page.py` 新增 `LIGHT_PALETTES` 拉開四級明度階梯（`porcelain` 預設 `#DFE5EF/#EDF1F7/#E4E9F2/#FFFFFF` + `#0F6CE8`；`wuthering` `#D9E2E6/#E9EFF2/#DFE7EC/#FFFFFF` + `#0E7490`，深色不變），設定頁新增即時切換並持久化 `light_palette`；`glass.py` 調整磨砂為 `blur_sigma=14.0, sat_boost=1.06, wash_alpha=0.89` 消除背後色斑，強化淺色珠光內唇邊、外緣對比與三層柔影；`run_bar.py` 升為 `HEIGHT=42` 常駐待機艙等寬 `468px` 膠囊（`edge_dx=(0,0)`）；`connection.py` 以 `_option_sig` 原地更新與 `viewport` 寬度鎖根治點擊收縮與捲軸裁切，升級為微沉凹槽＋浮起白卡＋`3px` 主題色豎條與 `18px` 圓角。
+
 ## 4.0.5-beta.4 (2026-12-31)
 - 靜態 Liquid Glass 靈動島、緊湊磨砂 `ConnectionPopover`（修復右側裁切）與高斯模糊 `ComboBox`（修復僅顯示 1 項 + 動效升級）（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：新增 `ok/ui/qt/kit/glass.py` 共用零 `QGraphics*Effect`、零桌面截圖的 `2×` 降採樣高斯模糊與靜態雙高光唇邊工具；`RunBar` 升級為方案 A 靜態液態玻璃並去除 `WGC`/`PostMessage` 灰框（未連線精簡為 `● 鳴潮 · 未連線 ⌄`）；`ConnectionPopover` 鎖定 `scroll_content.setFixedWidth(inner_w)` 徹底解決右側裁切，改為單一分組內嵌清單與雙欄互動卡片、去除重複 `.exe` 副行與 4 格等寬工具列；`ComboBox` 重算彈出高度（`2/3/5` 項皆無捲軸）並加入背景高斯模糊、錨定展開凝結顯影與液態滑移懸停膠囊。
 

@@ -36,6 +36,27 @@ LANGUAGE_NAMES = {
     Language.KOREAN: '한국어',
 }
 
+_LIGHT_PALETTE_TEXT = {
+    "zh_hans": (
+        "浅色配色",
+        "选择浅色模式下的四级明度色阶与主色调（深色模式保持不变）",
+        "冰瓷青灰",
+        "鸣潮岚青",
+    ),
+    "zh_hant": (
+        "淺色配色",
+        "選擇淺色模式下的四級明度色階與主色調（深色模式保持不變）",
+        "冰瓷青灰",
+        "鳴潮嵐青",
+    ),
+    "en": (
+        "Light Palette",
+        "Surface hierarchy and accent for light mode (dark mode unchanged)",
+        "Ice Porcelain",
+        "Wuthering Mist",
+    ),
+}
+
 _MOTION_TEXT = {
     "zh_hans": (
         "界面动效",
@@ -216,6 +237,20 @@ class SettingsPage(QWidget):
         group.add_row(theme_row)
         self._appearance_rows.append(("theme appearance", theme_row))
 
+        lp_title, lp_desc, porcelain_label, wuthering_label = _LIGHT_PALETTE_TEXT[_locale_bucket()]
+        self.light_palette_tabs = TabStrip()
+        self.light_palette_tabs.add_tab("porcelain", porcelain_label)
+        self.light_palette_tabs.add_tab("wuthering", wuthering_label)
+        self.light_palette_tabs.set_current(cfg.light_palette)
+        self.light_palette_tabs.current_changed.connect(cfg.set_light_palette)
+        self.light_palette_tabs.setMaximumWidth(TAB_CONTROL_WIDTH)
+        self.light_palette_row = SettingRow(lp_title, lp_desc, self.light_palette_tabs,
+                                            control_width=TAB_CONTROL_WIDTH)
+        group.add_row(self.light_palette_row)
+        self._appearance_rows.append(
+            ("light palette porcelain wuthering 冰瓷 岚青 配色 theme color", self.light_palette_row)
+        )
+
         backdrops = supported_backdrops()
         if len(backdrops) > 1:
             names = {Backdrop.MICA: _t('Mica'), Backdrop.ACRYLIC: _t('Acrylic'), Backdrop.NONE: _t('None')}
@@ -277,7 +312,18 @@ class SettingsPage(QWidget):
     def _refresh_motion_texts(self) -> None:
         if not shiboken6.isValid(self) or not shiboken6.isValid(self.motion_tabs):
             return
-        title, desc, fluid_label, reduced_label = _MOTION_TEXT[_locale_bucket()]
+        bucket = _locale_bucket()
+        if shiboken6.isValid(self.light_palette_tabs):
+            lp_title, lp_desc, porcelain_label, wuthering_label = _LIGHT_PALETTE_TEXT[bucket]
+            self.light_palette_row.title_label.setText(lp_title)
+            self.light_palette_row.description_label.setText(lp_desc)
+            self.light_palette_tabs.blockSignals(True)
+            self.light_palette_tabs.clear()
+            self.light_palette_tabs.add_tab("porcelain", porcelain_label)
+            self.light_palette_tabs.add_tab("wuthering", wuthering_label)
+            self.light_palette_tabs.set_current(cfg.light_palette)
+            self.light_palette_tabs.blockSignals(False)
+        title, desc, fluid_label, reduced_label = _MOTION_TEXT[bucket]
         self.motion_row.title_label.setText(title)
         self.motion_row.description_label.setText(desc)
         self.motion_tabs.blockSignals(True)

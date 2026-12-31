@@ -379,23 +379,38 @@ RunBar[island="true"] QFrame#islandDivider {{
     background: {separator};
 }}
 RunBar[island="true"] Button {{
-    border-radius: 15px;
+    border-radius: 16px;
 }}
 RunBar[island="true"] Button QLabel[role="kbd"] {{
-    border-radius: 7px;
+    border-radius: 6px;
     padding: 0 5px;
     font-size: 10.5px;
 }}
 RunBar[island="true"] Button#islandCancelBtn {{
-    border-radius: 12px;
+    border-radius: 14px;
 }}
 ConnectionPill {{
-    background: transparent;
-    border: 0;
-    border-radius: 15px;
+    background: {pill_idle_bg};
+    border: 1px solid {pill_idle_border};
+    border-radius: 16px;
 }}
-ConnectionPill:hover {{ background: {control_hover}; }}
-ConnectionPill[open="true"] {{ background: {control_hover}; }}
+ConnectionPill:hover {{
+    background: {pill_hover_bg};
+    border-color: {border_strong};
+}}
+ConnectionPill[open="true"] {{
+    background: {pill_open_bg};
+    border-color: {border_strong};
+}}
+QLabel#connStateChip {{
+    font-size: 10.5px;
+    font-weight: 600;
+    color: {text_secondary};
+    background: {pill_chip_bg};
+    border: 1px solid {pill_chip_border};
+    border-radius: 9px;
+    padding: 1px 7px;
+}}
 QFrame#loadingPanel {{
     background: {surface_alt};
     border: 1px solid {border_strong};
@@ -599,6 +614,12 @@ def build_stylesheet(manager) -> str:
         island_top="rgba(36, 40, 56, 232)" if dark else "rgba(255, 255, 255, 242)",
         island_bg="rgba(24, 27, 38, 224)" if dark else "rgba(246, 247, 252, 236)",
         island_border="rgba(255, 255, 255, 26)" if dark else tokens["border_strong"],
+        pill_idle_bg="rgba(255, 255, 255, 16)" if dark else "rgba(15, 23, 42, 11)",
+        pill_idle_border="rgba(255, 255, 255, 22)" if dark else "rgba(15, 23, 42, 18)",
+        pill_hover_bg="rgba(255, 255, 255, 28)" if dark else "rgba(15, 23, 42, 19)",
+        pill_open_bg="rgba(255, 255, 255, 34)" if dark else "rgba(15, 23, 42, 24)",
+        pill_chip_bg="rgba(255, 255, 255, 22)" if dark else "rgba(255, 255, 255, 225)",
+        pill_chip_border="rgba(255, 255, 255, 28)" if dark else "rgba(15, 23, 42, 26)",
         accent=accent.name(),
         primary_top=_shift(primary_c, 0.025 if dark else 0.03),
         primary_specular=_shift(primary_c, 0.14 if dark else 0.12),

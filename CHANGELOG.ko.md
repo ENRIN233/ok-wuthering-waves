@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.5-beta.5 (2026-12-31)
+- 안 1 동일 폭 `468px` Liquid Glass `RunBar`/`ConnectionPopover`, 클릭 시 `-200px` 축소 및 우측 잘림 완전 수정, 깔끔한 밀키 프로스트, 선택 가능한 라이트 2색상(`Ice Porcelain` / `Wuthering Mist`) 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `theme.py`/`config.py`/`MainWindow.py`/`settings_page.py`에 4단계 명도 계층을 넓힌 `LIGHT_PALETTES`(`porcelain` 기본/`wuthering`, 다크 모드 유지)와 설정 전환·저장을 추가하고, `glass.py`를 `blur_sigma=14.0, sat_boost=1.06, wash_alpha=0.89`로 조정해 얼룩을 제거하고 라이트 외곽·그림자를 강화했습니다. `run_bar.py`는 `HEIGHT=42` 대기 슬롯을 갖춘 `468px` 캡슐로 정렬(`edge_dx=(0,0)`)했으며, `connection.py`는 `_option_sig` 제자리 갱신과 `viewport` 폭 잠금으로 축소·스크롤바 잘림을 제거하고 오목한 리스트+돌출 선택 카드(`3px` 좌측 바)와 `18px` 라운드를 적용했습니다.
+
 ## 4.0.5-beta.4 (2026-12-31)
 - 정적 Liquid Glass `RunBar`, 컴팩트 프로스트 `ConnectionPopover`(우측 잘림 수정), 가우시안 블러 `ComboBox`(1개 항목만 보이던 버그 수정 + 모션 개선) 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): 공용 `ok/ui/qt/kit/glass.py`(`QGraphics*Effect` 미사용·데스크톱 비캡처·`2×` 다운샘플 블러)를 추가하고, `RunBar`를 안 A 정적 액체 유리 캡슐로 업그레이드하며 중첩 칩을 제거했습니다. `ConnectionPopover`는 `scroll_content` 폭을 고정해 우측 잘림을 해소하고 그룹 인셋 리스트와 2열 상호작용 카드로 재구성했습니다. `ComboBox`는 그림자 여백을 포함해 높이를 재계산(`≤10`개 스크롤바 없음)하고 블러 배경·앵커 전개 모션·슬라이딩 호버 필을 적용했습니다.
 

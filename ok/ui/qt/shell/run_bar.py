@@ -14,18 +14,19 @@ from dataclasses import dataclass
 import shiboken6
 from PySide6.QtCore import QCoreApplication, QEvent, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QSizePolicy, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
 
 from ok import Handler
 from ok.ui.qt.Communicate import communicate
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.feedback import Pill, ProgressRing, StatusDot
 from ok.ui.qt.kit.glass import paint_static_glass_capsule
+from ok.ui.qt.kit.icons import icon as kit_icon
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.motion import RotatingChevron
 from ok.ui.qt.kit.spring import SPRING_FLUID, SPRING_MICRO, Spring
 from ok.ui.qt.kit.theme import set_style_property, theme
-from ok.ui.qt.shell.connection import ConnectionPopover
+from ok.ui.qt.shell.connection import POPOVER_WIDTH, ConnectionPopover
 from ok.util.logger import Logger
 
 logger = Logger.get_logger(__name__)
@@ -106,6 +107,7 @@ def compute_run_state(executor, device_manager, starting: bool = False, game_nam
 
 _INTERACTION_SHORT = {
     'PostMessage': 'PM',
+    'Pynput': 'PN',
     'SendInput': 'SI',
     'Foreground': 'FG',
     'Genshin': 'GI',
@@ -114,8 +116,19 @@ _INTERACTION_SHORT = {
 }
 
 
+_CAPTURE_SHORT = {
+    'WGC_HDR': 'HDR',
+    'BitBlt_RenderFull': 'BitBlt',
+    'ChildSession': '子会话',
+}
+
+
 def _short_interaction(name: str) -> str:
     return _INTERACTION_SHORT.get(name, name)
+
+
+def _short_capture(name: str) -> str:
+    return _CAPTURE_SHORT.get(name, name)
 
 
 def _friendly_game_name(raw_name: str, config) -> str:
@@ -133,7 +146,7 @@ class ConnectionPill(QPushButton):
         self._last_device_state = None
         self._state_applied = False
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedHeight(30)
+        self.setFixedHeight(32)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         self._raw_name = ""
         self._raw_tooltip = ""
@@ -147,14 +160,18 @@ class ConnectionPill(QPushButton):
         self.dot = StatusDot("neutral", self)
         self.name_label = Label("", "strong", self)
         self.meta_label = Label("", "caption", self, tabular=True)
+        self.state_chip = Label("", "caption", self)
+        self.state_chip.setObjectName("connStateChip")
+        self.state_chip.hide()
         self.chevron = RotatingChevron(expanded=False, parent=self, collapsed_angle=0.0, expanded_angle=180.0)
-        for widget in (self.dot, self.name_label, self.meta_label):
+        for widget in (self.dot, self.name_label, self.meta_label, self.state_chip):
             widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 0, 8, 0)
+        layout.setContentsMargins(10, 0, 9, 0)
         layout.setSpacing(6)
         layout.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.name_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(self.state_chip, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.meta_label, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.chevron, 0, Qt.AlignmentFlag.AlignVCenter)
         self._press_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_press_step, owner=self)
@@ -199,6 +216,8 @@ class ConnectionPill(QPushButton):
             self.name_label.setText("")
             self.meta_label.setText("")
             self.meta_label.setVisible(False)
+            self.state_chip.setText("")
+            self.state_chip.setVisible(False)
             self.setToolTip("")
             return
         tier = self._width_tier
@@ -208,6 +227,7 @@ class ConnectionPill(QPushButton):
             max_w = {"full": 160, "compact": 140, "minimal": 92}.get(tier, 160)
             elided = self.name_label.fontMetrics().elidedText(primary, Qt.TextElideMode.ElideRight, max_w)
             self.name_label.setText(elided)
+            self.state_chip.setVisible(False)
             parts = []
             if tier == "full":
                 if self._capture:
@@ -218,14 +238,16 @@ class ConnectionPill(QPushButton):
             self.meta_label.setText(f"· {meta}" if meta else "")
             self.meta_label.setVisible(bool(meta))
         else:
-            # Disconnected: calm friendly title + status; hide raw .exe / capture / interaction noise.
-            max_w = {"full": 160, "compact": 130, "minimal": 88}.get(tier, 160)
+            # Disconnected: calm friendly title + crisp status chip; hide raw .exe noise.
+            max_w = {"full": 140, "compact": 120, "minimal": 88}.get(tier, 140)
             elided = self.name_label.fontMetrics().elidedText(self._raw_name, Qt.TextElideMode.ElideRight, max_w)
             self.name_label.setText(elided)
             show_status = tier != "minimal"
             status_text = _t("StartTab", "Disconnected") if show_status else ""
-            self.meta_label.setText(f"· {status_text}" if status_text else "")
-            self.meta_label.setVisible(bool(status_text))
+            self.state_chip.setText(status_text)
+            self.state_chip.setVisible(bool(status_text))
+            self.meta_label.setText("")
+            self.meta_label.setVisible(False)
         self.setToolTip(self._raw_tooltip)
 
     def mousePressEvent(self, event) -> None:
@@ -260,8 +282,8 @@ class ConnectionPill(QPushButton):
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         dark = theme.is_dark()
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 0, 0, round((42 if dark else 22) * self._press_p)))
-        painter.drawRoundedRect(rect, 14.5, 14.5)
+        painter.setBrush(QColor(0, 0, 0, round((42 if dark else 20) * self._press_p)))
+        painter.drawRoundedRect(rect, 15.5, 15.5)
         painter.end()
 
     def sizeHint(self) -> QSize:
@@ -322,9 +344,9 @@ class ConnectionPill(QPushButton):
 
 
 class RunBar(QFrame):
-    """Dynamic Run Island capsule: connection pill, spring-morphing live telemetry, and executor button."""
+    """Dynamic Run Island capsule: connection pill, spring-morphing idle/live telemetry, and executor button."""
 
-    HEIGHT = 38
+    HEIGHT = 42
     toggle_requested = Signal()
 
     def __init__(self, exit_event, parent=None):
@@ -339,6 +361,7 @@ class RunBar(QFrame):
         self._has_telemetry = False
         self._raw_message = ""
         self._raw_task_name = ""
+        self._idle_summary = ""
         self._last_render_sig = None
         self._last_layout_sig = None
         self._last_max_telemetry = None
@@ -358,12 +381,20 @@ class RunBar(QFrame):
         self._divider.setFixedSize(1, 14)
         self._divider.hide()
 
-        # Spring-morphing center telemetry chamber
+        # Spring-morphing center telemetry chamber (hosts quiet idle summary OR live task telemetry)
         self._telemetry_clip = QWidget(self)
         self._telemetry_inner = QWidget(self._telemetry_clip)
         t_layout = QHBoxLayout(self._telemetry_inner)
-        t_layout.setContentsMargins(2, 0, 2, 0)
-        t_layout.setSpacing(8)
+        t_layout.setContentsMargins(4, 0, 4, 0)
+        t_layout.setSpacing(6)
+
+        self.idle_icon = QLabel(self._telemetry_inner)
+        self.idle_icon.setFixedSize(14, 14)
+        self.idle_icon.setScaledContents(False)
+        self.idle_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.idle_label = Label("", "secondary", self._telemetry_inner, tabular=True)
+        self.idle_icon.hide()
+        self.idle_label.hide()
 
         self.ring = ProgressRing(16, parent=self._telemetry_inner)
         self.task_label = Label("", "strong", self._telemetry_inner)
@@ -377,9 +408,10 @@ class RunBar(QFrame):
         self.cancel_task_button.clicked.connect(self._cancel_task)
         self.queue_pill = Pill("", "accent", self._telemetry_inner)
         self.message_label = Label("", "secondary", self._telemetry_inner)
-        for widget in (self.ring, self.task_label, self.elapsed_label, self.cancel_task_button,
-                       self.queue_pill, self.message_label):
+        for widget in (self.idle_icon, self.idle_label, self.ring, self.task_label, self.elapsed_label,
+                       self.cancel_task_button, self.queue_pill, self.message_label):
             t_layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
+        self._refresh_idle_icon()
 
         self._telemetry_spring = Spring(
             0.0,
@@ -392,11 +424,13 @@ class RunBar(QFrame):
 
         self.executor_button = Button("", "power", "primary", size="small", parent=self)
         self.executor_button.setProperty("capsule", True)
-        self.executor_button.setFixedHeight(30)
+        self.executor_button.setFixedHeight(32)
+        self.executor_button.setMinimumWidth(116)
         self.executor_button.clicked.connect(self.toggle_executor)
         self.toggle_requested.connect(self.toggle_executor)
 
         layout = QHBoxLayout(self)
+        # Capsule rect spans y=1..39 (center=20.0); margins (3 top, 5 bottom) center 32px controls at y=4..36 (20.0).
         layout.setContentsMargins(4, 3, 4, 5)
         layout.setSpacing(6)
         layout.addWidget(self.connection_pill, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -477,6 +511,9 @@ class RunBar(QFrame):
         self.connection_pill.set_width_tier(tier)
         if tier != prev_tier:
             self.updateGeometry()
+            self._last_layout_sig = None
+            self.refresh()
+            return
         max_tele = self._compute_max_telemetry()
         if self._has_telemetry and max_tele != self._last_max_telemetry:
             self._morph_telemetry(True, snap=True)
@@ -518,11 +555,27 @@ class RunBar(QFrame):
         )
         return max(0, min(420, avail))
 
+    def _refresh_idle_icon(self) -> None:
+        if not shiboken6.isValid(self) or not shiboken6.isValid(self.idle_icon):
+            return
+        self.idle_icon.setPixmap(kit_icon("monitor", "text_tertiary").pixmap(QSize(13, 13), self.devicePixelRatioF()))
+        fg = theme.color("text_secondary").name()
+        self.idle_label.setStyleSheet(f"color: {fg}; font-size: 11.5px; font-weight: 600; letter-spacing: 0.1px;")
+
+    def _compute_idle_summary(self) -> str:
+        cap = _short_capture(self.connection_pill._capture) if self.connection_pill._capture else ""
+        inter = _short_interaction(self.connection_pill._interaction) if self.connection_pill._interaction else ""
+        if cap and inter:
+            return f"待机 · {cap}/{inter}"
+        if cap:
+            return f"待机 · {cap}"
+        return "待机 · 自动连窗"
+
     def paintEvent(self, event) -> None:
-        # Static Liquid Glass capsule (0 ms runtime): dual specular wet lip, subtle prism edge,
-        # bottom thickness crease, contact shadow, and faint status radial glow.
+        # Static sculpted Liquid Glass capsule (0 ms runtime): 3-step shadow, upper meniscus sheen,
+        # optical pearl inner rim, bottom thickness bevel, and subtle status radial glow.
         painter = QPainter(self)
-        capsule = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -1.5)
+        capsule = QRectF(self.rect()).adjusted(1.0, 1.0, -1.0, -3.0)
         paint_static_glass_capsule(painter, capsule, theme.is_dark(), glow_tone=self._glow_tone)
         painter.end()
 
@@ -533,8 +586,10 @@ class RunBar(QFrame):
         self._telemetry_clip.setVisible(visible)
         self._divider.setVisible(visible)
         inner_w = max(w, self._telemetry_inner.layout().sizeHint().width())
-        self._telemetry_inner.setGeometry(0, 0, inner_w, self.HEIGHT - 8)
+        self._telemetry_inner.setGeometry(0, 0, inner_w, 32)
         self.updateGeometry()
+        if self.popover.isVisible() and not self.popover._closing:
+            self.popover.reposition()
 
     def _morph_telemetry(self, has_telemetry: bool, *, snap: bool = False) -> None:
         self._has_telemetry = bool(has_telemetry)
@@ -542,6 +597,8 @@ class RunBar(QFrame):
             self._last_max_telemetry = None
             self._telemetry_spring.set_target(0.0, snap=snap)
             return
+        idle_mode = self.idle_label.isVisible() and not self.message_label.isVisible() \
+            and not self.task_label.isVisible() and not self.ring.isVisible()
         self.message_label.setText(self._raw_message)
         self.task_label.setText(self._raw_task_name)
         self._telemetry_inner.layout().activate()
@@ -551,7 +608,19 @@ class RunBar(QFrame):
             self._telemetry_spring.set_target(0.0, snap=snap)
             return
         natural_w = self._telemetry_inner.layout().sizeHint().width()
-        if natural_w > max_tele:
+        if idle_mode:
+            # Scheme 1: expand the quiet idle chamber symmetrically so the capsule matches POPOVER_WIDTH (446px).
+            own_layout = self.layout()
+            om = own_layout.contentsMargins()
+            sp = max(0, own_layout.spacing())
+            chrome = (om.left() + om.right() + sp * 3 + 1
+                      + self.connection_pill.sizeHint().width()
+                      + self.executor_button.sizeHint().width())
+            target_for_popover = max(0, POPOVER_WIDTH - chrome)
+            want_w = max(natural_w, min(max_tele, target_for_popover))
+            for lbl in (self.message_label, self.task_label):
+                lbl.setToolTip("")
+        elif natural_w > max_tele:
             overflow = natural_w - max_tele
             for lbl, raw in ((self.message_label, self._raw_message), (self.task_label, self._raw_task_name)):
                 if lbl.isVisible() and raw and overflow > 0:
@@ -568,9 +637,9 @@ class RunBar(QFrame):
                 lbl.setToolTip("")
             want_w = max(0, min(max_tele, natural_w))
         if want_w > 0 and not self._telemetry_clip.isVisible():
-            self._telemetry_clip.setFixedHeight(self.HEIGHT - 8)
+            self._telemetry_clip.setFixedHeight(32)
             self._telemetry_clip.show()
-        self._telemetry_inner.setGeometry(0, 0, want_w, self.HEIGHT - 8)
+        self._telemetry_inner.setGeometry(0, 0, want_w, 32)
         self._telemetry_spring.set_target(float(want_w), snap=snap)
 
     def showEvent(self, event) -> None:
@@ -605,6 +674,8 @@ class RunBar(QFrame):
             new_glow = "accent"
         elif self.connection_pill._connected:
             new_glow = "success"
+        elif self.connection_pill._width_tier == "full":
+            new_glow = "ready"
         else:
             new_glow = "neutral"
         if new_glow != self._glow_tone:
@@ -621,15 +692,26 @@ class RunBar(QFrame):
             left = max(0, self._launch_deadline - time.time())
             elapsed_str = format_elapsed(left)
 
+        show_idle = (not running_task and not state.starting and not state.message
+                     and not self.connection_pill._connected
+                     and self.connection_pill._width_tier == "full")
+        idle_summary = self._compute_idle_summary() if show_idle else ""
+
         hk = self.hotkey() if state.button != "cancel" else ""
         render_sig = (
             state.button, state.button_text, state.message, state.tone,
             running_task, task_name, elapsed_str, state.queued, state.starting, hk,
+            show_idle, idle_summary,
         )
         if render_sig == self._last_render_sig:
             return
         self._last_render_sig = render_sig
 
+        self.idle_icon.setVisible(show_idle)
+        self.idle_label.setVisible(show_idle)
+        self._idle_summary = idle_summary
+        if show_idle:
+            self.idle_label.setText(idle_summary)
         self.ring.setVisible(state.starting)
         self.task_label.setVisible(running_task)
         self.elapsed_label.setVisible((running_task and bool(elapsed_str)) or state.starting)
@@ -651,14 +733,17 @@ class RunBar(QFrame):
         elif state.starting:
             self.elapsed_label.setText(elapsed_str)
 
-        has_telemetry = bool(running_task or state.starting or state.message)
+        has_telemetry = bool(running_task or state.starting or state.message or show_idle)
         layout_sig = (
             state.button, state.message, running_task, task_name,
             len(elapsed_str), state.queued > 0, state.starting,
+            show_idle, idle_summary,
+            self.connection_pill._connected, self.connection_pill._width_tier,
         )
         if layout_sig != self._last_layout_sig:
+            was_initial = self._last_layout_sig is None
             self._last_layout_sig = layout_sig
-            self._morph_telemetry(has_telemetry)
+            self._morph_telemetry(has_telemetry, snap=(was_initial and show_idle))
 
         button = self.executor_button
         button.setEnabled(state.button != "disabled")
@@ -683,6 +768,7 @@ class RunBar(QFrame):
         self._last_message_tone = object()
         self._last_render_sig = None
         self._last_layout_sig = None
+        self._refresh_idle_icon()
         self.update()
         self.refresh()
 

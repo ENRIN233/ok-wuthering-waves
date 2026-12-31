@@ -79,36 +79,76 @@ DARK_TOKENS = {
     "info_line": "rgba(96, 165, 250, 89)",
 }
 
-LIGHT_TOKENS = {
-    "window": "#F3F4F8",
-    "sidebar": "#EAECEF",
-    "surface": "#FFFFFF",
-    "surface_alt": "#F8F9FC",
-    "elevated": "#FFFFFF",
-    "inset": "#F4F5FA",
-    "control": "#FFFFFF",
-    "control_hover": "#EEF0F6",
-    "control_pressed": "#E4E7F0",
-    "border": "#E1E4ED",
-    "border_strong": "#CFD4E1",
-    "separator": "#E7E9F0",
-    "specular": "rgba(255, 255, 255, 225)",
-    "text": "#14151A",
-    "text_secondary": "#525665",
-    "text_tertiary": "#63687A",
-    "text_disabled": "#A1A6B5",
-    "text_nav": "#14151A",
-    "text_dialog": "#3A3A42",
-    "switch_off": "#8D92A0",
-    "scrim": "rgba(15, 18, 28, 96)",
-    "shadow": "#000000",
-    "success": "#126E33",
-    "warning": "#855800",
-    "danger": "#C81E3A",
-    "info": "#1D4ED8",
-    "info_soft": "rgba(29, 78, 216, 26)",
-    "info_line": "rgba(29, 78, 216, 89)",
+LIGHT_PALETTES = {
+    "porcelain": {
+        "window": "#EDF1F7",
+        "sidebar": "#DFE5EF",
+        "surface": "#FFFFFF",
+        "surface_alt": "#F5F8FC",
+        "elevated": "#FFFFFF",
+        "inset": "#E4E9F2",
+        "control": "#F6F8FC",
+        "control_hover": "#EBF0F8",
+        "control_pressed": "#DDE4F0",
+        "border": "#D2DAE6",
+        "border_strong": "#B8C4D6",
+        "separator": "#DCE2EC",
+        "specular": "rgba(255, 255, 255, 235)",
+        "text": "#121826",
+        "text_secondary": "#4B5567",
+        "text_tertiary": "#647084",
+        "text_disabled": "#9AA4B5",
+        "text_nav": "#121826",
+        "text_dialog": "#333D4E",
+        "switch_off": "#8793A6",
+        "scrim": "rgba(15, 23, 42, 96)",
+        "shadow": "#000000",
+        "success": "#0F7B43",
+        "warning": "#A16207",
+        "danger": "#C81E3A",
+        "info": "#0F6CE8",
+        "info_soft": "rgba(15, 108, 232, 26)",
+        "info_line": "rgba(15, 108, 232, 86)",
+    },
+    "wuthering": {
+        "window": "#E9EFF2",
+        "sidebar": "#D9E2E6",
+        "surface": "#FFFFFF",
+        "surface_alt": "#F3F7F9",
+        "elevated": "#FFFFFF",
+        "inset": "#DFE7EC",
+        "control": "#F3F7F9",
+        "control_hover": "#E6EEF2",
+        "control_pressed": "#D7E3E8",
+        "border": "#C9D5DC",
+        "border_strong": "#ACBEC8",
+        "separator": "#D4DFE5",
+        "specular": "rgba(255, 255, 255, 235)",
+        "text": "#101E26",
+        "text_secondary": "#445864",
+        "text_tertiary": "#5E7380",
+        "text_disabled": "#93A4AE",
+        "text_nav": "#101E26",
+        "text_dialog": "#2F424D",
+        "switch_off": "#7F94A0",
+        "scrim": "rgba(16, 30, 38, 96)",
+        "shadow": "#000000",
+        "success": "#127256",
+        "warning": "#A66D12",
+        "danger": "#C2314A",
+        "info": "#0E7490",
+        "info_soft": "rgba(14, 116, 144, 26)",
+        "info_line": "rgba(14, 116, 144, 86)",
+    },
 }
+LIGHT_PALETTE_ACCENTS = {
+    "porcelain": "#0F6CE8",
+    "wuthering": "#0E7490",
+}
+DEFAULT_LIGHT_PALETTE = "porcelain"
+
+# Kept for backward compatibility with callers importing LIGHT_TOKENS directly.
+LIGHT_TOKENS = LIGHT_PALETTES[DEFAULT_LIGHT_PALETTE]
 
 
 class Backdrop(Enum):
@@ -306,6 +346,8 @@ class ThemeManager(QObject):
         super().__init__()
         self._mode = Theme.AUTO
         self._accent = QColor(DEFAULT_ACCENT)
+        self._light_palette = DEFAULT_LIGHT_PALETTE
+        self._use_light_palette_accent = True
         self._roots = []
         self._root_filters = {}
         self._watching_system = False
@@ -418,8 +460,29 @@ class ThemeManager(QObject):
         if changed:
             self.changed.emit()
 
-    def set_all(self, mode=None, backdrop=None, accent=None, motion=None) -> None:
-        """Apply theme mode, backdrop, accent and motion mode together with a single refresh."""
+    def light_palette(self) -> str:
+        return self._light_palette
+
+    def _active_light_tokens(self) -> dict:
+        return LIGHT_PALETTES.get(self._light_palette, LIGHT_PALETTES[DEFAULT_LIGHT_PALETTE])
+
+    def _effective_accent(self) -> QColor:
+        if not self.is_dark() and self._use_light_palette_accent:
+            return QColor(LIGHT_PALETTE_ACCENTS.get(self._light_palette, LIGHT_PALETTE_ACCENTS[DEFAULT_LIGHT_PALETTE]))
+        return QColor(self._accent)
+
+    def set_light_palette(self, palette: str) -> None:
+        key = str(palette or "").lower()
+        if key not in LIGHT_PALETTES:
+            key = DEFAULT_LIGHT_PALETTE
+        if key == self._light_palette and self._use_light_palette_accent:
+            return
+        self._light_palette = key
+        self._use_light_palette_accent = True
+        self._refresh()
+
+    def set_all(self, mode=None, backdrop=None, accent=None, motion=None, light_palette=None) -> None:
+        """Apply theme mode, backdrop, accent, light palette and motion mode together with a single refresh."""
         changed = False
         if mode is not None:
             mode = Theme(mode)
@@ -435,6 +498,14 @@ class ThemeManager(QObject):
                 backdrop = Backdrop.NONE
             if backdrop != self._backdrop:
                 self._backdrop = backdrop
+                changed = True
+        if light_palette is not None:
+            lp = str(light_palette or "").lower()
+            if lp not in LIGHT_PALETTES:
+                lp = DEFAULT_LIGHT_PALETTE
+            if lp != self._light_palette or not self._use_light_palette_accent:
+                self._light_palette = lp
+                self._use_light_palette_accent = True
                 changed = True
         if accent is not None:
             color = QColor(accent)
@@ -471,34 +542,39 @@ class ThemeManager(QObject):
         """The accent as used for fills behind white text in this theme."""
 
         if self._accent_cache is None:
-            self._accent_cache = QColor(self._accent) if self.is_dark() else readable_accent(self._accent)
+            eff = self._effective_accent()
+            self._accent_cache = eff if self.is_dark() else readable_accent(eff)
         return QColor(self._accent_cache)
 
     def primary_bg(self) -> QColor:
         """The accent darkened as needed so white text on it reaches 4.5:1 contrast."""
 
         if self._primary_bg_cache is None:
-            self._primary_bg_cache = readable_accent(self._accent, 4.5)
+            self._primary_bg_cache = readable_accent(self._effective_accent(), 4.5)
         return QColor(self._primary_bg_cache)
 
     def accent_text(self) -> QColor:
         """The accent adjusted so text on ``surface`` reaches 4.5:1 contrast."""
 
         if self._accent_text_cache is None:
-            base = DARK_TOKENS if self.is_dark() else LIGHT_TOKENS
-            self._accent_text_cache = readable_accent_on(self._accent, QColor(base["surface"]), 4.5)
+            base = DARK_TOKENS if self.is_dark() else self._active_light_tokens()
+            self._accent_text_cache = readable_accent_on(self._effective_accent(), QColor(base["surface"]), 4.5)
         return QColor(self._accent_text_cache)
 
     def set_accent(self, color) -> None:
         color = QColor(color)
-        if not color.isValid() or color == self._accent:
+        if not color.isValid():
+            return
+        changed = (color != self._accent) or self._use_light_palette_accent
+        if not changed:
             return
         self._accent = color
+        self._use_light_palette_accent = False
         self._refresh()
 
     def _tokens_view(self) -> dict:
         if self._tokens_cache is None:
-            base = DARK_TOKENS if self.is_dark() else LIGHT_TOKENS
+            base = DARK_TOKENS if self.is_dark() else self._active_light_tokens()
             self._tokens_cache = {
                 **base,
                 "primary_bg": self.primary_bg().name(),

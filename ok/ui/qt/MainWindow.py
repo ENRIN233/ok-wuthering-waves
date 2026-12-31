@@ -466,12 +466,13 @@ class MainWindow(KitWindow):
             return self.get_system_accent_color()
 
     def _sync_kit_theme(self):
-        """Apply the saved theme mode, window backdrop, motion mode, and Windows accent color."""
+        """Apply the saved theme mode, window backdrop, light palette, motion mode, and Windows accent color."""
         kit_theme.set_all(
             mode=KitTheme(ui_config.theme_mode),
             backdrop=ui_config.backdrop,
             accent=self._system_accent(),
             motion=ui_config.motion_mode,
+            light_palette=ui_config.light_palette,
         )
 
     def _on_ui_theme_changed(self):
