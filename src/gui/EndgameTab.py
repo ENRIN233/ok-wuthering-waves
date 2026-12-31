@@ -75,19 +75,23 @@ from src.endgame.planner import (
 from src.endgame.roster import load_book, save_book
 from src.endgame.settings import (
     COPY_CHOICES, COPY_FLOORS, OPTIONS_DEFAULT, STYLE_AUTO, STYLE_PLAN, STYLES, copy_teams_for_plan, for_style,
-    is_auto, manual_picks, manual_teams, matrix_stable, mode_option, mode_style, stored_copy_teams, style_from_label,
-    style_label, tower_slots, wastes_level_picks, wastes_token_picks, with_mode_option, with_mode_style,
+    is_auto, manual_picks, manual_teams, matrix_aids, matrix_stable, mode_option, mode_style, stored_copy_teams,
+    style_from_label, style_label, tower_slots, wastes_level_picks, wastes_token_picks, with_mode_option,
+    with_mode_style,
 )
 from src.endgame.team_code import (
     CODE_DOWNLOAD, CODE_LIVE, CODE_VARIANT, code_status, code_status_label, ensure_local_copy,
 )
+from src.endgame.matrix_aid import AID_USES
 from src.endgame.matrix_buffs import BUFF_COUNT, load_titles, stored_choices, team_key, with_choice
+from src.endgame.matrix_cards import AID_GAIN, AID_TITLE
 from src.endgame.matrix_run import FULL_LEVEL, LOW_CHOICES, LOW_TEMPLATE
 from src.endgame.tower_run import load_effects
 from src.endgame.wastes_run import load_features, load_monsters, load_resist
 from src.endgame.wastes_tokens import (
     AUTO as TOKEN_AUTO, GOLD as TOKEN_GOLD, catalog as token_catalog, find_token, load_gold, pick_label, token_tip,
 )
+from src.gui.TableRowDrag import GRIP_WIDTH, TableRowDrag, paint_grip
 from src.task.MatrixTask import SUB_CHOICES as MATRIX_SUB_CHOICES, MatrixTask
 from src.task.TowerTask import TowerTask
 from src.task.WastesTask import WastesTask
@@ -111,8 +115,10 @@ PLAN_ROW_HEIGHT = 60
 COPIED_ROW_HEIGHT = 44
 PLAN_TEAM_HEAD = 22
 PLAN_TEAM_GAP = 2
-PLAN_SLOT_COL_WIDTH = 118
+PLAN_SLOT_COL_WIDTH = 128
 PLAN_BUFF_COL_WIDTH = 176
+AID_CHOICE = '@aid'
+AID_HEAD = 18
 PLAN_STATUS_COL_WIDTH = 148
 PLAN_ROW_DATA_ROLE = Qt.ItemDataRole.UserRole + 21
 WASTES_LEVEL_TIPS = {**{level: '禁忌海域' for level in range(1, 7)}, 7: '再生海域(复写到第 8 层)',
@@ -396,6 +402,11 @@ def _draw_rover_badge(pixmap, size, form):
     painter.setPen(QColor('#14151A') if lum > 0.48 else QColor('#FFFFFF'))
     painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, ROVER_BADGES[form])
     painter.end()
+
+
+def _row_team(row):
+    """配队表这一行上的是谁(空着的 None): 拖动换位置以后核对别的行变没变。"""
+    return team_value(row.entry.members, row.entry.rover_form) if isinstance(row, TeamPick) else None
 
 
 def dimmed(pixmap, opacity=0.3):
@@ -1250,6 +1261,9 @@ class PlanRowDelegate(QStyledItemDelegate):
             )
 
         if col == 0:
+            draggable = bool(data.get('draggable', False))
+            if draggable:
+                paint_grip(painter, rect, hot=(self.hover[0] == row))
             slot_text = data['slot_text']
             sub_tag = data.get('slot_tag', '')
             slot_font = _scaled_font(
@@ -1259,7 +1273,7 @@ class PlanRowDelegate(QStyledItemDelegate):
             painter.setFont(slot_font)
             painter.setPen(theme.color('text_tertiary') if kind == 'copied' else theme.color('text'))
             fm = self._metrics(slot_font, dpr)
-            text_left = rect.left() + 10
+            text_left = rect.left() + (GRIP_WIDTH + 2 if draggable else 10)
             avail_w = max(0, rect.right() - text_left - (26 if has_issue else 8))
             slot_box = QRect(text_left, rect.top() + 5, avail_w, 26) if sub_tag else QRect(text_left, rect.top(), avail_w, rect.height())
             painter.drawText(slot_box,
@@ -1369,6 +1383,12 @@ class PlanRowDelegate(QStyledItemDelegate):
                 painter.setPen(theme.color('text'))
             bfm = self._metrics(bf, dpr)
             text_left = br.left() + 8
+            buff_members = data.get('buff_members')
+            if buff_members:
+                aw = AID_HEAD * 3 + PLAN_TEAM_GAP * 2
+                apix = team_icon(buff_members, None, dpr, AID_HEAD).pixmap(QSize(aw, AID_HEAD), dpr)
+                painter.drawPixmap(QPointF(text_left, br.center().y() - AID_HEAD / 2.0), apix)
+                text_left += aw + 6
             avail_w = max(0, br.right() - text_left - 18)
             painter.drawText(QRect(text_left, br.top(), avail_w, br.height()),
                              Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
@@ -1778,7 +1798,7 @@ class TeamPicker(Popover):
         self.units = []  # 能挑的人 [(类名, 漂泊者形态)]
         self.selected = []  # 挑了的, 最多三个
         self.teams = []  # [TeamChoice]
-        self.used_by = {}  # {类名: 别的哪一格在用}
+        self.used_by = {}  # {类名: 被谁占了, 如「奇点扩张 第 3 队在用」}
         self.unit_tip = None
         self.tiles = {}
         self.ratio = 1.0
@@ -1923,7 +1943,7 @@ class TeamPicker(Popover):
             button.setIconSize(QSize(TEAM_HEAD, TEAM_HEAD))
             button.setText(member_zh(name, form))
             tip = self.unit_tip(unit) if self.unit_tip is not None else member_zh(name, form)
-            button.setToolTip(tip + (f'\n{where}在用' if where else ''))
+            button.setToolTip(tip + (f'\n{where}' if where else ''))
             button.clicked.connect(lambda _checked=False, unit=unit: self.toggle(unit))
             self.heads_layout.addWidget(button)
             button.show()
@@ -2900,6 +2920,10 @@ class EndgameTab(CustomTab):
         self.plan_table.installEventFilter(self)
         self.plan_table.viewport().setMouseTracking(True)
         self.plan_table.viewport().installEventFilter(self)
+        self.row_drag = TableRowDrag(
+            self.plan_table, self._drag_rows, on_click=self._on_plan_drag_click, manage_cursor=False,
+        )
+        self.row_drag.moved.connect(self._on_row_moved, Qt.ConnectionType.QueuedConnection)
         # 单个轻量锚点代理: 把 Popover 精确贴合到所点击的「队伍/轴/信物」热区下方
         self._anchor_proxy = QWidget(self.plan_table.viewport())
         self._anchor_proxy.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -3172,6 +3196,7 @@ class EndgameTab(CustomTab):
                            teams=self._manual_teams(),
                            matrix_teams=self._matrix_counts(),
                            matrix_stable=matrix_stable(self.options),
+                           matrix_aids=matrix_aids(self.options),
                            wastes_levels=wastes_level_picks(self.options),
                            wastes_tokens=wastes_token_picks(self.options),
                            wastes_gold=tuple(gold),
@@ -3222,6 +3247,7 @@ class EndgameTab(CustomTab):
         else:
             teams.pop(slot, None)
             manual.pop(slot, None)
+            self._drop_aid(slot)
         self.options['manual_teams'] = teams
         self.options['manual_picks'] = manual
         # 重排会把整张表连这一格一起重建, 等面板的信号走完再排
@@ -3237,13 +3263,17 @@ class EndgameTab(CustomTab):
             manual[slot] = value
         else:
             manual.pop(slot, None)
-        teams = self._manual_teams()
-        row = self._row_for(key)
-        if (value or had_pick) and slot not in teams and isinstance(row, TeamPick):
-            teams[slot] = team_value(row.entry.members, row.entry.rover_form)
-            self.options['manual_teams'] = teams
+        if value or had_pick:
+            self._pin_team(key)
         self.options['manual_picks'] = manual
         QTimer.singleShot(0, self._replan)
+
+    def _pin_team(self, key):
+        """这格还没挑过人的, 把现在这队记成挑了的。"""
+        teams, row = self._manual_teams(), self._row_for(key)
+        if slot_id(key) not in teams and isinstance(row, TeamPick):
+            teams[slot_id(key)] = team_value(row.entry.members, row.entry.rover_form)
+            self.options['manual_teams'] = teams
 
     def _clear_manual(self):
         """「全部改回自动」: 只清这个玩法里挑的人和指定的轴; 矩阵的队数也回到默认(稳态 3 队、奇点能凑几队凑几队)。
@@ -3257,6 +3287,7 @@ class EndgameTab(CustomTab):
         self.options['manual_picks'] = {slot: axis for slot, axis in self._manual_picks().items() if kept(slot)}
         self.options['manual_teams'] = {slot: team for slot, team in self._manual_teams().items() if kept(slot)}
         if mode == MODE_MATRIX:
+            self.options['matrix_aids'] = {}
             self.options['matrix_teams'] = {} if matrix_stable(self.options) else {
                 sub: count for sub, count in self._matrix_counts().items() if sub == MATRIX_STABLE}
         if mode == MODE_WASTES:
@@ -3301,10 +3332,80 @@ class EndgameTab(CustomTab):
 
         self.options['manual_teams'] = shifted(self._manual_teams())
         self.options['manual_picks'] = shifted(self._manual_picks())
+        self._save_aids(shifted(matrix_aids(self.options)))
         counts = self._matrix_counts()
         counts[sub] = rows - 1
         self.options['matrix_teams'] = counts
         QTimer.singleShot(0, self._replan)
+
+    # ---- 拖动换位置 ----
+
+    def _drag_rows(self, row):
+        """这一行能在哪几行里拖(第一行, 最后一行): 矩阵同一个子模式的几队; 不能拖的(全自动分析不看手选)None。"""
+        plan = self.plan
+        if plan is None or plan.mode != MODE_MATRIX or not 0 <= row < len(plan.rows) \
+                or is_auto(self.options, MODE_MATRIX):
+            return None
+        sub = plan.rows[row].key[1]
+        rows = [index for index, item in enumerate(plan.rows) if item.key[1] == sub]
+        return (rows[0], rows[-1]) if len(rows) > 1 else None
+
+    def _on_plan_drag_click(self, widget, _start_pos, end_pos):
+        """可拖行上的轻点(未发生拖拽): 照常命中「队伍/轴/增幅」热区打开面板。"""
+        if widget is not self.plan_table.viewport():
+            return
+        pos = widget.mapFromGlobal(end_pos)
+        row, zone, rect = self._hit_plan_zone(pos)
+        if row is not None and 0 <= row < len(self._plan_row_items):
+            self._plan_delegate.set_focused_row(row)
+            self.plan_table.setCurrentCell(row, 0)
+            if zone in ('team', 'axis', 'buff'):
+                item = self._plan_row_items[row]
+                anchor = self._position_anchor(rect)
+                if zone == 'team':
+                    self._open_team_picker(anchor, item)
+                elif zone == 'axis':
+                    self._open_axis_picker(anchor, item)
+                elif zone == 'buff':
+                    self._open_buff_picker(anchor, item)
+
+    def _on_row_moved(self, source, target):
+        """拖着把第 source 行挪到第 target 行, 中间的几行顺着挪一格: 人、轴、算力支援跟着走(增幅按队里的人存, 不用动)。"""
+        plan, rows = self.plan, self._drag_rows(source)
+        if rows is None or self._drag_rows(target) != rows or source == target:
+            return
+        first, last = rows
+        order = list(range(first, last + 1))
+        order.insert(target - first, order.pop(source - first))
+        places = {plan.rows[first + index].key: plan.rows[old] for index, old in enumerate(order)}
+        stored = self._manual_teams(), self._manual_picks(), matrix_aids(self.options)
+        self._place_rows({key: row for key, row in places.items() if row.key != key}, *stored)
+        try:
+            after = plan_mode(MODE_MATRIX, self.catalog, self._roster(), self._plan_options())
+            now = {row.key: _row_team(row) for row in after.rows}
+            if any(now.get(key) != _row_team(row) for key, row in places.items()):
+                self._place_rows(places, *stored)
+                after = plan_mode(MODE_MATRIX, self.catalog, self._roster(), self._plan_options())
+        except Exception as e:  # noqa: BLE001 排不出来时 _replan 会写在页面上
+            logger.error('endgame: check after moving a row failed', e)
+            self._replan()
+            return
+        self.plan = after
+        self._show_plan(after)
+
+    def _place_rows(self, places, teams, picks, aids):
+        """把 places {位置键: 原来的那行} 记成手选; teams、picks、aids 是挪之前存的。"""
+        new_teams, new_picks, new_aids = dict(teams), dict(picks), dict(aids)
+        for key, row in places.items():
+            slot, old = slot_id(key), slot_id(row.key)
+            team = teams.get(old) or (team_value(row.entry.members, row.entry.rover_form)
+                                      if isinstance(row, TeamPick) else None)
+            for store, value in ((new_teams, team), (new_picks, picks.get(old)), (new_aids, aids.get(old))):
+                store.pop(slot, None)
+                if value:
+                    store[slot] = value
+        self.options['manual_teams'], self.options['manual_picks'] = new_teams, new_picks
+        self._save_aids(new_aids)
 
     def _on_options_changed(self, *_args):
         """两个开关改的是当前这个本的。"""
@@ -3803,6 +3904,8 @@ class EndgameTab(CustomTab):
         self.axis_picker.close_popover()
         self.team_picker.close_popover()
         self.buff_picker.close_popover()
+        if hasattr(self, 'row_drag'):
+            self.row_drag.cancel()
         self._buff_titles = {}  # 增幅回路卡名(打本时读到的), 每次重建表重读
         self._plan_rows_data = []
         self._plan_row_items = list(plan.rows)
@@ -3842,7 +3945,7 @@ class EndgameTab(CustomTab):
                     }
                     want_h = COPIED_ROW_HEIGHT
                 else:
-                    data = self._build_plan_row_data(plan, item, is_last)
+                    data = self._build_plan_row_data(plan, item, is_last, row_index=row)
                     want_h = PLAN_ROW_HEIGHT
                 self._plan_rows_data.append(data)
                 for column in range(len(PLAN_COLUMNS)):
@@ -3888,8 +3991,11 @@ class EndgameTab(CustomTab):
             else:
                 self._plan_delegate.set_active_row(-1)
         table.viewport().update()
+        if hasattr(self, 'row_drag'):
+            self.row_drag.refresh()
         prefix = f'{plan.mode}|'
-        manual = list(self._manual_picks()) + list(self._manual_teams()) + list(wastes_token_picks(self.options))
+        manual = (list(self._manual_picks()) + list(self._manual_teams())
+                  + list(matrix_aids(self.options)) + list(wastes_token_picks(self.options)))
         manual_count = len({slot for slot in manual if slot.startswith(prefix) and self._visible_slot(slot)})
         counts = [sub for sub in self._matrix_counts() if matrix_stable(self.options) or sub != MATRIX_STABLE]
         self.auto_button.setText(f'全部改回自动({manual_count})' if manual_count else '全部改回自动')
@@ -3903,9 +4009,10 @@ class EndgameTab(CustomTab):
         download = [entry for entry in plan.entries_in_use() if code_status(entry) == CODE_DOWNLOAD]
         self._refresh_hero_plan_summary(plan, len(download))
 
-    def _build_plan_row_data(self, plan, item, is_last):
+    def _build_plan_row_data(self, plan, item, is_last, row_index=-1):
         notes = self._row_notes(plan, item) if isinstance(item, TeamPick) else [item.reason]
         raw_slot = item.slot
+        draggable = (row_index >= 0 and self._drag_rows(row_index) is not None)
         slot_tag = ''
         slot_tag_role = 'muted'
         if not is_auto(self.options, self._current_mode()):
@@ -3922,6 +4029,8 @@ class EndgameTab(CustomTab):
             if effect is not None:
                 slot_tips.append(effect.summary())
         slot_tips.extend(n for n in notes if n not in slot_tips)
+        if draggable:
+            slot_tips.append('按住这一行拖动换位置')
         notes_tip = '\n'.join(notes)
 
         stored = self._manual_picks().get(slot_id(item.key))
@@ -3932,6 +4041,7 @@ class EndgameTab(CustomTab):
                 'slot_tag': slot_tag,
                 'slot_tag_role': slot_tag_role,
                 'has_issue': False,
+                'draggable': draggable,
                 'order': (),
                 'rover_form': None,
                 'team_text': '点此挑三个人',
@@ -3999,7 +4109,7 @@ class EndgameTab(CustomTab):
             sub_note = ''
 
         has_buff = item.key[0] in (MODE_MATRIX, MODE_WASTES)
-        buff_text, buff_tip, buff_enabled, buff_is_default = '', '', False, True
+        buff_text, buff_tip, buff_enabled, buff_is_default, buff_members = '', '', False, True, ()
         if item.key[0] == MODE_MATRIX:
             sub = item.key[1]
             if sub not in self._buff_titles:
@@ -4018,6 +4128,16 @@ class EndgameTab(CustomTab):
                 buff_text = '默认'
             buff_enabled = True
             buff_tip = '这队选哪张增幅回路; 默认: 全自动分析按模态和伤害构成挑, 按配队表用「自动矩阵」里设的第几个'
+            if sub == MATRIX_SINGULARITY and not is_auto(self.options, MODE_MATRIX):
+                offered = plan.aids.get(item.key) if plan is not None else None
+                if offered:
+                    buff_text = AID_TITLE
+                    buff_members = tuple(offered)
+                    buff_is_default = False
+                    buff_tip = ('献祭' + '、'.join(member_zh(name) for name in offered)
+                                + f', 这队伤害提升 {round((AID_GAIN - 1) * 100)}%\n点开再选一次「{AID_TITLE}」换人')
+                else:
+                    buff_tip += f'\n{AID_TITLE}: 献祭三个限定五星, 这队伤害提升 {round((AID_GAIN - 1) * 100)}%, 每期 {AID_USES} 次'
         elif item.key[0] == MODE_WASTES:
             slot = slot_id(item.key)
             auto_name = item.token.name if item.token is not None else '不换'
@@ -4039,12 +4159,14 @@ class EndgameTab(CustomTab):
             'slot_tag': slot_tag,
             'slot_tag_role': slot_tag_role,
             'has_issue': bool(item.issues),
+            'draggable': draggable,
             'order': item.order,
             'rover_form': entry.rover_form,
             'team_text': team_text,
             'axis_text': axis_label,
             'has_buff': has_buff,
             'buff_text': buff_text,
+            'buff_members': buff_members,
             'buff_enabled': buff_enabled,
             'buff_is_default': buff_is_default,
             'pill_text': pill_text,
@@ -4103,9 +4225,23 @@ class EndgameTab(CustomTab):
             current_val = stored
             if isinstance(stored, int) and not isinstance(stored, bool) and 1 <= stored <= len(titles) and titles[stored - 1]:
                 current_val = titles[stored - 1]
+            if sub == MATRIX_SINGULARITY and not is_auto(self.options, MODE_MATRIX):
+                offered = self.plan.aids.get(item.key) if self.plan is not None else None
+                entries.append(('sep',))
+                if offered:
+                    entries.append((
+                        f'{AID_TITLE}（点击换人）', AID_CHOICE,
+                        '当前献祭: ' + '、'.join(member_zh(name) for name in offered),
+                    ))
+                    current_val = AID_CHOICE
+                else:
+                    entries.append((
+                        f'{AID_TITLE}…', AID_CHOICE,
+                        f'献祭三个限定五星, 这队伤害提升 {round((AID_GAIN - 1) * 100)}%, 每期 {AID_USES} 次',
+                    ))
             self.buff_picker.open_for(
                 anchor, f'{item.slot} · 增幅回路', entries, current_val,
-                lambda val, k=bkey: self._on_buff_picked(k, val), width=280,
+                lambda val, k=bkey, it=item: self._on_buff_picked(k, val, it), width=280,
             )
         elif item.key[0] == MODE_WASTES:
             if self._manual_blocked():
@@ -4138,21 +4274,76 @@ class EndgameTab(CustomTab):
                 lambda val, s=slot: self._on_token_changed(s, val), width=300,
             )
 
-    def _on_buff_picked(self, key, value):
+    def _on_buff_picked(self, key, value, item=None):
+        if value == AID_CHOICE and item is not None:
+            QTimer.singleShot(0, lambda it=item: self._pick_aid(it))
+            return
         self._on_buff_changed(key, value)
+        if item is not None and slot_id(item.key) in matrix_aids(self.options):
+            self._drop_aid(slot_id(item.key))
         self._replan()
+
+    def _pick_aid(self, item):
+        """「增幅」选了算力支援: 弹窗挑献祭谁。定了就把这队记成手选(献祭的人是给这队留的); 取消不动。"""
+        plan = self.plan
+        if plan is None or self._row_for(item.key) is not item:
+            return
+        picked = self._ask_aid(plan, item)
+        if picked:
+            self._pin_team(item.key)
+            self._save_aids({slot_id(key): names for key, names in plan.aids.items()} | {slot_id(item.key): picked})
+            self._replan()
+
+    def _ask_aid(self, plan, item):
+        """弹窗挑这队献祭哪三个人; 取消、次数用完了返回 ()。"""
+        others = [key for key in sorted(plan.aids) if key != item.key]
+        if len(others) >= AID_USES:
+            taken = '、'.join(str(key[2]) for key in others)
+            show_toast(self.window(), f'{AID_TITLE}每期只能用 {AID_USES} 次, 第 {taken} 队已经选了', title='没改')
+            return ()
+        blocked, used = {}, {}
+        for row in plan.picks:
+            if row.key[1] != MATRIX_SINGULARITY:
+                continue
+            where = '这队自己要用' if row.key == item.key else f'第 {row.key[2]} 队手选了' if row.manual else ''
+            for name in row.entry.members:
+                if where:
+                    blocked[name] = where
+                else:
+                    used[name] = f'第 {row.key[2]} 队'
+        blocked |= {name: f'给第 {key[2]} 队献祭了' for key in others for name in plan.aids[key]}
+        from src.gui.MatrixAidDialog import AidPickDialog
+        dialog = AidPickDialog(self, f'第 {item.key[2]} 队', self.book, self._roster().owned_classes(),
+                               plan.aids.get(item.key, ()), blocked, used)
+        try:
+            return dialog.members if dialog.exec() else ()
+        finally:
+            dialog.deleteLater()
+
+    def _save_aids(self, aids):
+        self.options['matrix_aids'] = {slot: list(names) for slot, names in aids.items()}
+
+    def _drop_aid(self, slot):
+        aids = matrix_aids(self.options)
+        if aids.pop(slot, None):
+            self._save_aids(aids)
 
     def _update_plan_hover(self, row, zone):
         dlg = getattr(self, '_plan_delegate', None)
         if dlg is None:
             return
         clickable = zone in ('team', 'axis', 'buff')
-        new_hover = (row, zone) if clickable else (None, None)
+        draggable = (row is not None and self._drag_rows(row) is not None)
+        new_hover = (row, zone) if clickable else ((row, None) if draggable else (None, None))
         if new_hover != dlg.hover:
             dlg.set_hover(new_hover)
-            self.plan_table.viewport().setCursor(
-                Qt.CursorShape.PointingHandCursor if clickable else Qt.CursorShape.ArrowCursor
-            )
+            if clickable:
+                cursor = Qt.CursorShape.PointingHandCursor
+            elif draggable:
+                cursor = Qt.CursorShape.OpenHandCursor
+            else:
+                cursor = Qt.CursorShape.ArrowCursor
+            self.plan_table.viewport().setCursor(cursor)
 
     def _open_plan_row_picker(self, row: int, zone: str):
         if not (0 <= row < len(self._plan_row_items)):
@@ -4439,8 +4630,8 @@ class EndgameTab(CustomTab):
         return f'{member_zh(name, form)} · ' + ('没填命座' if chain is None else f'{chain}链')
 
     def _used_elsewhere(self, plan, key):
-        """同一批位置里别的格子用了的人 {类名: 哪一格}: 矩阵稳态、奇点各算各的(奶位有两点疲劳, 用满两次才标),
-        海墟每层的上下半; 深塔按疲劳能重复上, 不标。"""
+        """同一批位置里被占了的人 {类名: 「哪一格在用」}: 矩阵稳态、奇点各算各的(奶位有两点疲劳, 用满两次才标),
+        给算力支援献祭的也标; 海墟每层的上下半; 深塔按疲劳能重复上, 不标。"""
         if key[0] == MODE_TOWER:
             return {}
         group = key[:2]
@@ -4448,10 +4639,12 @@ class EndgameTab(CustomTab):
         for row in plan.picks:
             if row.key != key and row.key[:len(group)] == group:
                 for name in row.entry.members:
-                    used.setdefault(name, row.slot)
+                    used.setdefault(name, f'{row.slot}在用')
                     uses[name] += 1
         if key[0] == MODE_MATRIX:
-            return {name: slot for name, slot in used.items() if uses[name] >= matrix_stamina(name)}
+            used = {name: slot for name, slot in used.items() if uses[name] >= matrix_stamina(name)}
+            if key[1] == MATRIX_SINGULARITY:
+                used |= {name: f'给第 {to[2]} 队献祭' for to, names in plan.aids.items() for name in names}
         return used
 
     def _local_team_rows(self, plan):
@@ -5053,7 +5246,8 @@ class EndgameTab(CustomTab):
         group.add_row(SettingRow('总分到 N 停', '奇点扩张总积分达到此值即停（强队先上、不重打，0 = 不停）', self.matrix_target_box))
 
         self.matrix_resist_check = Switch()
-        self.matrix_resist_check.setToolTip('怪抗某个属性时, 先上主C不是这个属性的队')
+        self.matrix_resist_check.setToolTip('怪抗某个属性时, 先上主C不是这个属性的队。'
+                                            '按配队表打奇点扩张时照表打, 只有现挑的队看它')
         self.matrix_resist_check.toggled.connect(
             lambda value: self._set_matrix_option(MatrixTask.CONFIG_RESIST, bool(value)))
         group.add_row(SettingRow('避开怪抗的属性', '优先派出主 C 未被当前关卡怪物抗性克制的队伍', self.matrix_resist_check))
@@ -5215,7 +5409,9 @@ class EndgameTab(CustomTab):
                 stop_task(task)
             else:
                 self._save_matrix_templates()  # 打了字没按回车也算
-                start_task(task, self)
+                from src.gui.MatrixAidDialog import ask_matrix_aid
+                if ask_matrix_aid(task, self):
+                    start_task(task, self)
         except Exception as e:  # noqa: BLE001 显示给用户
             logger.error(f'自动打本: 自动矩阵按钮出错 {e}')
             show_toast(self.window(), str(e), title='出错了', tone='danger')

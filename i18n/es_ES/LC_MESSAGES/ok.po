@@ -2331,14 +2331,6 @@ msgid "Also pop for other non-error alerts (may be chatty)"
 msgstr ""
 "Muestra también otros avisos que no son errores (puede resultar molesto)"
 
-#: src/task/DailyTask.py
-msgid ""
-"Cultivation Target requires Simplified Chinese; farming Tacet Suppression "
-"instead."
-msgstr ""
-"El Objetivo de mejora requiere chino simplificado; se usará Supresión Tácita"
-" en su lugar."
-
 #: src/task/RedeemCodeTask.py:0
 msgid "Code redemption failed"
 msgstr "Error al canjear el código"
@@ -2598,3 +2590,16 @@ msgid ""
 msgstr ""
 "Rodea el obstáculo y acércate al objetivo. El control automático se "
 "reanudará."
+
+#: src/task/DailyTask.py
+msgid ""
+"Could not detect Simplified Chinese from the game window title. Check the "
+"game language and restart the game. Farming Tacet Suppression instead."
+msgstr ""
+"No se detectó chino simplificado en el título de la ventana del juego. "
+"Comprueba el idioma del juego y reinícialo. Esta vez se usará Supresión "
+"Tácita."
+
+msgid "Cultivation Target was not loaded. Farming Tacet Suppression instead."
+msgstr ""
+"No se cargó la tarea Objetivo de mejora. Esta vez se usará Supresión Tácita."

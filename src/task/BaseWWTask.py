@@ -7,7 +7,7 @@ from typing import List
 import numpy as np
 
 from ok import BaseTask, Logger, find_boxes_by_name, find_highest_confidence_box, og, find_color_rectangles, mask_white, Box
-from ok import CannotFindException
+from ok import CannotFindException, WaitFailedException
 from ok.core.events import communicate
 from ok.task.exceptions import FinishedException, TaskDisabledException
 import cv2
@@ -743,7 +743,7 @@ class BaseWWTask(BaseTask):
         time_out = 45 if self.is_browser() else 30
         if not self.walk_to_box(self.find_treasure_icon, time_out=time_out, end_condition=self.find_f_with_claim_text):
             if not self.walk_to_box(self.find_treasure_icon, time_out=time_out, end_condition=self.find_f_with_text):
-                raise Exception(self.tr('can not walk to treasure!'))
+                raise WaitFailedException(self.tr('can not walk to treasure!'))
         if send_f:
             self.walk_until_f(time_out=2, backward_time=0, raise_if_not_found=raise_if_not_found)
         self.sleep(1)

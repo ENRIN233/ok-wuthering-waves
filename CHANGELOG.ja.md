@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.5-beta.3 (2026-12-31)
+- デュアル上流デルタ同期（`coco-ww v4.0.15 → v4.0.16` および `okww` `v4.0.3` 後の `#2002` / `#2006`）と案 A `EndgameTab` 統合ベータ（リリースビルドなし、ランチャーのテスト版チェックで表示）：自動マトリックス「算力支援」（`MatrixAidDialog` / `AidPickDialog` + 3 アバター表示）、スコア予測改善（崩れ局除外・6 凸緋洛穗下限 `25,000`・既存編成優先・再挑戦回数分離・表通り実行）、リトライ 3 回再試行、左下「重新挑战」誤クリック防止、開戦時ウィンドウ前面化；実写カード画像 46 枚、`CARD_BACK` 合成、1080p 疲労 OCR 拡大と早期打ち切り；`TableRowDrag` による枠なしリストのドラッグ並べ替え、`TeamVariants` の読み取り専用フォルダ削除修正（#18）；`BaseWWTask.walk_to_treasure` の `WaitFailedException` 化と `DailyTask` 警告文言の切り分け（5 言語 i18n 増分マージ）。`CustomCharLoader.py`・`config.py`・`HomeTab.py`・`tests/*` は境界ルールによりスキップ。
+
 ## 4.0.5-beta.2 (2026-12-31)
 - 小サイズ時の `AxisRecorderTab` 可読性を改善し、ガチャ記録 UI スタイルをリファクタ前へ戻したベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`src/plugins/axis_recorder/RecorderTab.py` で `SIDEBAR_AUTO_COLLAPSE_W` を `1280` に引き上げ表示時の最小幅を `220px` 固定（格納時 `0`）、`0.00s` 時刻表示を「読屏」ヘッダー右へ移動し `此刻 | 診断 18 | 原图` の見切れを解消（最小幅 `260px`）、`<820px` でラベル短縮・`<720px` でフレーム表示を改行、`LapStrip` を `28px` へ拡大；`src/gui/GachaPanel.py` / `GachaForecast.py` / `GachaManual.py` の UI を `4.0.4-beta.2`（`4df621d`）へ戻しつつ、`theme.changed` リーク修正・武器アイコン LRU・`250ms` デバウンスを維持。
 

@@ -2766,12 +2766,6 @@ msgstr "任務被停止 / 中斷時彈出托盤氣泡"
 msgid "Also pop for other non-error alerts (may be chatty)"
 msgstr "非錯誤的其它提醒也彈氣泡（可能比較頻繁）"
 
-#: src/task/DailyTask.py
-msgid ""
-"Cultivation Target requires Simplified Chinese; farming Tacet Suppression "
-"instead."
-msgstr "培養目標僅支援簡體中文，改為刷無音區。"
-
 #: src/task/RedeemCodeTask.py:0
 msgid "Code redemption failed"
 msgstr "兌換碼兌換失敗"
@@ -3015,3 +3009,12 @@ msgid ""
 "Move past the obstacle toward the objective. Control will resume "
 "automatically."
 msgstr "主線尋路卡住，請手動繞過障礙並靠近目標。脫困後將自動接管。"
+
+#: src/task/DailyTask.py
+msgid ""
+"Could not detect Simplified Chinese from the game window title. Check the "
+"game language and restart the game. Farming Tacet Suppression instead."
+msgstr "未能從遊戲視窗標題辨識出簡體中文。請確認遊戲語言已設為簡體中文，並重新啟動遊戲。這次改刷無音區。"
+
+msgid "Cultivation Target was not loaded. Farming Tacet Suppression instead."
+msgstr "培養目標任務未載入，這次改刷無音區。"

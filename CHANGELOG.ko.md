@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.5-beta.3 (2026-12-31)
+- 이중 업스트림 델타 동기화(`coco-ww v4.0.15 → v4.0.16` 및 `okww` `v4.0.3` 이후 `#2002` / `#2006`) 및 안 A `EndgameTab` 통합 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): 자동 매트릭스 「算力支援」(`MatrixAidDialog`/`AidPickDialog` + 3아바타 표시), 점수 예측 개선(붕괴 판 제외·6돌 하한 `25,000`·기존 조합 우선·재도전 분리·표대로 실행), 재도전 단계별 3회 재시도, 하단 재도전 오클릭 방지, 시작 시 창 전면화; 실사 카드 이미지 46장, `CARD_BACK` 합성, 1080p 피로도 확대 OCR 및 조기 종료; `TableRowDrag` 드래그 순서 변경, `TeamVariants` 읽기 전용 폴더 `WinError 5` 수정(#18); `BaseWWTask.walk_to_treasure` `WaitFailedException` 전환 및 `DailyTask` 경고 구분(5개 언어 i18n 증분 병합). `CustomCharLoader.py`·`config.py`·`HomeTab.py`·`tests/*`는 제외.
+
 ## 4.0.5-beta.2 (2026-12-31)
 - 작은 창에서 `AxisRecorderTab` 가독성을 개선하고 가챠 기록 UI 스타일을 리팩터링 전으로 되돌린 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `src/plugins/axis_recorder/RecorderTab.py`에서 `SIDEBAR_AUTO_COLLAPSE_W`를 `1280`으로 높이고 표시 시 최소 폭 `220px` 고정(접힘 시 `0`), `0.00s` 표시를 `读屏` 헤더 우측으로 옮겨 `此刻 | 诊断 18 | 原图` 잘림을 해소(최소 폭 `260px`), `<820px` 버튼 축약 및 `<720px` 프레임 라벨 줄바꿈, `LapStrip` 높이 `28px` 확대; `src/gui/GachaPanel.py`/`GachaForecast.py`/`GachaManual.py`의 UI를 `4.0.4-beta.2`(`4df621d`)로 복원하고 `theme.changed` 누수 수정·무기 아이콘 LRU·`250ms` 디바운스만 유지.
 

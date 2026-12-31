@@ -4,6 +4,14 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.5-beta.3 (2026-12-31)
+- 同步双上游增量（`coco-ww v4.0.15 → v4.0.16` 及 `okww` `v4.0.3` 后 2 个修复提交 `#2002` / `#2006`）并无缝适配本项目「自动打本」方案 A 架构（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **自动矩阵「算力支援」、估分重排与照表打**（`src/endgame/matrix_aid.py`、`matrix_cards.py`、`matrix_model.py`、`matrix_run.py`、`planner.py`、`settings.py`、`axis_overrides.json`、`src/task/MatrixTask.py`、`src/gui/MatrixAidDialog.py`）：新增特殊回路「算力支援」（最终增伤 `45%`、全自动分析开打前 `MatrixAidDialog` 建议/确认、按配队表打 `AidPickDialog` 与 `增幅` 列 3 头像缩略条）；剔除打崩局估分、6 链绯洛穗下限 `25,000`、先保住现成队、椰果/轮椅轴分开计数、按配队表照表打奇点扩张；凑分队固定增幅 1 且倒人最多重开 1 次、重打每步最多重试 3 次并写卡点日志、结算页左下「重新挑战」防误触；深塔/矩阵/海墟开跑自动将鸣潮切至前台（刷 4C 不切）。完整保留全部自有补丁（`build_overrides_with_fallback`、`read_boosts_once`、`LOCAL_BONUS=10`/`LIVE_BONUS=20`、类内懒壳）。
+  - **实拍卡面认人与 1080p 疲劳数字放大**（`assets/char_heads/cards/*__card.png`、`src/endgame/formation.py`）：新增 46 张角色实拍卡面，`CARD_BACK` 底色合成（自动复用本地 `_fast_templates` 快筛）、1080p 疲劳数字放大至 2K 再读（`fatigue_readers(k)`）、`unknown_cards(..., target=...)` 与粗筛/细比早停。
+  - **矩阵配队表整行拖拽换序 & 只读存档修复**（`src/gui/TableRowDrag.py`、`src/gui/EndgameTab.py`、`src/char/TeamVariants.py`）：适配方案 A 无框 `PlanRowDelegate`（第 0 列六点把手、轻点透传选人/选轴/选增幅、`全自动分析` 下自动禁用）；新增 `_remove_work_folder` 修复带只读属性的存档目录换代码报 `WinError 5`（GitHub #18）。
+  - **`okww` 修复提交（`#2002`、`#2006`）**（`src/task/BaseWWTask.py`、`src/task/DailyTask.py`、`i18n/*/LC_MESSAGES/ok.{po,mo}`）：`walk_to_treasure` 失败改抛 `WaitFailedException` 让副本恢复正确接管；培养目标提示区分「窗口标题未识别简体中文」与「任务未加载」（5 语种按 msgid 增量合并）。
+  - **按边界跳过**：`src/char/CustomCharLoader.py`（验证黑名单，保留本地 `make_work_folder` ACL 继承修复）、`config.py`（上游版本号）、`src/gui/HomeTab.py`（本仓库无此页）、上游 `tests/*`。
+
 ## 4.0.5-beta.2 (2026-12-31)
 - 优化小比例下「跑轴复盘」可读性，并将「抽卡记录」UI 样式回退至重构前（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **「跑轴复盘」窄宽/小比例可读性优化**（`src/plugins/axis_recorder/RecorderTab.py`）：将 `SIDEBAR_AUTO_COLLAPSE_W` 从 `1040` 提至 `1280`，展开态锁死 `run_sidebar` 最小宽 `220px`（收起归 `0`），并在 `showEvent` 与窄屏手动展开补齐兜底，彻底杜绝左侧记录栏被压成 `50px` 碎条（`1020×740` 下自动收起、手动展开 `221px`）；将 `0.00s` 时间戳迁入「读屏」卡片标题行右侧，让 `此刻 | 诊断 18 | 原图` 独享检视器整行宽并杜绝 `诊...` 截断（`NowPanel` 最小宽 `260px`）；`FramePanel` `<820px` 精简为 `事件`、`<720px` 自动把帧号换行至右下角；`LapStrip` 高度增至 `28px` 避让顶部橙条，播放头/悬停胶囊左缘留白增至 `4px`。

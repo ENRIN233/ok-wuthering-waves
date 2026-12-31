@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.5-beta.3 (2026-12-31)
+- 同步雙上游增量（`coco-ww v4.0.15 → v4.0.16` 及 `okww` `v4.0.3` 後 2 個修復提交 `#2002` / `#2006`）並適配方案 A「自動打本」架構（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：新增自動矩陣特殊迴路「算力支援」（開打前 `MatrixAidDialog` 與配隊表 `AidPickDialog` + 3 頭像縮略條）、估分剔除打崩局與 6 鏈緋洛穗下限 `25,000`、先保住現成隊、椰果/輪椅軸分開計數、照表打奇點擴張、重打每步 3 次重試與結算頁左下「重新挑戰」防誤觸、深塔/矩陣/海墟開跑切前台（保留 `build_overrides_with_fallback`、`read_boosts_once` 與本地加權）；新增 46 張實拍卡面、`CARD_BACK` 合成、1080p 疲勞放大與早停提速；`TableRowDrag` 適配無框清單六點把手拖曳換序；`TeamVariants._remove_work_folder` 修復唯讀存檔目錄 `WinError 5`；`BaseWWTask.walk_to_treasure` 改拋 `WaitFailedException`、`DailyTask` 區分培養目標提示並增量合併 5 語系 i18n；跳過黑名單 `CustomCharLoader.py`、`config.py`、`HomeTab.py` 與 `tests/*`。
+
 ## 4.0.5-beta.2 (2026-12-31)
 - 最佳化小比例下「跑軸復盤」可讀性，並將「抽卡紀錄」UI 樣式回退至重構前（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`src/plugins/axis_recorder/RecorderTab.py` 將 `SIDEBAR_AUTO_COLLAPSE_W` 調高至 `1280` 並於展開態鎖定最小寬 `220px`（收起歸 `0`）防止壓成碎條；將 `0.00s` 移至「讀屏」標題列右側使 `此刻 | 診斷 18 | 原圖` 零截斷（`NowPanel` 最小寬 `260px`）；`FramePanel` `<820px` 精簡按鈕、`<720px` 幀號換行；`LapStrip` 高度增至 `28px` 避讓橙條並加寬播放頭左側留白；`src/gui/GachaPanel.py`、`GachaForecast.py`、`GachaManual.py` 樣式回退至 `4.0.4-beta.2`（`4df621d`），僅保留無視覺差異的 `theme.changed` 防洩漏、武器圖示快取與 `250ms` 防抖。
 

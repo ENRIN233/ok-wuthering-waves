@@ -2275,12 +2275,6 @@ msgstr "タスクが停止 / 中断されたときにトレイ通知を表示"
 msgid "Also pop for other non-error alerts (may be chatty)"
 msgstr "エラー以外の通知も表示（頻繁になる場合があります）"
 
-#: src/task/DailyTask.py
-msgid ""
-"Cultivation Target requires Simplified Chinese; farming Tacet Suppression "
-"instead."
-msgstr "育成目標は簡体字中国語のみ対応しています。代わりに無音区を周回します。"
-
 #: src/task/RedeemCodeTask.py:0
 msgid "Code redemption failed"
 msgstr "コードの引き換えに失敗しました"
@@ -2495,3 +2489,13 @@ msgid ""
 "Move past the obstacle toward the objective. Control will resume "
 "automatically."
 msgstr "障害物を避けて目標に近づいてください。自動操作を再開します。"
+
+#: src/task/DailyTask.py
+msgid ""
+"Could not detect Simplified Chinese from the game window title. Check the "
+"game language and restart the game. Farming Tacet Suppression instead."
+msgstr ""
+"ゲームのウィンドウタイトルから簡体字中国語を検出できませんでした。ゲームの言語設定を確認し、ゲームを再起動してください。今回は代わりに無音区を周回します。"
+
+msgid "Cultivation Target was not loaded. Farming Tacet Suppression instead."
+msgstr "育成目標のタスクが読み込まれていません。今回は代わりに無音区を周回します。"
