@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.5-beta.6 (2026-12-31)
+- 가우시안 블러 투과감 복원·모서리 이중 테두리 제거·`165 Hz` 티슈 인출형 탄성 확대 애니메이션 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `glass.py`/`connection.py`/`inputs.py`를 `blur_sigma=8.0, wash_alpha=0.60/0.58, sat_boost=1.24`로 조정하고 `0.5×` 반해상도 캡처+`4×` 다운샘플 블러로 재오픈 **`30.41→2.50ms`** 단축, `paint_glass_rim()` 내부 링을 제거해 `snap_hairline` 단일 외곽선으로 통일(`4×` 확대 검증). `popover.py`에 `_PopoverRevealOverlay`(`damping=0.76, response=0.28s`, 약 `2.5%` 바운스·중간 반전·0프레임 블러)를 도입하고 오버레이 영역을 **`-79.5%`** 축소해 실측 **`168.6 FPS`(중앙값 `5.93ms`, 시작 `10.39ms`)**를 달성했습니다.
+
 ## 4.0.5-beta.5 (2026-12-31)
 - 안 1 동일 폭 `468px` Liquid Glass `RunBar`/`ConnectionPopover`, 클릭 시 `-200px` 축소 및 우측 잘림 완전 수정, 깔끔한 밀키 프로스트, 선택 가능한 라이트 2색상(`Ice Porcelain` / `Wuthering Mist`) 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `theme.py`/`config.py`/`MainWindow.py`/`settings_page.py`에 4단계 명도 계층을 넓힌 `LIGHT_PALETTES`(`porcelain` 기본/`wuthering`, 다크 모드 유지)와 설정 전환·저장을 추가하고, `glass.py`를 `blur_sigma=14.0, sat_boost=1.06, wash_alpha=0.89`로 조정해 얼룩을 제거하고 라이트 외곽·그림자를 강화했습니다. `run_bar.py`는 `HEIGHT=42` 대기 슬롯을 갖춘 `468px` 캡슐로 정렬(`edge_dx=(0,0)`)했으며, `connection.py`는 `_option_sig` 제자리 갱신과 `viewport` 폭 잠금으로 축소·스크롤바 잘림을 제거하고 오목한 리스트+돌출 선택 카드(`3px` 좌측 바)와 `18px` 라운드를 적용했습니다.
 

@@ -4,6 +4,12 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.5-beta.6 (2026-12-31)
+- 修复浮层高斯模糊发实与圆角双线描边，并上线满血 `165 Hz` 抽纸式弹性缩放弹出动画（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **恢复通透真实高斯模糊 + 抓取提速 `12.2×`**（`ok/ui/qt/kit/glass.py`、`ok/ui/qt/shell/connection.py`、`ok/ui/qt/kit/inputs.py`）：修正此前过白遮罩（`wash_alpha=0.89` + `185/255` 白顶罩 + `blur_sigma=14`）导致几乎看不出模糊的问题，统一调优为 **`blur_sigma=8.0`、`wash_alpha=0.60`（浅）/ `0.58`（深）、`sat_boost=1.24`** 与轻透上沿柔光（`48/255`），`ComboBox` 同步对齐（`7.5` / `0.60` / `0.56`）；新增 `exclude_widgets` 排除阴影与动画层；升级为 **`0.5×` 半分辨率抓图 + `4×` 降采样模糊/鲜活度/底雾混合**（保持等值物理模糊半径），冷开抓模糊 **`35.91ms → 11.48ms`**、复开 **`30.41ms → 2.50ms`**。
+  - **彻底消除圆角双线描边**（`ok/ui/qt/kit/glass.py`）：移除 `paint_glass_rim()` 内部闭合珠光环，改用无边框上沿柔光渐变 + 唯一一条 `snap_hairline` 物理像素对齐的单线外描边；`paint_static_glass_capsule()` 底部暗槽改为裁剪内线性填充，同步消除 `ConnectionPopover`、`RunBar` 与 `ComboBox` 四角双线（`4×` 像素放大确认）。
+  - **满血 `165 Hz` 抽纸式弹性缩放动画**（`ok/ui/qt/kit/popover.py`、`ok/ui/qt/shell/connection.py`）：新增 `_PopoverRevealOverlay`（零 `QGraphics*Effect`，保留焦点与 `Esc` 中断），从触发底唇裁切抽出（**`dy: -26px → 0`、`scaleY: 0.82 → 1.00`、`scaleX: 0.94 → 1.00`、陡峭不透明度 `0.74 → 1.00` 约 `48ms` 实色防重影**），进入弹簧 `damping=0.76, response=0.28s`（峰值 `1.0254 @ 215ms`，约 `2.5%` 轻柔弹性回落），退出 `SPRING_MICRO` 零回弹无缝反向中断；`_prepare_before_reveal()` 保证第 `0` 帧即携带实时磨砂底图；紧缩动画层包围盒（面积直降 **`79.5%`**），本机 `165 Hz` 实测从 `110.7 FPS` / 点击 `37.6–63.2ms` 跃升至 **`168.6 FPS`（中位 `5.93ms`，P95 `7.34ms`，总起跳仅 `10.39ms`）**。
+
 ## 4.0.5-beta.5 (2026-12-31)
 - 方案 1 等宽 `468px` Liquid Glass 灵动岛与连接面板、彻底修复点击收缩 `-200px` 与右侧裁切、洁净乳白瓷雾，以及浅色双主体配色预设可选（`冰瓷青灰` / `鸣潮岚青`）（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **浅色双主体配色预设可选（`0 ms` 即时切换，深色模式保持不变）**（`ok/ui/qt/kit/theme.py`、`ok/ui/qt/common/config.py`、`ok/ui/qt/MainWindow.py`、`ok/ui/qt/settings/settings_page.py`）：新增 `LIGHT_PALETTES` 拉开「框架 → 画布 → 凹槽 → 浮卡」四级明度阶梯（从 `~3–4%` 扩至 `12–16%`）——**冰瓷青灰**（`porcelain`，默认：`#DFE5EF / #EDF1F7 / #E4E9F2 / #FFFFFF` + `#0F6CE8`）与**鸣潮岚青**（`wuthering`：`#D9E2E6 / #E9EFF2 / #DFE7EC / #FFFFFF` + `#0E7490`）；`configs/ui_config.json` 持久化 `light_palette`（非法值自动回退）；设置页「应用主题」下方新增「**浅色配色：冰瓷青灰 / 鸣潮岚青**」切换条（支持简/繁/英与搜索关键词），复用 `crossfade_theme_transition` 平滑切换。

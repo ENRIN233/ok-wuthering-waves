@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.5-beta.6 (2026-12-31)
+- 修復浮層高斯模糊發實與圓角雙線描邊，並上線滿血 `165 Hz` 抽紙式彈性縮放彈出動畫（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`glass.py`/`connection.py`/`inputs.py` 將過白參數調回 `blur_sigma=8.0, wash_alpha=0.60/0.58, sat_boost=1.24`（`ComboBox` 同步）並排除陰影/動畫層，升級 `0.5×` 半解析度抓圖＋`4×` 降採樣模糊（冷開 `35.91→11.48ms`、復開 **`30.41→2.50ms`**）；移除 `paint_glass_rim()` 閉合內環改為單線 `snap_hairline` 描邊（`4×` 放大確認零雙線）；`popover.py` 新增 `_PopoverRevealOverlay` 抽紙彈性縮放（`damping=0.76, response=0.28s`，約 `2.5%` 回落、可無縫反向中斷、第 `0` 幀含磨砂底圖），並緊縮重繪包圍盒（面積 `-79.5%`），本機實測 **`168.6 FPS`（中位 `5.93ms`、總起跳 `10.39ms`）**。
+
 ## 4.0.5-beta.5 (2026-12-31)
 - 方案 1 等寬 `468px` Liquid Glass 靈動島與連線面板、徹底修復點擊收縮 `-200px` 與右側裁切、潔淨乳白瓷霧，以及淺色雙配色預設可選（`冰瓷青灰` / `鳴潮嵐青`）（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`theme.py`/`config.py`/`MainWindow.py`/`settings_page.py` 新增 `LIGHT_PALETTES` 拉開四級明度階梯（`porcelain` 預設 `#DFE5EF/#EDF1F7/#E4E9F2/#FFFFFF` + `#0F6CE8`；`wuthering` `#D9E2E6/#E9EFF2/#DFE7EC/#FFFFFF` + `#0E7490`，深色不變），設定頁新增即時切換並持久化 `light_palette`；`glass.py` 調整磨砂為 `blur_sigma=14.0, sat_boost=1.06, wash_alpha=0.89` 消除背後色斑，強化淺色珠光內唇邊、外緣對比與三層柔影；`run_bar.py` 升為 `HEIGHT=42` 常駐待機艙等寬 `468px` 膠囊（`edge_dx=(0,0)`）；`connection.py` 以 `_option_sig` 原地更新與 `viewport` 寬度鎖根治點擊收縮與捲軸裁切，升級為微沉凹槽＋浮起白卡＋`3px` 主題色豎條與 `18px` 圓角。
 

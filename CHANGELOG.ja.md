@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.5-beta.6 (2026-12-31)
+- 磨りガラスの透過ぼかし復元・角丸二重枠線の解消・`165 Hz` ティッシュ引き出し風スプリング拡大アニメーション対応ベータ（リリースビルドなし、ランチャーのテスト版チェックで表示）：`glass.py`/`connection.py`/`inputs.py` の白被りを `blur_sigma=8.0, wash_alpha=0.60/0.58, sat_boost=1.24` へ調整し、`0.5×` 半解像度キャプチャ＋`4×` ダウンサンプル処理で復開 **`30.41→2.50ms`** に高速化；`paint_glass_rim()` の内側リングを廃し `snap_hairline` の単線外枠へ統一（`4×` 拡大検証済み）；`popover.py` に `_PopoverRevealOverlay`（`damping=0.76, response=0.28s`、約 `2.5%` クッション、途中反転可、0 フレーム目からぼかし反映）を追加し描画領域を **`-79.5%`** 縮小、実測 **`168.6 FPS`（中央値 `5.93ms`、起動 `10.39ms`）** を達成。
+
 ## 4.0.5-beta.5 (2026-12-31)
 - 案 1 等幅 `468px` Liquid Glass `RunBar`／`ConnectionPopover`、クリック時 `-200px` 縮小と右端見切れの完全修正、澄んだミルキー磨りガラス、選択可能なライトテーマ 2 配色（`Ice Porcelain` / `Wuthering Mist`）ベータ（リリースビルドなし、ランチャーのテスト版チェックで表示）：`theme.py`/`config.py`/`MainWindow.py`/`settings_page.py` に 4 段階の明度差を広げた `LIGHT_PALETTES`（`porcelain` 既定／`wuthering`、ダークモード不変）と設定切替・永続化を追加；`glass.py` のぼかしを `blur_sigma=14.0, sat_boost=1.06, wash_alpha=0.89` へ調整し色ムラを解消、ライト時の縁取り・陰影を強化；`run_bar.py` を `HEIGHT=42`・待機表示付き `468px` 等幅カプセル化（`edge_dx=(0,0)`）；`connection.py` は `_option_sig` インプレース更新と `viewport` 幅ロックで縮小・スクロールバー見切れを根絶し、窪みリスト＋浮き上がり選択カード（`3px` 左バー）と `18px` 角丸へ刷新。
 

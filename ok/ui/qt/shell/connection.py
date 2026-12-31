@@ -719,7 +719,8 @@ class ConnectionPopover(Popover):
         if reduced_transparency():
             self._frosted_pix = None
             return
-        target_global = QRect(host.mapToGlobal(QPoint(self.x(), self._target_y)), self.size())
+        target_x = self._target_x if self._animating else self.x()
+        target_global = QRect(host.mapToGlobal(QPoint(target_x, self._target_y)), self.size())
         key = (target_global.x(), target_global.y(), target_global.width(), target_global.height(), theme.is_dark())
         if key == self._frosted_key and self._frosted_pix is not None:
             return
@@ -728,19 +729,19 @@ class ConnectionPopover(Popover):
             host,
             target_global,
             dark=theme.is_dark(),
-            blur_sigma=14.0,
-            wash_alpha=0.78 if theme.is_dark() else 0.89,
-            sat_boost=1.06,
-            exclude_widget=self,
+            blur_sigma=8.0,
+            wash_alpha=0.58 if theme.is_dark() else 0.60,
+            sat_boost=1.24,
+            exclude_widgets=(self, self._shadow, self._reveal),
         )
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         dark = theme.is_dark()
-        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        rect = QRectF(self.rect())
         clip = QPainterPath()
-        clip.addRoundedRect(rect, 18.0, 18.0)
+        clip.addRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 17.5, 17.5)
         painter.save()
         painter.setClipPath(clip)
         if self._frosted_pix is not None and not self._frosted_pix.isNull() and not reduced_transparency():
@@ -748,20 +749,25 @@ class ConnectionPopover(Popover):
             painter.drawPixmap(rect, self._frosted_pix, QRectF(self._frosted_pix.rect()))
         else:
             painter.fillRect(rect, theme.color("surface"))
-        # Subtle top luminous glass veil anchoring the header cleanly.
-        hv = QLinearGradient(rect.topLeft(), QPointF(rect.left(), rect.top() + 56.0))
-        hv.setColorAt(0.0, QColor(255, 255, 255, 24 if dark else 185))
+        # Delicate translucent top sheen (kept light so the frosted blur shines through the header).
+        hv = QLinearGradient(rect.topLeft(), QPointF(rect.left(), rect.top() + 38.0))
+        hv.setColorAt(0.0, QColor(255, 255, 255, 20 if dark else 48))
         hv.setColorAt(1.0, QColor(255, 255, 255, 0))
-        painter.fillRect(QRectF(rect.left(), rect.top(), rect.width(), 56.0), hv)
+        painter.fillRect(QRectF(rect.left(), rect.top(), rect.width(), 38.0), hv)
         painter.restore()
-        paint_glass_rim(painter, rect, 18.0, dark, prism_alpha=60, line_w=1.5)
+        paint_glass_rim(painter, rect, 18.0, dark)
         painter.end()
+
+    def _prepare_before_reveal(self) -> None:
+        self._frosted_key = None
+        self._capture_frosted()
 
     def popup(self, anchor: QWidget, above: bool = True, gap: int = 8) -> None:
         self._frosted_key = None
         super().popup(anchor, above=above, gap=gap)
-        self._capture_frosted()
-        self.update()
+        if not self._animating:
+            self._capture_frosted()
+            self.update()
 
     def _compute_popover_width(self, host=None) -> int:
         win = host if host is not None else self.parentWidget()
@@ -811,8 +817,19 @@ class ConnectionPopover(Popover):
             self._active_above = use_above
             y = (top_left.y() - self.height() - self._gap) if use_above \
                 else (top_left.y() + self._anchor.height() + self._gap)
-            self.move(x, max(8, min(y, window.height() - self.height() - 8)))
-            self._target_y = self.y()
+            self._target_x = x
+            self._target_y = max(8, min(y, window.height() - self.height() - 8))
+            self._seam_y = self._compute_seam_y()
+            if self._animating:
+                self.move(-self.width() - 40, self._target_y)
+                if shiboken6.isValid(self._reveal) and self._reveal.isVisible():
+                    self._reveal.update_bounds(
+                        QRectF(self._target_x, self._target_y, self.width(), self.height()),
+                        seam_y=self._seam_y,
+                        from_top=(not self._active_above),
+                    )
+                return
+            self.move(self._target_x, self._target_y)
             if self.isVisible():
                 self._capture_frosted()
                 self.update()

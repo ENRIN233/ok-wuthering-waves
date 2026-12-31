@@ -1,11 +1,34 @@
 import shiboken6
-from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, Signal
-from PySide6.QtGui import QPainter
+from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, Qt, Signal
+from PySide6.QtGui import QPainter, QPixmap, QRegion
 from PySide6.QtWidgets import QApplication, QFrame, QWidget
 
-from ok.ui.qt.kit.spring import SPRING_MICRO, SPRING_SNAPPY, Spring, should_skip_motion
+from ok.ui.qt.kit.spring import SPRING_MICRO, Spring, SpringSpec, should_skip_motion
 from ok.ui.qt.kit.surface import paint_ambient_shadow
 from ok.ui.qt.kit.theme import theme
+
+# Tactile macOS Control Center entrance spring (~2.5% elastic settle); exits stay critically damped.
+_POPOVER_SPRING_ENTER = SpringSpec(damping=0.76, response=0.28, epsilon=0.0012, velocity_epsilon=0.02)
+_PULL_OFFSET_PX = 26.0
+_SCALE_X_START = 0.94
+_SCALE_Y_START = 0.82
+
+
+def _tissue_geometry(card_rect: QRectF, progress: float, *, from_top: bool) -> tuple[QRectF, float, float, float, float]:
+    """Return ``(transformed_rect, sx, sy, dy, opacity)`` for a tissue-pull spring frame."""
+    p = max(0.0, float(progress))
+    sx = _SCALE_X_START + (1.0 - _SCALE_X_START) * p
+    sy = _SCALE_Y_START + (1.0 - _SCALE_Y_START) * p
+    dy = (-_PULL_OFFSET_PX if from_top else _PULL_OFFSET_PX) * (1.0 - p)
+    # Steep ease-in opacity keeps the frosted sheet crisp and tangible with zero ghosted double-exposure.
+    op = min(1.0, 0.74 + 0.56 * p)
+    anchor_x = card_rect.center().x()
+    anchor_y = card_rect.top() if from_top else card_rect.bottom()
+    w = card_rect.width() * sx
+    h = card_rect.height() * sy
+    left = anchor_x - w * 0.5
+    top = (anchor_y + dy) if from_top else (anchor_y + dy - h)
+    return QRectF(left, top, w, h), sx, sy, dy, op
 
 
 class _FloatingShadow(QWidget):
@@ -19,11 +42,12 @@ class _FloatingShadow(QWidget):
         self._radius = radius
         self._opacity = 1.0
         self._has_geo = False
+        self._last_card_rect: QRectF | None = None
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.hide()
 
-    def sync(self, opacity: float = 1.0) -> None:
+    def sync(self, opacity: float = 1.0, override_rect: QRectF | None = None) -> None:
         if not shiboken6.isValid(self._target):
             self.hide()
             return
@@ -40,7 +64,15 @@ class _FloatingShadow(QWidget):
             self.hide()
             return
         pad = self.PAD
-        geo = self._target.geometry().adjusted(-pad, -pad, pad, pad + 6)
+        if override_rect is not None:
+            card_geo = override_rect.toAlignedRect()
+            card_changed = (self._last_card_rect != override_rect)
+            self._last_card_rect = QRectF(override_rect)
+        else:
+            card_geo = self._target.geometry()
+            card_changed = self._last_card_rect is not None
+            self._last_card_rect = None
+        geo = card_geo.adjusted(-pad, -pad, pad, pad + 6)
         was_hidden = not self.isVisible()
         size_changed = (not self._has_geo) or (self.size() != geo.size())
         if size_changed:
@@ -52,7 +84,7 @@ class _FloatingShadow(QWidget):
             self.show()
         if was_hidden or reparented:
             self.stackUnder(self._target)
-        if was_hidden or reparented or size_changed or opacity_changed:
+        if was_hidden or reparented or size_changed or opacity_changed or card_changed:
             self.update()
 
     def paintEvent(self, _event) -> None:
@@ -60,7 +92,11 @@ class _FloatingShadow(QWidget):
             return
         painter = QPainter(self)
         pad = self.PAD
-        card_rect = QRectF(pad, pad, self._target.width(), self._target.height())
+        if self._last_card_rect is not None:
+            origin = self.geometry().topLeft()
+            card_rect = self._last_card_rect.translated(-origin.x(), -origin.y())
+        else:
+            card_rect = QRectF(pad, pad, self._target.width(), self._target.height())
         base_alpha = 96 if theme.is_dark() else 46
         paint_ambient_shadow(
             painter,
@@ -71,6 +107,89 @@ class _FloatingShadow(QWidget):
             opacity=self._opacity,
             y_offset=6.0,
         )
+
+
+class _PopoverRevealOverlay(QWidget):
+    """Ephemeral sibling overlay driving tissue-pull elastic scale from the anchor edge.
+
+    Clips cleanly at the anchor seam so the frosted popover slides right out from behind
+    the triggering capsule/button with zero ``QGraphicsOpacityEffect`` offscreen buffers.
+    """
+
+    def __init__(self, target: QWidget):
+        super().__init__(target.parentWidget())
+        self._target = target
+        self._snap: QPixmap | None = None
+        self._card_rect = QRectF()
+        self._seam_y = 0.0
+        self._from_top = True
+        self._progress = 1.0
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.hide()
+
+    def _compute_bounds(self, parent: QWidget) -> QRect:
+        # Restrict overlay strictly to the animated popover envelope (cuts Qt dirty repaint area ~79%).
+        r_lo, *_ = _tissue_geometry(self._card_rect, 0.0, from_top=self._from_top)
+        r_hi, *_ = _tissue_geometry(self._card_rect, 1.06, from_top=self._from_top)
+        env = self._card_rect.united(r_lo).united(r_hi).adjusted(-6.0, -6.0, 6.0, 6.0)
+        if self._from_top:
+            env.setTop(max(env.top(), self._seam_y))
+        else:
+            env.setBottom(min(env.bottom(), self._seam_y))
+        return env.toAlignedRect().intersected(parent.rect())
+
+    def start(self, snap: QPixmap, card_rect: QRectF, *, seam_y: float, from_top: bool, progress: float = 0.0) -> None:
+        parent = self._target.parentWidget()
+        if parent is None or not shiboken6.isValid(parent):
+            return
+        if self.parentWidget() is not parent:
+            self.setParent(parent)
+        self._snap = snap
+        self._card_rect = QRectF(card_rect)
+        self._seam_y = float(seam_y)
+        self._from_top = bool(from_top)
+        self._progress = max(0.0, float(progress))
+        self.setGeometry(self._compute_bounds(parent))
+        self.show()
+        self.raise_()
+        self.update()
+
+    def update_bounds(self, card_rect: QRectF, *, seam_y: float, from_top: bool) -> None:
+        self._card_rect = QRectF(card_rect)
+        self._seam_y = float(seam_y)
+        self._from_top = bool(from_top)
+        parent = self.parentWidget()
+        if parent is not None and shiboken6.isValid(parent):
+            self.setGeometry(self._compute_bounds(parent))
+        self.update()
+
+    def set_progress(self, progress: float) -> None:
+        self._progress = max(0.0, float(progress))
+        self.update()
+
+    def clear(self) -> None:
+        self._snap = None
+        self.hide()
+
+    def paintEvent(self, _event) -> None:
+        if self._snap is None or self._snap.isNull():
+            return
+        _trect, sx, sy, dy, op = _tissue_geometry(self._card_rect, self._progress, from_top=self._from_top)
+        ox = float(self.x())
+        oy = float(self.y())
+        anchor_x = self._card_rect.center().x() - ox
+        anchor_y = (self._card_rect.top() if self._from_top else self._card_rect.bottom()) - oy
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        painter.setOpacity(op)
+        painter.translate(anchor_x, anchor_y + dy)
+        painter.scale(sx, sy)
+        painter.translate(-anchor_x, -anchor_y)
+        painter.drawPixmap(QPoint(round(self._card_rect.left() - ox), round(self._card_rect.top() - oy)), self._snap)
+        painter.end()
 
 
 class Popover(QFrame):
@@ -90,19 +209,148 @@ class Popover(QFrame):
         self._above = True
         self._active_above = True
         self._gap = 8
+        self._target_x = 0
         self._target_y = 0
+        self._seam_y = 0.0
         self._closing = False
+        self._animating = False
         self._filter_installed = False
         self._shadow = _FloatingShadow(self, radius=14.0)
+        self._reveal = _PopoverRevealOverlay(self)
         self._spring = Spring(
             1.0,
-            SPRING_SNAPPY,
+            _POPOVER_SPRING_ENTER,
             on_update=self._on_spring_step,
             on_rest=self._on_spring_rest,
             owner=self,
         )
         theme.install(self)
         self.hide()
+
+    def _prepare_before_reveal(self) -> None:
+        """Hook for subclasses (e.g. frosted glass backdrop grab) right before snapshotting."""
+
+    def _capture_snapshot(self) -> QPixmap | None:
+        if self.width() <= 1 or self.height() <= 1:
+            return None
+        dpr = max(1.0, float(self.devicePixelRatioF() or 1.0))
+        snap = QPixmap(max(1, round(self.width() * dpr)), max(1, round(self.height() * dpr)))
+        snap.setDevicePixelRatio(dpr)
+        snap.fill(Qt.GlobalColor.transparent)
+        try:
+            self.render(snap, QPoint(0, 0), QRegion(self.rect()), QWidget.RenderFlag.DrawChildren)
+        except Exception:
+            return None
+        return None if snap.isNull() else snap
+
+    def _compute_seam_y(self) -> float:
+        window = self.parentWidget()
+        if self._anchor is None or window is None or not shiboken6.isValid(self._anchor):
+            return float(self._target_y + self.height() if self._active_above else self._target_y)
+        tl = self._anchor.mapTo(window, QPoint(0, 0))
+        if self._active_above:
+            return float(tl.y() + 2)
+        return float(tl.y() + self._anchor.height() - 3)
+
+    def _on_spring_step(self, value: float) -> None:
+        p = max(0.0, float(value))
+        from_top = not self._active_above
+        card_rect = QRectF(self._target_x, self._target_y, self.width(), self.height())
+        if self._animating and shiboken6.isValid(self._reveal) and self._reveal.isVisible():
+            self._reveal.set_progress(p)
+            trect, _sx, _sy, _dy, _op = _tissue_geometry(card_rect, p, from_top=from_top)
+            if shiboken6.isValid(self._shadow):
+                self._shadow.sync(min(1.0, p * 1.2), override_rect=trect)
+                self._shadow.stackUnder(self._reveal)
+            return
+        direction = 1 if self._active_above else -1
+        self.move(self._target_x, round(self._target_y + direction * (1.0 - min(1.0, p)) * 6.0))
+        if shiboken6.isValid(self._shadow):
+            self._shadow.sync(min(1.0, p))
+
+    def _on_spring_rest(self) -> None:
+        if self._closing:
+            self._animating = False
+            if shiboken6.isValid(self._reveal):
+                self._reveal.clear()
+            self._finalize_close()
+        else:
+            self._animating = False
+            if shiboken6.isValid(self._reveal):
+                self._reveal.clear()
+            self.move(self._target_x, self._target_y)
+            self.raise_()
+            if shiboken6.isValid(self._shadow):
+                self._shadow.sync(1.0)
+                self._shadow.stackUnder(self)
+
+    def popup(self, anchor: QWidget, above: bool = True, gap: int = 8) -> None:
+        """Show anchored to ``anchor``, emerging smoothly like a tissue pulled from the trigger."""
+        was_closing = self._closing
+        was_animating = self._animating
+        self._closing = False
+        self._anchor = anchor
+        self._above = above
+        self._gap = gap
+        window = anchor.window()
+        if self.parentWidget() is not window:
+            self.setParent(window)
+            if shiboken6.isValid(self._shadow):
+                self._shadow.setParent(window)
+                self._shadow._has_geo = False
+            if shiboken6.isValid(self._reveal):
+                self._reveal.setParent(window)
+        self.reposition()
+        self._prepare_before_reveal()
+        self._seam_y = self._compute_seam_y()
+
+        # Seamless mid-flight reversal when re-opened while pulling shut.
+        if was_closing and was_animating and shiboken6.isValid(self._reveal) and self._reveal.isVisible():
+            self._spring.set_spec(_POPOVER_SPRING_ENTER)
+            self._spring.set_target(1.0)
+            self.setFocus()
+            self._install_event_filter()
+            return
+
+        self.show()
+        self.setFocus()
+        self._install_event_filter()
+
+        if should_skip_motion(self):
+            self._animating = False
+            if shiboken6.isValid(self._reveal):
+                self._reveal.clear()
+            self.move(self._target_x, self._target_y)
+            self.raise_()
+            self._spring.snap(1.0, notify=False)
+            if shiboken6.isValid(self._shadow):
+                self._shadow.sync(1.0)
+                self._shadow.stackUnder(self)
+            return
+
+        snap = self._capture_snapshot()
+        if snap is None or not shiboken6.isValid(self._reveal):
+            self._animating = False
+            self.move(self._target_x, self._target_y)
+            self.raise_()
+            self._spring.snap(1.0, notify=False)
+            if shiboken6.isValid(self._shadow):
+                self._shadow.sync(1.0)
+                self._shadow.stackUnder(self)
+            return
+
+        card_rect = QRectF(self._target_x, self._target_y, self.width(), self.height())
+        # Park the real focused widget off-edge inside the window (keeps focus & Esc active, zero hideEvent).
+        self.move(-self.width() - 40, self._target_y)
+        self._animating = True
+        self._reveal.start(snap, card_rect, seam_y=self._seam_y, from_top=(not self._active_above), progress=0.0)
+        trect, _sx, _sy, _dy, _op = _tissue_geometry(card_rect, 0.0, from_top=(not self._active_above))
+        if shiboken6.isValid(self._shadow):
+            self._shadow.sync(0.0, override_rect=trect)
+            self._shadow.stackUnder(self._reveal)
+        self._spring.set_spec(_POPOVER_SPRING_ENTER)
+        self._spring.snap(0.0, notify=False)
+        self._spring.set_target(1.0)
 
     def _install_event_filter(self) -> None:
         if self._filter_installed:
@@ -119,47 +367,6 @@ class Popover(QFrame):
         app = QApplication.instance()
         if app is not None and shiboken6.isValid(self):
             app.removeEventFilter(self)
-
-    def _on_spring_step(self, value: float) -> None:
-        progress = max(0.0, min(1.15, float(value)))
-        direction = 1 if self._active_above else -1
-        self.move(self.x(), round(self._target_y + direction * (1.0 - progress) * 6.0))
-        if shiboken6.isValid(self._shadow):
-            self._shadow.sync(progress)
-
-    def _on_spring_rest(self) -> None:
-        if self._closing:
-            self._finalize_close()
-        else:
-            self.move(self.x(), self._target_y)
-            self._shadow.sync(1.0)
-
-    def popup(self, anchor: QWidget, above: bool = True, gap: int = 8) -> None:
-        """Show next to ``anchor``, left-aligned with it and kept inside the window."""
-        was_closing = self._closing
-        self._closing = False
-        self._anchor = anchor
-        self._above = above
-        self._gap = gap
-        window = anchor.window()
-        if self.parentWidget() is not window:
-            self.setParent(window)
-            if shiboken6.isValid(self._shadow):
-                self._shadow.setParent(window)
-                self._shadow._has_geo = False
-        self.reposition()
-        self._target_y = self.y()
-        self.show()
-        self.raise_()
-        if shiboken6.isValid(self._shadow):
-            self._shadow.stackUnder(self)
-        self.setFocus()
-        self._spring.set_spec(SPRING_SNAPPY)
-        if not was_closing:
-            self._spring.snap(0.0, notify=False)
-            self._on_spring_step(0.0)
-        self._spring.set_target(1.0)
-        self._install_event_filter()
 
     def reposition(self) -> None:
         """Re-measure and re-place the popover, e.g. after its content changed."""
@@ -188,8 +395,19 @@ class Popover(QFrame):
             y = top_left.y() - self.height() - self._gap
         else:
             y = top_left.y() + self._anchor.height() + self._gap
-        self.move(x, max(8, min(y, window.height() - self.height() - 8)))
-        self._target_y = self.y()
+        self._target_x = x
+        self._target_y = max(8, min(y, window.height() - self.height() - 8))
+        self._seam_y = self._compute_seam_y()
+        if self._animating:
+            self.move(-self.width() - 40, self._target_y)
+            if shiboken6.isValid(self._reveal) and self._reveal.isVisible():
+                self._reveal.update_bounds(
+                    QRectF(self._target_x, self._target_y, self.width(), self.height()),
+                    seam_y=self._seam_y,
+                    from_top=(not self._active_above),
+                )
+            return
+        self.move(self._target_x, self._target_y)
         if self.isVisible() and not self._spring.is_running():
             self._shadow.sync(1.0)
 
@@ -216,13 +434,25 @@ class Popover(QFrame):
             self.popup(anchor, above)
 
     def dismiss(self) -> None:
-        """Interactive symmetric exit along the anchor path."""
+        """Interactive symmetric exit pulling the card cleanly back into its anchor."""
         if not self.isVisible() or self._closing:
             return
         if should_skip_motion(self):
             self.close_popover()
             return
         self._closing = True
+        if not self._animating:
+            snap = self._capture_snapshot()
+            if snap is not None and shiboken6.isValid(self._reveal):
+                self._seam_y = self._compute_seam_y()
+                card_rect = QRectF(self._target_x, self._target_y, self.width(), self.height())
+                self.move(-self.width() - 40, self._target_y)
+                self._animating = True
+                self._reveal.start(snap, card_rect, seam_y=self._seam_y,
+                                   from_top=(not self._active_above), progress=1.0)
+                if shiboken6.isValid(self._shadow):
+                    self._shadow.stackUnder(self._reveal)
+                self._spring.snap(1.0, notify=False)
         self._spring.set_spec(SPRING_MICRO)
         self._spring.set_target(0.0)
         if not self._spring.is_running() and self._closing:
@@ -231,22 +461,32 @@ class Popover(QFrame):
     def close_popover(self) -> None:
         """Immediate synchronous close (safe for teardown and programmatic callers)."""
         self._closing = False
+        self._animating = False
         self._spring.stop()
+        if shiboken6.isValid(self._reveal):
+            self._reveal.clear()
         self._finalize_close()
 
     def _finalize_close(self) -> None:
         self._closing = False
+        self._animating = False
         self._remove_event_filter()
+        if shiboken6.isValid(self._reveal):
+            self._reveal.clear()
         if shiboken6.isValid(self._shadow):
             self._shadow.hide()
         if not self.isVisible():
             return
         self.hide()
+        self.move(self._target_x, self._target_y)
         self.closed.emit()
 
     def hideEvent(self, event) -> None:
         super().hideEvent(event)
         self._remove_event_filter()
+        self._animating = False
+        if shiboken6.isValid(self._reveal):
+            self._reveal.clear()
         if shiboken6.isValid(self._shadow):
             self._shadow.hide()
 

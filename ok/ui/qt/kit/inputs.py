@@ -262,7 +262,7 @@ class _ComboPopupShadow(QWidget):
         else:
             painter.fillRect(card_rect, theme.color("surface_alt"))
         painter.restore()
-        paint_glass_rim(painter, card_rect, self._radius, dark, prism_alpha=24 if dark else 20, line_w=1.35)
+        paint_glass_rim(painter, card_rect, self._radius, dark)
 
 
 class _ComboRevealOverlay(QWidget):
@@ -421,9 +421,9 @@ class ComboBox(QComboBox):
             self,
             global_rect,
             dark=theme.is_dark(),
-            blur_sigma=5.0,
-            wash_alpha=0.62 if theme.is_dark() else 0.72,
-            sat_boost=1.42,
+            blur_sigma=7.5,
+            wash_alpha=0.56 if theme.is_dark() else 0.60,
+            sat_boost=1.24,
             exclude_widget=popup,
         )
         self._popup_shadow.set_frosted(frosted)
