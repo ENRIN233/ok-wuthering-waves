@@ -216,33 +216,40 @@ class ConfigContentMixin:
     def __apply_sub_config_visibility(self, *args):
         self.__sync_sub_config_order()
         for key, widget in self.config_widget_by_key.items():
-            widget.setVisible(self.__is_config_visible(key, set()))
+            visible = self.__is_config_visible(key, set())
+            if widget.isHidden() == visible:
+                widget.setVisible(visible)
         self._adjust_config_content_size()
 
-    def __sync_sub_config_order(self):
-        for widget in self.config_widget_by_key.values():
-            self.viewLayout.removeWidget(widget)
-        insert_index = 0
+    def __collect_ordered_config_widgets(self):
+        ordered = []
+        emitted = set()
+        visiting = set()
+
+        def visit(key):
+            if key in visiting or key in emitted or key not in self.config_widget_by_key:
+                return
+            visiting.add(key)
+            emitted.add(key)
+            ordered.append(self.config_widget_by_key[key])
+            for sub_config_key in self.__get_active_sub_config_keys(key):
+                visit(sub_config_key)
+            visiting.remove(key)
+
         for key in self.config_keys:
             if self.__is_sub_config_key(key):
                 continue
-            insert_index = self.__insert_config_group(key, insert_index, set())
+            visit(key)
+        return ordered
 
-    def __insert_config_group(self, key, insert_index, inserting_keys):
-        if key in inserting_keys or key not in self.config_widget_by_key:
-            return insert_index
-
-        inserting_keys.add(key)
-        active_sub_config_keys = self.__get_active_sub_config_keys(key)
-
-        self.viewLayout.insertWidget(insert_index, self.config_widget_by_key[key])
-        insert_index += 1
-
-        for sub_config_key in active_sub_config_keys:
-            insert_index = self.__insert_config_group(sub_config_key, insert_index, inserting_keys)
-
-        inserting_keys.remove(key)
-        return insert_index
+    def __sync_sub_config_order(self):
+        desired = self.__collect_ordered_config_widgets()
+        for target_index, widget in enumerate(desired):
+            current_index = self.viewLayout.indexOf(widget)
+            if current_index != target_index:
+                if current_index >= 0:
+                    self.viewLayout.removeWidget(widget)
+                self.viewLayout.insertWidget(target_index, widget)
 
     def __is_config_visible(self, key, checking):
         if key in checking:
@@ -288,6 +295,8 @@ class ConfigForm(ConfigContentMixin, QWidget):
         self.setObjectName("scrollContents")
         self.is_empty = False
         self.card = Card(look="inset")
+        self.card.setObjectName("configFormCard")
+        self.card.setStyleSheet("Card#configFormCard { background: transparent; border: 0; border-radius: 0; }")
         self.viewLayout = QVBoxLayout(self.card)
         self.empty_label = Label(QCoreApplication.translate("TaskDetail", "This task has no settings."), "secondary")
         self.empty_label.hide()
@@ -333,6 +342,6 @@ class ConfigForm(ConfigContentMixin, QWidget):
         first = True
         for index in range(self.viewLayout.count()):
             widget = self.viewLayout.itemAt(index).widget()
-            if isinstance(widget, SettingRow) and not widget.isHidden():
+            if widget is not None and isinstance(widget, SettingRow) and not widget.isHidden():
                 widget.set_first(first)
                 first = False

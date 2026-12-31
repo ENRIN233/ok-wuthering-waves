@@ -1,6 +1,6 @@
 import time
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QSizePolicy
 
@@ -80,6 +80,9 @@ class Switch(QAbstractButton):
         self._hover_spring.set_target(0.0)
 
     def mousePressEvent(self, event) -> None:
+        if self._keyboard_focus:
+            self._keyboard_focus = False
+            self.update()
         if event.button() == Qt.MouseButton.LeftButton and self.isEnabled():
             self._dragging = False
             self._press_x = event.position().x()
@@ -219,11 +222,27 @@ class Switch(QAbstractButton):
         if self.hasFocus() and self.focusPolicy() != Qt.FocusPolicy.NoFocus and self._keyboard_focus:
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(theme.accent(), 1.5))
-            painter.drawRoundedRect(track.adjusted(0.25, 0.25, -0.25, -0.25), radius - 0.25, radius - 0.25)
+            painter.drawRoundedRect(
+                track.adjusted(0.75, 0.75, -0.75, -0.75),
+                max(0.0, radius - 0.75),
+                max(0.0, radius - 0.75),
+            )
 
     def focusInEvent(self, event) -> None:
         self._keyboard_focus = event.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason)
         super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event) -> None:
+        self._keyboard_focus = False
+        super().focusOutEvent(event)
+        self.update()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.EnabledChange and not self.isEnabled():
+            self._keyboard_focus = False
+            self.update()
 
     def hitButton(self, pos) -> bool:
         return self.rect().contains(pos)

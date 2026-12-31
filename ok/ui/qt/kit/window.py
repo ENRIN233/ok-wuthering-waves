@@ -12,14 +12,15 @@ import ctypes
 import sys
 
 import shiboken6
-from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QRegion
+from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.mica import paint_mica
 from ok.ui.qt.kit.spring import SPRING_MICRO, Spring, should_skip_motion
-from ok.ui.qt.kit.theme import SYSTEMBACKDROP_MIN_BUILD, Backdrop, theme
+from ok.ui.qt.kit.surface import lerp_color, snap_hairline
+from ok.ui.qt.kit.theme import SYSTEMBACKDROP_MIN_BUILD, Backdrop, set_style_property, theme
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -139,13 +140,15 @@ class WindowButton(QAbstractButton):
             bg = base.darker(118) if self.isDown() else base
             bg.setAlphaF(min(1.0, hp))
             painter.fillRect(self.rect(), bg)
-            color = "#FFFFFF" if hp > 0.45 else "text_secondary"
+            fg = lerp_color(theme.color("text_secondary"), QColor("#FFFFFF"), min(1.0, max(0.0, hp)))
+            color = fg.name()
         else:
             if hp > 0.02:
                 bg = QColor(theme.color("control_pressed" if self.isDown() else "control_hover"))
                 bg.setAlpha(round(bg.alpha() * hp))
                 painter.fillRect(self.rect(), bg)
-            color = "text" if hp > 0.4 else "text_secondary"
+            fg = lerp_color(theme.color("text_secondary"), theme.color("text"), min(1.0, max(0.0, hp)))
+            color = fg.name()
         side = 14
         pixmap = icon(self._icon_name, color, 1.4).pixmap(QSize(side, side), self.devicePixelRatioF())
         painter.drawPixmap(QPoint((self.width() - side) // 2, (self.height() - side) // 2), pixmap)
@@ -261,15 +264,147 @@ class TitleBar(QWidget):
         super().mousePressEvent(event)
 
 
+class _CornerPatch(QWidget):
+    """Lightweight 12x12 resting rounded-corner EvenOdd mask patch (no setMask / no full-page buffer)."""
+
+    def __init__(self, parent: QWidget, corner: str, radius: int):
+        super().__init__(parent)
+        self._corner = corner
+        self._radius = radius
+        self.setFixedSize(radius, radius)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, False)
+        theme.changed.connect(self.update)
+
+    def _rounded_rect(self) -> QRectF:
+        d = float(self._radius * 2)
+        r = float(self._radius)
+        if self._corner == "tl":
+            return QRectF(0.0, 0.0, d, d)
+        if self._corner == "tr":
+            return QRectF(-r, 0.0, d, d)
+        if self._corner == "bl":
+            return QRectF(0.0, -r, d, d)
+        return QRectF(-r, -r, d, d)
+
+    def paintEvent(self, _event) -> None:
+        r = float(self._radius)
+        path = QPainterPath()
+        path.setFillRule(Qt.FillRule.OddEvenFill)
+        path.addRect(QRectF(0.0, 0.0, r, r))
+        arc_rect = self._rounded_rect()
+        path.addRoundedRect(arc_rect, r, r)
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        backdrop = theme.backdrop()
+        win = self.window()
+        uses_sw_mica = backdrop == Backdrop.ACRYLIC and win is not None and bool(
+            getattr(win, "_draws_mica", lambda: False)()
+        )
+        if backdrop == Backdrop.NONE:
+            painter.fillPath(path, theme.color("sidebar"))
+            edge = theme.color("separator")
+        elif uses_sw_mica:
+            painter.save()
+            painter.setClipPath(path)
+            paint_mica(painter, self, self.rect(), theme.is_dark())
+            painter.fillRect(self.rect(), theme.frame_tint(Backdrop.MICA))
+            painter.restore()
+            edge = theme.color("border")
+        else:
+            # With live DWM Mica/Acrylic, preserve translucent backing alpha inside the corner wedge.
+            painter.save()
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+            painter.fillPath(path, theme.frame_tint(backdrop))
+            painter.restore()
+            edge = theme.color("border")
+
+        pen_w, half = snap_hairline(painter)
+        border_path = QPainterPath()
+        border_path.addRoundedRect(arc_rect.adjusted(half, half, -half, -half), max(0.0, r - half), max(0.0, r - half))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(edge, pen_w))
+        painter.drawPath(border_path)
+        if theme.is_dark():
+            spec = QColor(255, 255, 255, 16)
+            spec_path = QPainterPath()
+            spec_path.addRoundedRect(
+                arc_rect.adjusted(half + pen_w, half + pen_w, -(half + pen_w), -(half + pen_w)),
+                max(0.0, r - half - pen_w),
+                max(0.0, r - half - pen_w),
+            )
+            painter.setPen(QPen(spec, pen_w))
+            painter.drawPath(spec_path)
+
+
 class ContentLayer(QWidget):
     """The elevated page sheet inside a window's frame with a rounded top-left glass corner."""
 
     RADIUS = 12
+    _CORNER_KEYS = ("tl", "tr", "bl", "br")
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("kitContentLayer")
+        self._rounded_corners = ("tl",)
+        self._raising_corners = False
+        self._corner_patches: dict[str, _CornerPatch] = {
+            key: _CornerPatch(self, key, self.RADIUS) for key in self._CORNER_KEYS
+        }
+        self._corner_patch_set = set(self._corner_patches.values())
+        self._layout_corners()
         theme.changed.connect(self.update)
+
+    def set_rounded_corners(self, corners) -> None:
+        """Choose which of ``('tl', 'tr', 'bl', 'br')`` receive resting 12x12 mask patches."""
+        self._rounded_corners = tuple(key for key in self._CORNER_KEYS if key in corners)
+        self._layout_corners()
+        self.update()
+
+    def _layout_corners(self) -> None:
+        r = self.RADIUS
+        w, h = self.width(), self.height()
+        positions = {
+            "tl": (0, 0),
+            "tr": (max(0, w - r), 0),
+            "bl": (0, max(0, h - r)),
+            "br": (max(0, w - r), max(0, h - r)),
+        }
+        active = set(self._rounded_corners)
+        self._raising_corners = True
+        try:
+            for key, patch in self._corner_patches.items():
+                if key in active and w > 0 and h > 0:
+                    x, y = positions[key]
+                    patch.move(x, y)
+                    if not patch.isVisible():
+                        patch.show()
+                    patch.raise_()
+                else:
+                    patch.hide()
+        finally:
+            self._raising_corners = False
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._layout_corners()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._layout_corners()
+
+    def childEvent(self, event) -> None:
+        super().childEvent(event)
+        if (
+            not self._raising_corners
+            and hasattr(self, "_corner_patch_set")
+            and event.type() == QEvent.Type.ChildAdded
+            and event.child() not in self._corner_patch_set
+            and isinstance(event.child(), QWidget)
+        ):
+            self._layout_corners()
 
     def hasHeightForWidth(self) -> bool:
         """Keep page content from setting the window height."""
@@ -287,16 +422,20 @@ class ContentLayer(QWidget):
         else:
             sheet = fill
             edge = theme.color("border")
-        rect = QRectF(self.rect()).adjusted(0.5, 0.5, self.RADIUS * 2, self.RADIUS * 2)
-        painter.setPen(QPen(edge, 1.0))
+        pen_w, half = snap_hairline(painter)
+        pad_r = 0.0 if ("tr" in self._rounded_corners or "br" in self._rounded_corners) else self.RADIUS * 2.0
+        pad_b = 0.0 if ("bl" in self._rounded_corners or "br" in self._rounded_corners) else self.RADIUS * 2.0
+        rect = QRectF(self.rect()).adjusted(half, half, pad_r - half if pad_r == 0.0 else pad_r, pad_b - half if pad_b == 0.0 else pad_b)
+        painter.setPen(QPen(edge, pen_w))
         painter.setBrush(sheet)
         painter.drawRoundedRect(rect, self.RADIUS, self.RADIUS)
         if dark:
             # Subtle top-left specular catch-light along the ContentLayer sheet edge
             spec = QColor(255, 255, 255, 16)
-            painter.setPen(QPen(spec, 1.0))
+            painter.setPen(QPen(spec, pen_w))
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRoundedRect(rect.adjusted(0.5, 0.5, 0, 0), max(0.0, self.RADIUS - 0.5), max(0.0, self.RADIUS - 0.5))
+            spec_rect = rect.adjusted(pen_w, pen_w, -pen_w if pad_r == 0.0 else 0.0, -pen_w if pad_b == 0.0 else 0.0)
+            painter.drawRoundedRect(spec_rect, max(0.0, self.RADIUS - pen_w), max(0.0, self.RADIUS - pen_w))
 
 
 class _ThemeCrossfadeOverlay(QWidget):
@@ -352,14 +491,27 @@ class KitWindow(QWidget):
         self._native_ready = False
         self._backdrop = None
         self._backdrop_on = False
+        self._dwm_acrylic_active = False
         theme.install(self.title_bar)
         theme.changed.connect(self._on_kit_theme_changed)
         self.winId()
+
+    def _sync_unified_sidebar_border(self) -> None:
+        nav = self._unified_sidebar
+        if nav is None or not shiboken6.isValid(nav):
+            return
+        set_style_property(nav, "unifiedShell", True)
+        # Keep Backdrop.NONE free of a doubled border-right + ContentLayer left edge seam even
+        # when the installed stylesheet predates the [unifiedShell="true"] selector.
+        ss = nav.styleSheet()
+        if ss and 'unifiedShell="true"' not in ss:
+            nav.setStyleSheet(ss + '\nQWidget#kitSidebar[unifiedShell="true"] { border-right: 0; }\n')
 
     def mount_unified_shell(self, sidebar: QWidget, run_island: QWidget, content_layer: ContentLayer) -> None:
         """Restructure into Apple full-height sidebar on the left + single 52px top bar & Dynamic Run Island."""
         self._unified_sidebar = sidebar
         self._content_layers = [content_layer]
+        self._sync_unified_sidebar_border()
         self._root_layout.removeWidget(self.title_bar)
         self._root_layout.removeWidget(self.body)
 
@@ -423,12 +575,27 @@ class KitWindow(QWidget):
                 painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
                 paint_mica(painter, self, area, theme.is_dark())
                 painter.fillRect(area, theme.frame_tint(Backdrop.MICA))
+        elif theme.backdrop() == Backdrop.ACRYLIC:
+            # Keep live DWM Acrylic visible while preserving subtle sidebar/title-bar tonal hierarchy.
+            mica_clip = self._mica_region().intersected(dirty)
+            if not mica_clip.isEmpty():
+                dark = theme.is_dark()
+                painter.setClipRegion(mica_clip)
+                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+                nav = self._unified_sidebar
+                if nav is not None and shiboken6.isValid(nav) and nav.isVisible():
+                    nav_rect = QRect(nav.mapTo(self, QPoint(0, 0)), nav.size())
+                    painter.fillRect(nav_rect, QColor(0, 0, 0, 26) if dark else QColor(255, 255, 255, 36))
+                if self.title_bar.isVisible():
+                    bar_rect = QRect(self.title_bar.mapTo(self, QPoint(0, 0)), self.title_bar.size())
+                    painter.fillRect(bar_rect, QColor(255, 255, 255, 10) if dark else QColor(255, 255, 255, 42))
 
     def showEvent(self, event) -> None:
         if IS_WINDOWS and not self._native_ready:
             self._native_ready = True
             self._init_native_frame()
         super().showEvent(event)
+        self._sync_unified_sidebar_border()
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
@@ -443,7 +610,7 @@ class KitWindow(QWidget):
             self.update(self._mica_region())
 
     def _draws_mica(self) -> bool:
-        return theme.backdrop() == Backdrop.ACRYLIC
+        return theme.backdrop() == Backdrop.ACRYLIC and not self._dwm_acrylic_active
 
     def _mica_region(self) -> QRegion:
         base_rect = self.rect() if self._unified_sidebar is not None else self.body.geometry()
@@ -456,6 +623,7 @@ class KitWindow(QWidget):
         return region
 
     def _on_kit_theme_changed(self) -> None:
+        self._sync_unified_sidebar_border()
         self.update()
         if IS_WINDOWS and self._native_ready:
             self._apply_dark_frame()
@@ -483,7 +651,10 @@ class KitWindow(QWidget):
 
     def _extend_frame(self) -> None:
         margins = _Margins(0, 0, 0, 32767) if self._backdrop_on else _Margins(0, 0, 1, 0)
-        ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(self._hwnd(), ctypes.byref(margins))
+        try:
+            ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(self._hwnd(), ctypes.byref(margins))
+        except (OSError, AttributeError):
+            pass
 
     def _apply_backdrop(self) -> None:
         backdrop = theme.backdrop()
@@ -492,11 +663,16 @@ class KitWindow(QWidget):
         self._backdrop = backdrop
         enabled = self._backdrop_on = backdrop != Backdrop.NONE
         hwnd = self._hwnd()
-        if sys.getwindowsversion().build >= SYSTEMBACKDROP_MIN_BUILD:
+        supports_system_backdrop = sys.getwindowsversion().build >= SYSTEMBACKDROP_MIN_BUILD
+        if supports_system_backdrop:
             attribute, value = DWMWA_SYSTEMBACKDROP_TYPE, ctypes.c_int(SYSTEMBACKDROP_TYPES[backdrop])
         else:
             attribute, value = DWMWA_MICA_EFFECT, ctypes.c_int(1 if enabled else 0)
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attribute, ctypes.byref(value), ctypes.sizeof(value))
+        try:
+            hr = ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attribute, ctypes.byref(value), ctypes.sizeof(value))
+        except (OSError, AttributeError):
+            hr = -1
+        self._dwm_acrylic_active = bool(backdrop == Backdrop.ACRYLIC and supports_system_backdrop and hr == 0)
         self._extend_frame()
         if enabled:
             active = ctypes.windll.user32.GetForegroundWindow() == hwnd

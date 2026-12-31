@@ -9,8 +9,8 @@ following the same rules as the older ``ConfigItemFactory``.
 
 import os
 
-from PySide6.QtCore import QCoreApplication, QSignalBlocker, Qt, Signal
-from PySide6.QtGui import QFontMetrics
+from PySide6.QtCore import QCoreApplication, QEvent, QPointF, QRectF, QSignalBlocker, QTimer, Qt, Signal
+from PySide6.QtGui import QFontMetrics, QIcon, QIconEngine, QPainter, QPen
 from PySide6.QtWidgets import QCheckBox, QFileDialog, QHBoxLayout, QLineEdit, QPlainTextEdit, QSizePolicy, QToolButton, QWidget
 
 from ok import og
@@ -22,9 +22,67 @@ from ok.ui.qt.kit.inputs import ComboBox, NumberBox
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.layout import FlowLayout
 from ok.ui.qt.kit.switch import Switch
-from ok.ui.qt.kit.theme import MONO_FONT_FAMILY
+from ok.ui.qt.kit.theme import MONO_FONT_FAMILY, theme
 from ok.ui.qt.shell.nav_icons import nav_icon
 from ok.ui.qt.widget.UpdateConfigWidgetItem import value_to_string
+
+TEXT_DEBOUNCE_MS = 180
+_SECRET_KEY_KEYWORDS = (
+    "password", "token", "secret", "api_key", "apikey", "device_key", "webhook", "auth_code",
+    "密码", "令牌", "密钥",
+)
+
+
+def _is_hotkey_option(options: dict) -> bool:
+    return bool(options.get('hotkey') or options.get('keycap'))
+
+
+def _is_secret_field(key: str, options: dict) -> bool:
+    if options.get('secret') is False or options.get('password') is False:
+        return False
+    if options.get('secret') or options.get('password') or options.get('echo_mode') == 'password':
+        return True
+    normalized = (key or '').lower().replace('-', '_').replace(' ', '_')
+    return any(keyword in normalized for keyword in _SECRET_KEY_KEYWORDS)
+
+
+class _EyeIconEngine(QIconEngine):
+    """Crisp vector eye / eye-off glyph painted with the active theme color."""
+
+    def __init__(self, hidden: bool = True):
+        super().__init__()
+        self._hidden = hidden
+
+    def paint(self, painter: QPainter, rect, _mode, _state) -> None:
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        color = theme.color("text_secondary")
+        side = min(rect.width(), rect.height())
+        ox = rect.x() + (rect.width() - side) / 2.0
+        oy = rect.y() + (rect.height() - side) / 2.0
+        painter.translate(ox, oy)
+        scale = side / 24.0
+        painter.scale(scale, scale)
+        pen = QPen(color, 1.85, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # Eye outline using two symmetric cubic-like arcs via path
+        from PySide6.QtGui import QPainterPath
+        path = QPainterPath()
+        path.moveTo(2.5, 12.0)
+        path.quadTo(12.0, 4.5, 21.5, 12.0)
+        path.quadTo(12.0, 19.5, 2.5, 12.0)
+        painter.drawPath(path)
+        painter.setBrush(color)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(QPointF(12.0, 12.0), 2.6, 2.6)
+        if not self._hidden:
+            painter.setPen(pen)
+            painter.drawLine(QPointF(4.0, 4.0), QPointF(20.0, 20.0))
+        painter.restore()
+
+    def clone(self):
+        return _EyeIconEngine(self._hidden)
 
 
 def _t(context: str, text: str) -> str:
@@ -178,7 +236,7 @@ class MultiSelectionEditor(ConfigEditor):
     def __init__(self, config_desc, options, config, key):
         self.options = list(options)
         holder = QWidget()
-        holder.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
+        holder.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         flow = FlowLayout(holder, spacing=8, preferred_width=320)
         self.check_boxes = []
         for option in self.options:
@@ -205,12 +263,24 @@ class MultiSelectionEditor(ConfigEditor):
 
 class LineEditEditor(ConfigEditor):
     def __init__(self, config_desc, config, key, options=None):
-        from ok.ui.qt.tasks.mouse_buttons import ensure_global_filter
-        self.line_edit = QLineEdit()
-        # Hotkey fields accept mouse4/mouse5 through the app-wide filter.
-        self.line_edit._is_hotkey_input = True
-        ensure_global_filter()
         options = options if isinstance(options, dict) else {}
+        self.line_edit = QLineEdit()
+        # Only explicit hotkey/keycap fields capture mouse4/mouse5 via the global filter.
+        self.is_hotkey_input = _is_hotkey_option(options)
+        self.line_edit._is_hotkey_input = self.is_hotkey_input
+        if self.is_hotkey_input:
+            from ok.ui.qt.tasks.mouse_buttons import ensure_global_filter
+            ensure_global_filter()
+        self.is_secret_input = (not self.is_hotkey_input) and _is_secret_field(key, options)
+        self._secret_visible = False
+        self.toggle_secret_action = None
+        if self.is_secret_input:
+            self.line_edit.setEchoMode(QLineEdit.EchoMode.Password)
+            self.toggle_secret_action = self.line_edit.addAction(
+                QIcon(_EyeIconEngine(hidden=True)), QLineEdit.ActionPosition.TrailingPosition
+            )
+            self.toggle_secret_action.setToolTip(_t("LineEditEditor", "Show"))
+            self.toggle_secret_action.triggered.connect(lambda: self.set_secret_visible(not self._secret_visible))
         if options.get('keycap'):
             self.line_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.line_edit.setObjectName("keycapEdit")
@@ -220,10 +290,39 @@ class LineEditEditor(ConfigEditor):
         if options.get('maximum_width'):
             width = min(width, options['maximum_width'])
         super().__init__(config_desc, config, key, self.line_edit, control_width=width)
+        self._debounce_timer = QTimer(self)
+        self._debounce_timer.setSingleShot(True)
+        self._debounce_timer.setInterval(TEXT_DEBOUNCE_MS)
+        self._debounce_timer.timeout.connect(self._commit_text)
         self.update_value()
-        self.line_edit.textChanged.connect(self.update_config)
+        self.line_edit.textChanged.connect(lambda _text: self._debounce_timer.start())
+        self.line_edit.editingFinished.connect(self.flush)
+
+    def set_secret_visible(self, visible: bool) -> None:
+        if not self.is_secret_input:
+            return
+        self._secret_visible = bool(visible)
+        self.line_edit.setEchoMode(
+            QLineEdit.EchoMode.Normal if self._secret_visible else QLineEdit.EchoMode.Password
+        )
+        if self.toggle_secret_action is not None:
+            self.toggle_secret_action.setIcon(QIcon(_EyeIconEngine(hidden=not self._secret_visible)))
+            self.toggle_secret_action.setToolTip(
+                _t("LineEditEditor", "Hide") if self._secret_visible else _t("LineEditEditor", "Show")
+            )
+
+    def _commit_text(self) -> None:
+        text = self.line_edit.text()
+        if (self.config.get(self.key) or "") != text:
+            self.update_config(text)
+
+    def flush(self) -> None:
+        if self._debounce_timer.isActive():
+            self._debounce_timer.stop()
+        self._commit_text()
 
     def update_value(self):
+        self._debounce_timer.stop()
         with QSignalBlocker(self.line_edit):
             self.line_edit.setText(self.config.get(self.key) or "")
 
@@ -234,10 +333,31 @@ class TextEditEditor(ConfigEditor):
         line = QFontMetrics(self.text_edit.font()).lineSpacing()
         self.text_edit.setFixedHeight(line * 6 + 14)
         super().__init__(config_desc, config, key, self.text_edit, control_width=340)
+        self.text_edit.installEventFilter(self)
+        self._debounce_timer = QTimer(self)
+        self._debounce_timer.setSingleShot(True)
+        self._debounce_timer.setInterval(TEXT_DEBOUNCE_MS)
+        self._debounce_timer.timeout.connect(self._commit_text)
         self.update_value()
-        self.text_edit.textChanged.connect(lambda: self.update_config(self.text_edit.toPlainText()))
+        self.text_edit.textChanged.connect(lambda: self._debounce_timer.start())
+
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self.text_edit and event.type() == QEvent.Type.FocusOut:
+            self.flush()
+        return super().eventFilter(watched, event)
+
+    def _commit_text(self) -> None:
+        text = self.text_edit.toPlainText()
+        if (self.config.get(self.key) or "") != text:
+            self.update_config(text)
+
+    def flush(self) -> None:
+        if self._debounce_timer.isActive():
+            self._debounce_timer.stop()
+        self._commit_text()
 
     def update_value(self):
+        self._debounce_timer.stop()
         with QSignalBlocker(self.text_edit):
             self.text_edit.setPlainText(self.config.get(self.key) or "")
 
@@ -248,11 +368,30 @@ class FileSelectorEditor(ConfigEditor):
         self.selector_type = self.config_type.get("selector_type", "file")
         if self.selector_type not in ("file", "folder"):
             raise ValueError("file_selector selector_type must be 'file' or 'folder'")
-        holder = QWidget()
+        self._raw_value = ""
+        editor = self
+
+        class _FileHolder(QWidget):
+            def sizeHint(self):
+                base = super().sizeHint()
+                btn_w = editor.browse_button.sizeHint().width()
+                text_w = QFontMetrics(editor.value_label.font()).horizontalAdvance(editor._raw_value)
+                want_w = min(360, max(btn_w + 48, btn_w + 8 + text_w + 4))
+                return base.expandedTo(base.__class__(want_w, base.height()))
+
+            def minimumSizeHint(self):
+                base = super().minimumSizeHint()
+                btn_w = editor.browse_button.sizeHint().width()
+                return base.__class__(btn_w + 40, base.height())
+
+        self._holder = holder = _FileHolder()
+        holder.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         row = QHBoxLayout(holder)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
         self.value_label = Label("", "secondary")
+        self.value_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.value_label.setMinimumWidth(1)
         self.value_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.browse_button = Button(_t("LabelAndFileSelector", "Browse"), "folder")
@@ -260,13 +399,37 @@ class FileSelectorEditor(ConfigEditor):
         row.addWidget(self.value_label, 1)
         row.addWidget(self.browse_button)
         super().__init__(config_desc, config, key, holder, control_width=360)
+        holder.installEventFilter(self)
+        self.value_label.installEventFilter(self)
         self.update_value()
 
-    def update_value(self):
-        value = str(self.config.get(self.key) or "")
+    def eventFilter(self, watched, event) -> bool:
+        if watched in (self._holder, self.value_label) and event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+            self._update_elided_text()
+        return super().eventFilter(watched, event)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._update_elided_text()
+
+    def _update_elided_text(self) -> None:
+        if not self._raw_value:
+            self.value_label.setText("")
+            self.value_label.setToolTip("")
+            return
+        avail = self.value_label.width()
+        if avail <= 1:
+            holder_w = self._holder.width()
+            btn_w = self.browse_button.sizeHint().width()
+            avail = max(40, holder_w - btn_w - 8)
         metrics = QFontMetrics(self.value_label.font())
-        self.value_label.setText(metrics.elidedText(value, Qt.TextElideMode.ElideLeft, 240))
-        self.value_label.setToolTip(value)
+        elided = metrics.elidedText(self._raw_value, Qt.TextElideMode.ElideLeft, max(40, avail))
+        self.value_label.setText(elided)
+        self.value_label.setToolTip(self._raw_value if elided != self._raw_value else "")
+
+    def update_value(self):
+        self._raw_value = str(self.config.get(self.key) or "")
+        self._update_elided_text()
 
     def open_selector(self):
         current = self.config.get(self.key) or ""

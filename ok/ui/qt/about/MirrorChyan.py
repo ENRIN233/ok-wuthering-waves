@@ -11,8 +11,9 @@ import threading
 import time
 import urllib.parse
 
-from PySide6.QtCore import QObject, QTimer, QUrl, Qt, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QByteArray, QObject, QRectF, QTimer, QUrl, Qt, Signal
+from PySide6.QtGui import QDesktopServices, QIcon, QIconEngine, QImage, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLineEdit, QRadioButton, QVBoxLayout, QWidget
 
 from ok.ui.qt.kit.buttons import Button
@@ -140,11 +141,64 @@ def _show_message(label, text, error):
     label.setVisible(bool(text))
 
 
+class _EyeIconEngine(QIconEngine):
+    """Lightweight theme-aware eye / eye-off vector icon for CD-KEY visibility toggle."""
+
+    def __init__(self, hidden: bool):
+        super().__init__()
+        self._hidden = hidden
+
+    def paint(self, painter, rect, mode, state):
+        color = theme.color("text_disabled" if mode == QIcon.Mode.Disabled else "text_secondary").name()
+        slash = '<path d="M3 3l18 18"/>' if self._hidden else ''
+        svg = (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
+            f'stroke="{color}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">'
+            f'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/>'
+            f'<circle cx="12" cy="12" r="3"/>{slash}</svg>'
+        )
+        QSvgRenderer(QByteArray(svg.encode())).render(painter, QRectF(rect))
+
+    def pixmap(self, size, mode, state):
+        image = QImage(max(1, size.width()), max(1, size.height()), QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        self.paint(painter, QRectF(image.rect()), mode, state)
+        painter.end()
+        return QPixmap.fromImage(image)
+
+    def scaledPixmap(self, size, mode, state, scale):
+        scale = max(1.0, float(scale))
+        image = QImage(max(1, round(size.width() * scale)), max(1, round(size.height() * scale)),
+                       QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        self.paint(painter, QRectF(image.rect()), mode, state)
+        painter.end()
+        pixmap = QPixmap.fromImage(image)
+        pixmap.setDevicePixelRatio(scale)
+        return pixmap
+
+    def clone(self):
+        return _EyeIconEngine(self._hidden)
+
+
 def _cdk_edit(owner, parent):
     edit = QLineEdit(parent)
     edit.setEchoMode(QLineEdit.EchoMode.Password)
     edit.setPlaceholderText(owner.tr("MirrorChyan CD-KEY"))
     edit.setMinimumWidth(220)
+    edit.setClearButtonEnabled(True)
+    toggle = edit.addAction(QIcon(_EyeIconEngine(False)), QLineEdit.ActionPosition.TrailingPosition)
+    toggle.setToolTip(owner.tr("Show CD-KEY"))
+
+    def _toggle_echo():
+        showing = edit.echoMode() == QLineEdit.EchoMode.Password
+        edit.setEchoMode(QLineEdit.EchoMode.Normal if showing else QLineEdit.EchoMode.Password)
+        toggle.setIcon(QIcon(_EyeIconEngine(showing)))
+        toggle.setToolTip(owner.tr("Hide CD-KEY") if showing else owner.tr("Show CD-KEY"))
+
+    toggle.triggered.connect(_toggle_echo)
     return edit
 
 
@@ -293,6 +347,7 @@ class UpdateSourceDialog(Dialog):
         self.pyappify_module = pyappify_module
         self.checker = CdkChecker(pyappify_module, self)
         self.checker.finished.connect(self._apply_check)
+        self._pending_cdk = ""
         self.group = QButtonGroup(self)
         self.buttons = {}
         sources = list(info.get("sources") or [])
@@ -338,9 +393,16 @@ class UpdateSourceDialog(Dialog):
         return next((source for source, button in self.buttons.items() if button.isChecked()), None)
 
     def _mirrorchyan_toggled(self, checked):
-        self.cdk_edit.setEnabled(checked)
-        if checked:
+        self.cdk_edit.setEnabled(checked and not self.checker.busy)
+        if checked and not self.checker.busy:
             QTimer.singleShot(0, self.cdk_edit.setFocus)
+
+    def _set_checking(self, checking):
+        self.ok_button.setEnabled(not checking)
+        for button in self.buttons.values():
+            button.setEnabled(not checking)
+        if hasattr(self, "cdk_edit"):
+            self.cdk_edit.setEnabled(not checking and self.selected_source() == MIRRORCHYAN)
 
     def accept(self):
         if self.checker.busy:
@@ -353,20 +415,23 @@ class UpdateSourceDialog(Dialog):
         if not cdk:
             self._show_error(self.tr("Enter a CD-KEY, or choose another source."))
             return
-        self.ok_button.setEnabled(False)
+        self._pending_cdk = cdk
+        self._set_checking(True)
         self._show_error(self.tr("Checking the CD-KEY…"), error=False)
         self.checker.start(cdk)
 
     def _apply_check(self, outcome):
         self.checker.done()
-        self.ok_button.setEnabled(True)
+        cdk = self._pending_cdk
+        self._pending_cdk = ""
+        self._set_checking(False)
         successful, value = outcome
         if not successful:
             self._show_error(self.tr("Could not reach MirrorChyan: {error}").format(error=value))
         elif not value.get("valid"):
             self._show_error(_rejection_text(self, value))
         else:
-            self._save(MIRRORCHYAN, self.cdk_edit.text().strip())
+            self._save(MIRRORCHYAN, cdk)
 
     def _save(self, source, cdk=None):
         try:

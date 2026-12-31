@@ -3,6 +3,7 @@
 标记在地上的, 圆圈上面有个蓝色向上的三角; 在地下的, 下面有个紫色向下的。
 路线只突出下一个要去的(金色大圆、金色粗线、距离), 后面的是白色小序号和细线, 到过的打勾。
 """
+from collections import OrderedDict
 import math
 from functools import lru_cache
 
@@ -23,7 +24,8 @@ HANDLE = 25  # 拖角的手柄, 圆的半径
 MOST_ICONS = 6  # 几条一起走, 最多排几个套装图标
 DIM = QColor('#3C4048')  # 放大的图上自动排的
 FONT = 'Microsoft YaHei'
-_texts = {}
+_TEXT_CACHE_MAX = 400
+_texts = OrderedDict()
 
 
 def _faded(color, opacity):
@@ -62,15 +64,19 @@ def _line(painter, line, width, color, outline):
 
 
 def _text(text, size):
-    """字的轮廓, 正中在 (0, 0)。"""
+    """字的轮廓, 正中在 (0, 0)。有界 OrderedDict LRU 缓存。"""
     key = text, int(size)
-    if key not in _texts:
-        if len(_texts) > 400:
-            _texts.clear()
-        path = QPainterPath()
-        path.addText(0, 0, map_font(key[1], bold=True), text)
-        _texts[key] = path.translated(-path.boundingRect().center())
-    return _texts[key]
+    cached = _texts.get(key)
+    if cached is not None:
+        _texts.move_to_end(key)
+        return cached
+    path = QPainterPath()
+    path.addText(0, 0, map_font(key[1], bold=True), text)
+    path = path.translated(-path.boundingRect().center())
+    _texts[key] = path
+    while len(_texts) > _TEXT_CACHE_MAX:
+        _texts.popitem(last=False)
+    return path
 
 
 def _disc(painter, center, radius, text, fill, color, ring, ring_width):
@@ -177,11 +183,20 @@ def _arrows_along(painter, line, scale):
         painter.restore()
 
 
-def map_font(size, bold=False):
+@lru_cache(maxsize=64)
+def _map_font_cached(pixel_size, bold):
     font = QFont(FONT)
-    font.setPixelSize(max(6, int(size)))
+    font.setPixelSize(pixel_size)
     font.setBold(bold)
     return font
+
+
+def map_font(size, bold=False):
+    return _map_font_cached(max(6, int(size)), bool(bold))
+
+
+map_font.cache_info = _map_font_cached.cache_info
+map_font.cache_clear = _map_font_cached.cache_clear
 
 
 @lru_cache(maxsize=None)
@@ -217,17 +232,25 @@ def draw_levels(painter, marks, to_frame, frame, scale):
 
 
 def draw_status(painter, frame, scale, text):
-    """框底下那行字; 框小了一行放不下就往上折行。"""
-    rect = QRectF(12, frame.height() - 44 * scale, frame.width() - 24, 34 * scale)
-    painter.setFont(map_font(24 * scale))
-    align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-    if painter.fontMetrics().horizontalAdvance(text) > rect.width():
-        rect.setTop(0)
-        align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom | Qt.TextFlag.TextWordWrap
-    painter.setPen(QColor(0, 0, 0))
-    painter.drawText(rect.translated(1.5, 1.5), align, text)
+    """框底下那行字: 半透明暗胶囊 rgba(16,18,24,199), 单行超长省略号截断。"""
+    if not text:
+        return
+    painter.save()
+    painter.setFont(map_font(22 * scale))
+    metrics = painter.fontMetrics()
+    max_w = max(0.0, frame.width() - 24 * scale)
+    pad_x = 14 * scale
+    max_text_w = max(0.0, max_w - 2 * pad_x)
+    elided = metrics.elidedText(text, Qt.TextElideMode.ElideRight, int(max_text_w))
+    pill_h = 36 * scale
+    pill_w = min(max_w, metrics.horizontalAdvance(elided) + 2 * pad_x)
+    pill = QRectF(12 * scale, frame.height() - pill_h - 10 * scale, pill_w, pill_h)
+    painter.setPen(QPen(QColor(255, 255, 255, 28), 1.0))
+    painter.setBrush(QColor(16, 18, 24, 199))
+    painter.drawRoundedRect(pill, pill_h / 2, pill_h / 2)
     painter.setPen(WHITE)
-    painter.drawText(rect, align, text)
+    painter.drawText(pill.adjusted(pad_x, 0, -pad_x, 0), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, elided)
+    painter.restore()
 
 
 def draw_route(painter, view, player, to_frame, frame, scale, position, goal=None):
@@ -337,8 +360,8 @@ def draw_walking(painter, trail, scale):
     painter.setFont(map_font(25 * scale, bold=True))
     room = (18 + 46 * len(sets)) * scale  # 图标占的
     rect = QRectF(12 * scale, 12 * scale, painter.fontMetrics().horizontalAdvance(name) + room + 18 * scale, 58 * scale)
-    painter.setPen(QPen(_faded(GOLD, .67), 2 * scale))
-    painter.setBrush(_faded(INK, .92))
+    painter.setPen(QPen(QColor(255, 255, 255, 46), 1.0))
+    painter.setBrush(QColor(16, 18, 24, 210))
     painter.drawRoundedRect(rect, 12 * scale, 12 * scale)
     painter.setPen(WHITE)
     painter.drawText(rect.adjusted(room, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, name)

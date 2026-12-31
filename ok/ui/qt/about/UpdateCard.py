@@ -4,7 +4,7 @@ import threading
 
 from PySide6.QtCore import QUrl, Signal, Qt
 from PySide6.QtGui import QDesktopServices, QFontMetrics
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QProgressBar, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from ok.core.events import communicate
 from ok.ui.qt.kit.buttons import Button
@@ -70,13 +70,14 @@ _UPDATE_KINDS = (None, "tag", "branch")
 
 
 class ChangeLogView(Label):
-    """A non-interactive, word-wrapped changelog that follows its text height."""
+    """A selectable, word-wrapped changelog that follows its text height."""
 
     def __init__(self, text="", parent=None):
         super().__init__("", "body", parent, word_wrap=True)
         self.setText(text)
         self.setTextFormat(Qt.TextFormat.PlainText)
-        self.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.setCursor(Qt.CursorShape.IBeamCursor)
         self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         size_policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         size_policy.setHeightForWidth(True)
@@ -97,8 +98,9 @@ class UpdateCard(QWidget):
     check_started = Signal()
     _versions_loaded = Signal(object)
     _update_finished = Signal(object)
-    VERSION_COMBO_MIN_WIDTH = 120
-    VERSION_COMBO_MAX_WIDTH = 240
+    VERSION_COMBO_MIN_WIDTH = 200
+    VERSION_COMBO_MAX_WIDTH = 280
+    NOTES_COLLAPSED_HEIGHT = 220
 
     def __init__(self, current_version, pyappify_module, parent=None, exit_event=None, download_url=None):
         super().__init__(parent)
@@ -112,6 +114,8 @@ class UpdateCard(QWidget):
         self.download_url = download_url
         self.versions = []
         self._busy = False
+        self._checking = False
+        self._notes_expanded = False
         self._automatic_check = False
         logger.info(
             f"initialized current_version={self.current_version!r}, "
@@ -123,6 +127,8 @@ class UpdateCard(QWidget):
         self.state_dot = StatusDot("neutral", self)
         self.version_label = Label(self.tr("Version"), "secondary", self)
         self.version_combo = ComboBox(parent=self)
+        self.version_combo.setMinimumWidth(self.VERSION_COMBO_MIN_WIDTH)
+        self.version_combo.setMaximumWidth(self.VERSION_COMBO_MAX_WIDTH)
         self.version_combo.setFixedWidth(self.VERSION_COMBO_MIN_WIDTH)
         self.version_combo.currentIndexChanged.connect(self._selection_changed)
         self.status_label = Label(self.tr("Click to check for updates"), "secondary", self, word_wrap=True)
@@ -159,37 +165,63 @@ class UpdateCard(QWidget):
         top_bar.addWidget(self.check_button)
         top_bar.addWidget(self.update_button)
 
-        options_bar = Card(self, look="inset")
-        self.controls_layout = QHBoxLayout(options_bar)
-        self.controls_layout.setContentsMargins(14, 10, 14, 10)
+        self.update_progress = QProgressBar(self)
+        self.update_progress.setRange(0, 0)
+        self.update_progress.setTextVisible(False)
+        self.update_progress.setFixedHeight(4)
+        self.update_progress.hide()
+
+        self.options_bar = Card(self, look="inset")
+        self.version_picker = QWidget(self.options_bar)
+        picker_layout = QHBoxLayout(self.version_picker)
+        picker_layout.setContentsMargins(0, 0, 0, 0)
+        picker_layout.setSpacing(10)
+        picker_layout.addWidget(self.version_label)
+        picker_layout.addWidget(self.version_combo)
+
+        self.controls_layout = QHBoxLayout(self.options_bar)
+        self.controls_layout.setContentsMargins(14, 8, 14, 8)
         self.controls_layout.setSpacing(10)
-        self.controls_layout.addWidget(self.version_label)
-        self.controls_layout.addWidget(self.version_combo)
-        self.controls_layout.addStretch(1)
+        self.controls_layout.addWidget(self.version_picker)
+        self.controls_layout.addStretch(1)  # index 1: active when version picker is visible
         self.controls_layout.addWidget(self.test_version_label)
         self.controls_layout.addWidget(self.test_version_checkbox)
+        self.controls_layout.addStretch(0)  # index 4: active when version picker is hidden
         self._set_version_controls_visible(False)
 
         self.notes_card = Card(self, look="inset")
-        notes_scroll = QScrollArea(self.notes_card)
-        notes_scroll.setWidgetResizable(True)
-        notes_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        notes_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        notes_scroll.setMaximumHeight(220)
-        self.notes_edit = ChangeLogView("", notes_scroll)
-        notes_scroll.setWidget(self.notes_edit)
+        self.notes_toggle_button = Button(self.tr("Expand all"), variant="subtle", size="small", parent=self.notes_card)
+        self.notes_toggle_button.clicked.connect(self._toggle_notes_expanded)
+        self.notes_toggle_button.hide()
+        notes_header = QHBoxLayout()
+        notes_header.setContentsMargins(0, 0, 0, 0)
+        notes_header.setSpacing(8)
+        notes_header.addWidget(Label(self.tr("Release notes"), "section", self.notes_card))
+        notes_header.addStretch(1)
+        notes_header.addWidget(self.notes_toggle_button)
+
+        self.notes_scroll = QScrollArea(self.notes_card)
+        self.notes_scroll.setWidgetResizable(True)
+        self.notes_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.notes_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.notes_scroll.setMaximumHeight(self.NOTES_COLLAPSED_HEIGHT)
+        self.notes_edit = ChangeLogView("", self.notes_scroll)
+        self.notes_scroll.setWidget(self.notes_edit)
         from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
-        install_smooth_scroll(notes_scroll)
+        install_smooth_scroll(self.notes_scroll)
         notes_inner = QVBoxLayout(self.notes_card)
         notes_inner.setContentsMargins(14, 12, 14, 12)
-        notes_inner.addWidget(notes_scroll)
+        notes_inner.setSpacing(8)
+        notes_inner.addLayout(notes_header)
+        notes_inner.addWidget(self.notes_scroll)
         self.notes_pane = CollapsiblePane(self.notes_card, expanded=False, use_snapshot=True)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
         layout.addLayout(top_bar)
-        layout.addWidget(options_bar)
+        layout.addWidget(self.update_progress)
+        layout.addWidget(self.options_bar)
         layout.addWidget(self.notes_pane)
 
         self._versions_loaded.connect(self._apply_versions)
@@ -378,11 +410,58 @@ class UpdateCard(QWidget):
         self.version_combo.setFixedWidth(width)
 
     def _set_version_controls_visible(self, visible):
+        visible = bool(visible)
+        self.version_picker.setVisible(visible)
         self.version_label.setVisible(visible)
         self.version_combo.setVisible(visible)
+        self.controls_layout.setStretch(1, 1 if visible else 0)
+        self.controls_layout.setStretch(4, 0 if visible else 1)
+        self.controls_layout.setContentsMargins(14, 8 if visible else 6, 14, 8 if visible else 6)
+
+    def _measure_notes_height(self) -> int:
+        avail_w = max(200, self.notes_scroll.viewport().width() or (self.notes_card.width() - 28) or (self.width() - 28) or 480)
+        h = self.notes_edit.heightForWidth(avail_w) if self.notes_edit.hasHeightForWidth() else self.notes_edit.sizeHint().height()
+        return max(24, h + 4)
+
+    def _sync_notes_height(self) -> None:
+        text = self.notes_edit.toPlainText()
+        if not text:
+            self.notes_toggle_button.hide()
+            self.notes_scroll.setMinimumHeight(0)
+            self.notes_scroll.setMaximumHeight(self.NOTES_COLLAPSED_HEIGHT)
+            return
+        full_h = self._measure_notes_height()
+        overflows = full_h > self.NOTES_COLLAPSED_HEIGHT
+        if self._notes_expanded:
+            self.notes_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            self.notes_scroll.setMinimumHeight(full_h)
+            self.notes_scroll.setMaximumHeight(full_h)
+            self.notes_toggle_button.setText(self.tr("Collapse"))
+            self.notes_toggle_button.setVisible(overflows)
+        else:
+            self.notes_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded if overflows else Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            self.notes_scroll.setMinimumHeight(0)
+            self.notes_scroll.setMaximumHeight(self.NOTES_COLLAPSED_HEIGHT)
+            self.notes_toggle_button.setText(self.tr("Expand all"))
+            self.notes_toggle_button.setVisible(overflows)
+        if self.notes_pane.is_expanded():
+            self.notes_pane.setMinimumHeight(0)
+            self.notes_pane.setMaximumHeight(16777215)
+        self.notes_scroll.updateGeometry()
+        self.notes_pane.updateGeometry()
+
+    def _toggle_notes_expanded(self) -> None:
+        self._notes_expanded = not self._notes_expanded
+        self._sync_notes_height()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._sync_notes_height()
 
     def _set_notes(self, text):
+        self._notes_expanded = False
         self.notes_edit.setPlainText(text)
+        self._sync_notes_height()
         self.notes_pane.set_expanded(bool(text), animate=self.isVisible())
 
     def _set_check_loading(self, loading):
@@ -405,8 +484,11 @@ class UpdateCard(QWidget):
 
     def _set_busy(self, busy, checking=False, refresh_selection=True):
         self._busy = busy
+        self._checking = bool(busy and checking)
         self.check_button.setEnabled(not busy)
-        self._set_check_loading(busy and checking)
+        # Keep the spinner visible during both update checking and downloading/applying.
+        self._set_check_loading(busy)
+        self.update_progress.setVisible(busy and not checking)
         self.test_version_checkbox.setEnabled(not busy)
         self.version_combo.setEnabled(not busy)
         if busy:

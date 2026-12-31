@@ -2,7 +2,7 @@ import os
 import re
 import time
 
-from PySide6.QtCore import QFileSystemWatcher, QUrl, Signal, QCoreApplication
+from PySide6.QtCore import QFileSystemWatcher, QPointF, QUrl, Signal, QCoreApplication
 from PySide6.QtCore import Qt, QSize, QRect
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence, QPainter, QTextCursor
 from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu,
@@ -16,7 +16,7 @@ from ok.ui.qt.kit.feedback import show_toast
 from ok.ui.qt.kit.icons import icon
 from ok.ui.qt.kit.inputs import ComboBox, NumberBox
 from ok.ui.qt.kit.labels import Label
-from ok.ui.qt.kit.theme import theme
+from ok.ui.qt.kit.theme import set_style_property, theme
 from ok.ui.qt.tasks.PythonHighlighter import PythonHighlighter
 from ok.ui.qt.tasks.TemplateFactory import TemplateFactory, get_templates, filter_templates
 from ok.util.explorer import reveal_in_explorer
@@ -155,6 +155,37 @@ class CodeEditor(QPlainTextEdit):
         self.line_number_area.update()
 
 
+class _SaveButton(Button):
+    """Top-bar Save button showing a subtle accent dot when there are unsaved changes."""
+
+    def __init__(self, text: str, parent=None):
+        super().__init__(text, "save", "secondary", parent=parent)
+        self._dirty = False
+
+    def is_dirty(self) -> bool:
+        return self._dirty
+
+    def set_dirty(self, dirty: bool) -> None:
+        dirty = bool(dirty)
+        if dirty == self._dirty:
+            return
+        self._dirty = dirty
+        set_style_property(self, "dirty", dirty)
+        self.set_variant("tonal" if dirty else "secondary")
+        self.setToolTip(self.tr("Save (unsaved changes)") if dirty else self.tr("Save"))
+        self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if not self._dirty or not self.isEnabled():
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(theme.accent())
+        painter.drawEllipse(QPointF(self.width() - 8.5, 8.5), 3.25, 3.25)
+
+
 def _form_row(dialog, label, widget):
     dialog.body.addWidget(Label(label, "strong", dialog.panel))
     dialog.body.addWidget(widget)
@@ -253,6 +284,10 @@ class EditTaskTab(QWidget):
     def _set_file_actions(self, has_file):
         self.save_action.setVisible(has_file)
         self.delete_action.setVisible(has_file)
+        if hasattr(self, 'save_button'):
+            self.save_button.setEnabled(has_file)
+            if not has_file:
+                self.save_button.set_dirty(False)
 
     # --- layout -------------------------------------------------------------------
 
@@ -321,7 +356,7 @@ class EditTaskTab(QWidget):
 
         # File menu: save, create, copy, delete, export and import.
         self.menu = QMenu(self)
-        self.save_action = self._menu_action("Save", "check", self.save_code, QKeySequence.Save)
+        self.save_action = self._menu_action("Save", "save", self.save_code, QKeySequence.Save)
         self.create_action = self._menu_action("Create Task", "plus", self.create_task)
         self.copy_action = self._menu_action("Copy Task", "layers", self.copy_task)
         self.delete_action = self._menu_action("Delete Task", "trash", self.delete_task)
@@ -352,6 +387,10 @@ class EditTaskTab(QWidget):
         self.record_button = Button(self.tr("Record"), "camera")
         self.record_button.clicked.connect(self.toggle_record)
         self.tools_layout.addWidget(self.record_button)
+
+        self.save_button = _SaveButton(self.tr("Save"), self)
+        self.save_button.clicked.connect(self.save_code)
+        self.tools_layout.addWidget(self.save_button)
 
         self.run_button = Button(self.tr("Run"), "play", "primary")
         self.run_button.clicked.connect(self.run_task)
@@ -447,9 +486,14 @@ class EditTaskTab(QWidget):
     def _update_file_label(self, *_args):
         if not self.python_file:
             self.file_label.setText("")
+            if hasattr(self, 'save_button'):
+                self.save_button.set_dirty(False)
             return
-        modified = "  ●" if self.editor.document().isModified() else ""
+        dirty = self.editor.document().isModified()
+        modified = "  ●" if dirty else ""
         self.file_label.setText(f"{self.python_file}{modified}")
+        if hasattr(self, 'save_button'):
+            self.save_button.set_dirty(dirty)
 
     def _update_error_display(self):
         if self.python_file and self.python_file in og.task_manager.task_errors:
@@ -666,9 +710,8 @@ class EditTaskTab(QWidget):
                     self._record_loop_count = loop_count
 
                 hwnd_name = og.device_manager.get_hwnd_name()
-                from ok.ui.qt.util.Alert import alert_info
                 alert_msg = self.tr("Recording will start when window '{hwnd_name}' becomes active.")
-                alert_info(alert_msg.replace("{hwnd_name}", hwnd_name))
+                self._info(alert_msg.replace("{hwnd_name}", hwnd_name))
 
                 recorder.start(hwnd_name)
                 self._set_recording(True)
@@ -695,6 +738,12 @@ class EditTaskTab(QWidget):
 
     def _success(self, message):
         show_toast(self, message, tone="success")
+
+    def _error(self, message):
+        show_toast(self, message, self.tr("Error"), tone="danger", duration=6000)
+
+    def _info(self, message):
+        show_toast(self, message, tone="neutral", duration=5000)
 
     def save_code(self, silent=False, on_reloaded=None):
         code = self.editor.toPlainText()
@@ -732,8 +781,7 @@ class EditTaskTab(QWidget):
                     on_reloaded()
                 return True
             except Exception as e:
-                from ok.ui.qt.util.Alert import alert_error
-                alert_error(f"{self.tr('Failed to save')}: {e}")
+                self._error(f"{self.tr('Failed to save')}: {e}")
                 return False
         return False
 
@@ -743,8 +791,7 @@ class EditTaskTab(QWidget):
         except Exception as error:
             if path == self.python_file:
                 self._update_error_display()
-            from ok.ui.qt.util.Alert import alert_error
-            alert_error(str(error))
+            self._error(str(error))
             return
         if path != self.python_file:
             return
@@ -777,8 +824,7 @@ class EditTaskTab(QWidget):
                 self.editor.document().setModified(False)
                 self.refresh_dropdown()
             except Exception as e:
-                from ok.ui.qt.util.Alert import alert_error
-                alert_error(self.tr("Error deleting task: {error}").format(error=e))
+                self._error(self.tr("Error deleting task: {error}").format(error=e))
 
     def on_item_expanded_collapsed(self, item):
         self._last_toggled_time = time.time()
@@ -820,8 +866,6 @@ class EditTaskTab(QWidget):
             self.editor.setFocus()
 
     def create_task(self):
-        from ok.ui.qt.util.Alert import alert_error
-
         dialog = Dialog(self, self.tr('Create Task'), ok_text=self.tr('Confirm'), cancel_text=self.tr('Cancel'))
         class_name_input = QLineEdit(dialog.panel)
         class_name_input.setPlaceholderText("MyTask")
@@ -841,10 +885,10 @@ class EditTaskTab(QWidget):
             return
 
         if not class_name or not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', class_name):
-            alert_error(self.tr("Invalid Class Name. Must be English characters only."))
+            self._error(self.tr("Invalid Class Name. Must be English characters only."))
             return
         if not task_name:
-            alert_error(self.tr("Task Name is required."))
+            self._error(self.tr("Task Name is required."))
             return
 
         base_class = "BaseTask"  # Defaulting to BaseTask for custom tasks
@@ -863,7 +907,7 @@ class {class_name}({base_class}):
 """
         file_path = os.path.join(og.task_manager.task_folder, f"{class_name}.py")
         if os.path.exists(file_path):
-            alert_error(self.tr("Task file already exists."))
+            self._error(self.tr("Task file already exists."))
             return
 
         try:
@@ -880,10 +924,9 @@ class {class_name}({base_class}):
             og.task_manager.load_single_user_task(file_path)
             self._success(self.tr("Task created successfully."))
         except Exception as e:
-            alert_error(self.tr("Error creating task: {error}").format(error=e))
+            self._error(self.tr("Error creating task: {error}").format(error=e))
 
     def copy_task(self):
-        from ok.ui.qt.util.Alert import alert_error
         import inspect
 
         tasks = []
@@ -919,14 +962,14 @@ class {class_name}({base_class}):
                 python_file = None
 
         if not python_file or not os.path.exists(python_file):
-            alert_error(self.tr("Could not find source file for {}").format(selected_task.__class__.__name__))
+            self._error(self.tr("Could not find source file for {}").format(selected_task.__class__.__name__))
             return
 
         try:
             with open(python_file, "r", encoding="utf-8") as f:
                 source_code = f.read()
         except Exception as e:
-            alert_error(self.tr("Failed to read source file: {}").format(e))
+            self._error(self.tr("Failed to read source file: {}").format(e))
             return
 
         new_source = re.sub(
@@ -959,15 +1002,14 @@ class {class_name}({base_class}):
             og.task_manager.load_single_user_task(target_path)
             self._success(self.tr("Task copied successfully."))
         except Exception as e:
-            alert_error(self.tr("Error copying task: {error}").format(error=e))
+            self._error(self.tr("Error copying task: {error}").format(error=e))
 
     def show_export_dialog(self):
-        from ok.ui.qt.util.Alert import alert_error
         from ok.ui.qt.tasks.ScriptPackager import get_task_files, load_manifest, export_script, validate_filename
 
         task_files = get_task_files()
         if not task_files:
-            alert_error(self.tr("No tasks to export."))
+            self._error(self.tr("No tasks to export."))
             return
 
         manifest = load_manifest()
@@ -1020,15 +1062,15 @@ class {class_name}({base_class}):
             return
 
         if not validate_filename(file_name):
-            alert_error(self.tr('Invalid file name. Use English letters, numbers, underscores, hyphens only.'))
+            self._error(self.tr('Invalid file name. Use English letters, numbers, underscores, hyphens only.'))
             return
 
         if not script_name:
-            alert_error(self.tr('Script name is required.'))
+            self._error(self.tr('Script name is required.'))
             return
 
         if not selected:
-            alert_error(self.tr('Please select at least one task to export.'))
+            self._error(self.tr('Please select at least one task to export.'))
             return
 
         success, message, output_path = export_script(selected, file_name, script_name, version)
@@ -1036,7 +1078,7 @@ class {class_name}({base_class}):
             self._success(self.tr('Script exported successfully to Downloads folder.'))
             reveal_in_explorer(output_path)
         else:
-            alert_error(f"{self.tr('Export failed')}: {message}")
+            self._error(f"{self.tr('Export failed')}: {message}")
 
     def show_import_dialog(self):
 
@@ -1056,7 +1098,6 @@ class {class_name}({base_class}):
             self._do_import(file_path)
 
     def _do_import(self, file_path):
-        from ok.ui.qt.util.Alert import alert_error
         from ok.core.plugin_staging import install_or_stage_plugin
         try:
             result = install_or_stage_plugin(file_path)
@@ -1067,4 +1108,4 @@ class {class_name}({base_class}):
             if not result['restart_required']:
                 og.task_manager.load_import_folder(result['folder'])
         except Exception as error:
-            alert_error(f"{self.tr('Import failed')}: {error}")
+            self._error(f"{self.tr('Import failed')}: {error}")

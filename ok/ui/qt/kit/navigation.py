@@ -1,5 +1,5 @@
 from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QImage, QLinearGradient, QPainter, QPixmap
+from PySide6.QtGui import QColor, QIcon, QImage, QLinearGradient, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
                                QSizePolicy, QVBoxLayout, QWidget)
 
@@ -7,11 +7,12 @@ from ok.ui.qt.kit.icons import icon as kit_icon, is_single_color, tinted_icon
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.motion import SlidingIndicator, paint_rounded
 from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
-from ok.ui.qt.kit.spring import SPRING_MICRO, SPRING_SNAPPY, Spring
+from ok.ui.qt.kit.spring import SPRING_MICRO, SPRING_SNAPPY, RectSpring, Spring, should_skip_motion
 from ok.ui.qt.kit.theme import set_style_property, theme
 
 _GEOMETRY_EVENTS = (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.Hide)
 ICON_FILL_EDGE = 0.35
+HIT_PADDING = 9
 
 
 def _prepare_blend_image(pixmap: QPixmap) -> QImage:
@@ -74,6 +75,7 @@ class NavItem(QPushButton):
         self.key = key
         self._press_p = 0.0
         self._last_sink = 0
+        self._keyboard_focus = False
         self._set_source(icon)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -123,10 +125,57 @@ class NavItem(QPushButton):
             self.layout().setContentsMargins(ICON_LEFT, sink, 12, 0)
         self.update()
 
+    def hitButton(self, pos) -> bool:
+        return self.rect().adjusted(-HIT_PADDING, -HIT_PADDING, HIT_PADDING, HIT_PADDING).contains(pos)
+
+    def mousePressEvent(self, event) -> None:
+        if self._keyboard_focus:
+            self._keyboard_focus = False
+            self.update()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            self._press_spring.set_target(1.0 if self.hitButton(event.position().toPoint()) else 0.0)
+        super().mouseMoveEvent(event)
+
     def leaveEvent(self, event) -> None:
         super().leaveEvent(event)
         if not self.isDown():
             self._press_spring.set_target(0.0)
+
+    def focusInEvent(self, event) -> None:
+        self._keyboard_focus = event.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason)
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event) -> None:
+        self._keyboard_focus = False
+        super().focusOutEvent(event)
+        self.update()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.EnabledChange and not self.isEnabled():
+            self._keyboard_focus = False
+            self._press_spring.snap(0.0)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        show_focus = self.hasFocus() and self.focusPolicy() != Qt.FocusPolicy.NoFocus and self._keyboard_focus
+        if (not self.isEnabled() or self._press_p <= 0.01) and not show_focus:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        if self.isEnabled() and self._press_p > 0.01:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(0, 0, 0, round((36 if theme.is_dark() else 18) * self._press_p)))
+            painter.drawRoundedRect(rect, 9.0, 9.0)
+        if show_focus:
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(theme.accent(), 1.5))
+            painter.drawRoundedRect(rect.adjusted(0.75, 0.75, -0.75, -0.75), 8.25, 8.25)
 
     def text(self) -> str:
         return self.text_label.text()
@@ -232,6 +281,13 @@ class NavigationView(QWidget):
         self._group.setExclusive(True)
         self._group.buttonClicked.connect(lambda button: self.current_changed.emit(button.key))
         self._indicator = SlidingIndicator(self, self._indicator_rect, NAV_INDICATOR_DURATION)
+        self._compact_glide = RectSpring(
+            SPRING_SNAPPY,
+            on_update=lambda _rect: self._update_indicator_region(),
+            on_rest=self._on_compact_glide_rest,
+            owner=self,
+        )
+        self._last_indicator_rect: QRectF | None = None
         self._group.buttonToggled.connect(self._on_item_toggled)
         theme.changed.connect(self.update)
 
@@ -372,7 +428,9 @@ class NavigationView(QWidget):
             return
         self._group.removeButton(item)
         if self._indicator.item() is item:
+            self._compact_glide.clear()
             self._indicator.set_item(self._group.checkedButton(), animate=False)
+            self._update_indicator_region()
         container = item.parentWidget()
         item.setParent(None)
         item.deleteLater()
@@ -412,7 +470,7 @@ class NavigationView(QWidget):
         """
         if compact == self._compact:
             return
-        prev_rect = self._indicator.rect()
+        prev_rect = self._active_indicator_rect()
         self._compact = compact
         self.collapse_button.setText(self.tr("Expand") if compact else self.tr("Collapse"))
         target = COMPACT_WIDTH if compact else EXPANDED_WIDTH
@@ -424,20 +482,59 @@ class NavigationView(QWidget):
         self._sync_brand_compact()
 
         checked = self._group.checkedButton()
-        if checked is not None and animate and self.isVisible() and prev_rect is not None:
-            self._indicator._spring.snap(prev_rect)
-            new_target = self._indicator_rect(checked)
-            self._indicator._spring.set_target(new_target, animate=True)
+        if checked is not None and animate and self.isVisible() and prev_rect is not None and not should_skip_motion(self):
+            animate_from = getattr(self._indicator, "animate_from", None)
+            if callable(animate_from):
+                self._compact_glide.clear()
+                animate_from(prev_rect, checked)
+            else:
+                self._compact_glide.snap(prev_rect)
+                self._compact_glide.set_target(self._indicator_rect(checked), animate=True)
+        else:
+            self._compact_glide.clear()
         self.update()
         self.compact_changed.emit(compact)
 
     # --- selection highlight ---------------------------------------------------
 
+    def _active_indicator_rect(self) -> QRectF | None:
+        if self._compact_glide.is_running():
+            return self._compact_glide.rect()
+        return self._indicator.rect()
+
+    def _on_compact_glide_rest(self) -> None:
+        self._compact_glide.clear()
+        self._update_indicator_region()
+
+    def _indicator_clip(self) -> QRectF:
+        viewport = self._scroll.viewport()
+        top = viewport.mapTo(self, QPoint(0, 0)).y()
+        item = self._indicator.item()
+        if self._indicator.is_animating() or self._compact_glide.is_running() or (item is not None and item.parentWidget() is self):
+            return QRectF(0, top, self.width(), self.height() - top)
+        return QRectF(0, top, self.width(), viewport.height())
+
+    def _update_indicator_region(self) -> None:
+        clip = self._indicator_clip()
+        cur = self._active_indicator_rect()
+        cur_vis = cur.intersected(clip) if cur is not None else QRectF()
+        prev_vis = self._last_indicator_rect if self._last_indicator_rect is not None else QRectF()
+        dirty = QRectF()
+        for r in (prev_vis, cur_vis):
+            if not r.isEmpty():
+                dirty = r if dirty.isEmpty() else dirty.united(r)
+        if not dirty.isEmpty():
+            self.update(dirty.adjusted(-4, -4, 4, 4).toAlignedRect())
+
     def _on_scroll(self, *_args) -> None:
-        self.update()
+        item = self._indicator.item()
+        if item is None or item.parentWidget() is self:
+            return
+        self._update_indicator_region()
 
     def _on_item_toggled(self, button, checked: bool) -> None:
         if checked:
+            self._compact_glide.clear()
             self._indicator.set_item(button)
 
     def _indicator_rect(self, item) -> QRectF:
@@ -447,24 +544,20 @@ class NavigationView(QWidget):
         if event.type() in _GEOMETRY_EVENTS:
             cur = self._indicator.item()
             if cur is not None and (watched is cur or watched is cur.parentWidget()):
-                self.update()
+                self._update_indicator_region()
         return super().eventFilter(watched, event)
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
-        rect = self._indicator.rect()
+        rect = self._active_indicator_rect()
         if rect is None:
+            self._last_indicator_rect = None
             return
-        viewport = self._scroll.viewport()
-        top = viewport.mapTo(self, QPoint(0, 0)).y()
-        item = self._indicator.item()
-        if self._indicator.is_animating() or item.parentWidget() is self:
-            clip = QRectF(0, top, self.width(), self.height() - top)
-        else:
-            clip = QRectF(0, top, self.width(), viewport.height())
-        rect = rect.intersected(clip)
+        rect = rect.intersected(self._indicator_clip())
         if rect.isEmpty():
+            self._last_indicator_rect = None
             return
+        self._last_indicator_rect = QRectF(rect)
         accent = theme.color("accent")
         dark = theme.is_dark()
         fill = QColor(accent)

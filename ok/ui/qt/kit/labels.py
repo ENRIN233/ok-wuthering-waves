@@ -7,6 +7,17 @@ _TABULAR_ROLES = {"metric", "mono", "kbd", "chip"}
 _TNUM_TAG = QFont.Tag("tnum") if hasattr(QFont, "Tag") else None
 
 
+def apply_tabular(widget) -> None:
+    """Enable OpenType ``tnum`` tabular figures on ``widget``'s font."""
+
+    if widget is None or _TNUM_TAG is None:
+        return
+    font = QFont(widget.font())
+    if hasattr(font, "setFeature"):
+        font.setFeature(_TNUM_TAG, 1)
+        widget.setFont(font)
+
+
 class Label(QLabel):
     """A QLabel whose typography and optical metrics come from its ``role``.
 
@@ -35,14 +46,11 @@ class Label(QLabel):
     def _sync_tabular_font(self) -> None:
         if not self._tabular or _TNUM_TAG is None or self._applying_tnum:
             return
-        font = QFont(self.font())
-        if hasattr(font, "setFeature"):
-            self._applying_tnum = True
-            try:
-                font.setFeature(_TNUM_TAG, 1)
-                self.setFont(font)
-            finally:
-                self._applying_tnum = False
+        self._applying_tnum = True
+        try:
+            apply_tabular(self)
+        finally:
+            self._applying_tnum = False
 
     def event(self, event) -> bool:
         handled = super().event(event)

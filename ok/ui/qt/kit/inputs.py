@@ -5,8 +5,10 @@ styled by the kit stylesheet and are used directly. This module adds the
 inputs that need structure beyond a stylesheet.
 """
 
+import time
+
 import shiboken6
-from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt, Signal
 from PySide6.QtGui import QFont, QPainter, QPalette
 from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QListView, QSpinBox,
                                QStyle, QStyledItemDelegate, QStyleOptionComboBox,
@@ -14,11 +16,17 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFrame, 
 
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.spring import SPRING_SNAPPY, Spring, should_skip_motion
-from ok.ui.qt.kit.theme import theme
+from ok.ui.qt.kit.surface import paint_ambient_shadow
+from ok.ui.qt.kit.theme import set_style_property, theme
 
 POPUP_ANIMATION_DURATION = 160
+POPUP_FADE_DURATION = 120
+POPUP_SLIDE_DISTANCE = 10
 POPUP_GAP = 2
 POPUP_SCREEN_WIDTH_INSET = 100
+_SHADOW_PAD_X = 12
+_SHADOW_PAD_T = 12
+_SHADOW_PAD_B = 14
 
 
 class _FocusedWheelFilter(QObject):
@@ -85,16 +93,63 @@ class _ComboItemDelegate(QStyledItemDelegate):
             painter.restore()
 
 
+class _ComboPopupShadow(QWidget):
+    """Mouse-transparent underlay inside the combo popup painting a cached 9-slice ambient shadow."""
+
+    def __init__(self, popup: QWidget, view: QWidget, radius: float = 8.0):
+        super().__init__(popup)
+        self._popup = popup
+        self._view = view
+        self._radius = radius
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.show()
+        self.stackUnder(view)
+
+    def sync(self) -> None:
+        if not shiboken6.isValid(self._popup) or not shiboken6.isValid(self._view):
+            return
+        geo = self._popup.rect()
+        if self.geometry() != geo:
+            self.setGeometry(geo)
+        self.stackUnder(self._view)
+        if self._view.isVisible():
+            if not self.isVisible():
+                self.show()
+            self.update()
+        else:
+            self.hide()
+
+    def paintEvent(self, _event) -> None:
+        if not shiboken6.isValid(self._view) or not self._view.isVisible():
+            return
+        card_rect = QRectF(self._view.geometry())
+        if card_rect.width() <= 2.0 or card_rect.height() <= 2.0:
+            return
+        painter = QPainter(self)
+        paint_ambient_shadow(
+            painter,
+            card_rect,
+            self._radius,
+            spread=10,
+            alpha=88 if theme.is_dark() else 42,
+            opacity=1.0,
+            y_offset=3.0,
+        )
+
+
 class ComboBox(QComboBox):
     """A combo box whose popup items can be styled (rounded, padded rows)."""
 
     def __init__(self, items=None, parent=None):
         super().__init__(parent)
         require_focus_for_wheel(self)
-        self._reveal_pending = False
         self._configured_popup = None
+        self._popup_shadow = None
         self._popup_rest_position = None
         self._popup_start_offset = 0.0
+        self._popup_fade_start = None
+        self._last_popup_opacity = 1.0
         self._popup_spring = Spring(
             1.0,
             SPRING_SNAPPY,
@@ -131,6 +186,11 @@ class ComboBox(QComboBox):
         if popup.windowFlags() != flags:
             popup.setWindowFlags(flags)
         popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        if popup.layout() is not None:
+            popup.layout().setContentsMargins(_SHADOW_PAD_X, _SHADOW_PAD_T, _SHADOW_PAD_X, _SHADOW_PAD_B)
+        if self._popup_shadow is not None and shiboken6.isValid(self._popup_shadow):
+            self._popup_shadow.deleteLater()
+        self._popup_shadow = _ComboPopupShadow(popup, view, radius=8.0)
         popup.installEventFilter(self)
         self._configured_popup = popup
 
@@ -143,16 +203,17 @@ class ComboBox(QComboBox):
 
         effect = Qt.UIEffect.UI_AnimateCombo
         effect_enabled = QApplication.isEffectEnabled(effect)
+        # Decoupled from Windows UI_AnimateCombo; follows only kit motion policy.
         animate = (
-            effect_enabled
-            and self.count() > 0
+            self.count() > 0
             and self.isVisible()
             and not should_skip_motion(self)
         )
         if animate:
-            # Keep the window invisible during ShowWindow so stale backing-store
-            # pixels at y=0 cannot flash before the slide animation starts.
+            # Keep the window near-transparent during ShowWindow so stale backing-store
+            # pixels cannot flash before the slide + 120ms opacity ramp starts.
             popup.setWindowOpacity(0.0)
+            self._last_popup_opacity = 0.0
         # Bypass Qt's QRollEffect: it uses a temporary window and flashes on handoff.
         if effect_enabled:
             QApplication.setEffectEnabled(effect, False)
@@ -169,26 +230,34 @@ class ComboBox(QComboBox):
             if animate and self._popup_rest_position is None:
                 # No slide running (not shown, overlapping, or an exception): never leave it transparent.
                 popup.setWindowOpacity(1.0)
+                self._last_popup_opacity = 1.0
 
     def _adjust_popup_geometry(self, view, popup) -> None:
         scr = self.screen() or QApplication.primaryScreen()
         if scr is None:
             return
         screen = scr.availableGeometry()
+        pad_l = pad_t = pad_r = pad_b = 0
+        layout = popup.layout()
+        if layout is not None:
+            m = layout.contentsMargins()
+            pad_l, pad_t, pad_r, pad_b = m.left(), m.top(), m.right(), m.bottom()
         margins = popup.width() - view.viewport().width()
         content_width = view.sizeHintForColumn(self.modelColumn())
-        width_limit = max(1, screen.width() - POPUP_SCREEN_WIDTH_INSET)
-        width = min(width_limit, max(self.width(), content_width + margins))
+        width_limit = max(1, min(screen.width(), screen.width() - POPUP_SCREEN_WIDTH_INSET + pad_l + pad_r))
+        width = min(width_limit, max(self.width() + pad_l + pad_r, content_width + margins))
         anchor = self.rect().translated(self.mapToGlobal(QPoint()))
-        x = anchor.left() + (anchor.width() - width) // 2
-        x = max(screen.left(), min(x, screen.right() - width + 1))
-        # Keep Qt's chosen side and height. Use the gap that fits on that side.
+        x = anchor.left() + (anchor.width() - (width - pad_l - pad_r)) // 2 - pad_l
+        x = max(screen.left() - pad_l, min(x, screen.right() - width + 1 + pad_r))
+        # Keep Qt's chosen side and height. Align the visible view edge with POPUP_GAP.
         y = popup.y()
-        if popup.geometry().top() >= anchor.bottom():
-            y = min(anchor.bottom() + 1 + POPUP_GAP, screen.bottom() - popup.height() + 1)
-        elif popup.geometry().bottom() <= anchor.top():
-            y = max(anchor.top() - popup.height() - POPUP_GAP, screen.top())
+        if popup.geometry().top() + pad_t >= anchor.bottom():
+            y = min(anchor.bottom() + 1 + POPUP_GAP - pad_t, screen.bottom() - popup.height() + 1 + pad_b)
+        elif popup.geometry().bottom() - pad_b <= anchor.top():
+            y = max(anchor.top() - popup.height() - POPUP_GAP + pad_b, screen.top() - pad_t)
         popup.setGeometry(x, y, width, popup.height())
+        if self._popup_shadow is not None and shiboken6.isValid(self._popup_shadow):
+            self._popup_shadow.sync()
 
     def _label_option(self) -> QStyleOptionComboBox:
         option = QStyleOptionComboBox()
@@ -222,11 +291,11 @@ class ComboBox(QComboBox):
 
     def _animate_popup(self, view, popup) -> None:
         combo_top = self.mapToGlobal(QPoint(0, 0)).y()
-        popup_center_y = popup.y() + popup.height() / 2
-        if popup_center_y >= combo_top + self.height():
-            offset = -view.height()
-        elif popup_center_y <= combo_top:
-            offset = view.height()
+        view_center_y = popup.y() + view.y() + view.height() / 2
+        if view_center_y >= combo_top + self.height():
+            offset = -POPUP_SLIDE_DISTANCE
+        elif view_center_y <= combo_top:
+            offset = POPUP_SLIDE_DISTANCE
         else:
             # The style centered the popup over the combo; there is no side to slide in from.
             return
@@ -234,10 +303,13 @@ class ComboBox(QComboBox):
         start = rest + QPoint(0, offset)
         self._popup_rest_position = rest
         self._popup_start_offset = float(offset)
+        self._popup_fade_start = time.perf_counter()
+        self._last_popup_opacity = 0.004
         if popup.layout() is not None:
             popup.layout().setEnabled(False)
         view.move(start)
-        self._reveal_pending = True
+        if self._popup_shadow is not None and shiboken6.isValid(self._popup_shadow):
+            self._popup_shadow.sync()
         popup.setWindowOpacity(0.004)
         self._popup_spring.snap(0.0, notify=False)
         self._popup_spring.set_target(1.0)
@@ -248,35 +320,43 @@ class ComboBox(QComboBox):
         if rest is None or view is None or not view.window().isVisible():
             self._finish_popup_animation()
             return
+        popup = view.window()
         dy = round(self._popup_start_offset * (1.0 - float(progress)))
         view.move(rest.x(), rest.y() + dy)
-
-    def _reveal_popup(self) -> None:
-        # Runs once after the first paint; _finish_popup_animation is the fallback.
-        if self._popup_rest_position is not None:
-            self.view().window().setWindowOpacity(1.0)
+        if self._popup_shadow is not None and shiboken6.isValid(self._popup_shadow):
+            self._popup_shadow.sync()
+        if self._popup_fade_start is not None:
+            elapsed = time.perf_counter() - self._popup_fade_start
+            t = min(1.0, max(0.0, elapsed / (POPUP_FADE_DURATION / 1000.0)))
+            opacity = max(0.004, min(1.0, t * (2.0 - t)))
+            if abs(opacity - self._last_popup_opacity) > 0.002 or opacity >= 1.0:
+                self._last_popup_opacity = opacity
+                popup.setWindowOpacity(opacity)
 
     def _finish_popup_animation(self) -> None:
         rest = self._popup_rest_position
         if rest is None:
             return
         self._popup_rest_position = None
-        self._reveal_pending = False
+        self._popup_fade_start = None
+        self._last_popup_opacity = 1.0
         self._popup_spring.stop()
         view = self.view()
         popup = view.window()
         view.move(rest)
         if popup.layout() is not None:
             popup.layout().setEnabled(True)
+        if self._popup_shadow is not None and shiboken6.isValid(self._popup_shadow):
+            self._popup_shadow.sync()
         popup.setWindowOpacity(1.0)
 
     def eventFilter(self, obj, event) -> bool:
         view = self.view()
         if view is not None and obj is view.window():
             event_type = event.type()
-            if event_type == QEvent.Type.Paint and self._reveal_pending:
-                self._reveal_pending = False
-                QTimer.singleShot(0, self, self._reveal_popup)
+            if event_type in (QEvent.Type.Show, QEvent.Type.Resize):
+                if self._popup_shadow is not None and shiboken6.isValid(self._popup_shadow):
+                    self._popup_shadow.sync()
             elif event_type == QEvent.Type.Hide:
                 self._finish_popup_animation()
         return super().eventFilter(obj, event)
@@ -302,10 +382,8 @@ class NumberBox(QFrame):
         self._spin.setSingleStep(step)
         self._spin.setValue(value)
         self._spin.setKeyboardTracking(False)
-        if hasattr(QFont, "Tag") and hasattr(self._spin.font(), "setFeature"):
-            sf = QFont(self._spin.font())
-            sf.setFeature(QFont.Tag("tnum"), 1)
-            self._spin.setFont(sf)
+        self._applying_tnum = False
+        self._ensure_tabular_font()
         self._spin.installEventFilter(self)
         require_focus_for_wheel(self._spin)
 
@@ -356,13 +434,40 @@ class NumberBox(QFrame):
         self.minus_button.setEnabled(self.isEnabled() and value > self._spin.minimum())
         self.plus_button.setEnabled(self.isEnabled() and value < self._spin.maximum())
 
+    def _ensure_tabular_font(self) -> None:
+        if self._applying_tnum or not hasattr(QFont, "Tag"):
+            return
+        tag = QFont.Tag("tnum")
+        targets = [self._spin]
+        line_edit = self._spin.lineEdit() if hasattr(self._spin, "lineEdit") else None
+        if line_edit is not None:
+            targets.append(line_edit)
+        self._applying_tnum = True
+        try:
+            for widget in targets:
+                current = widget.font()
+                if not hasattr(current, "setFeature"):
+                    continue
+                if hasattr(current, "isFeatureSet") and current.isFeatureSet(tag) and current.featureValue(tag) == 1:
+                    continue
+                updated = QFont(current)
+                updated.setFeature(tag, 1)
+                widget.setFont(updated)
+        finally:
+            self._applying_tnum = False
+
     def eventFilter(self, obj, event) -> bool:
-        if obj is self._spin and event.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
-            from ok.ui.qt.kit.theme import set_style_property
-            set_style_property(self, "focused", event.type() == QEvent.Type.FocusIn)
+        if obj is self._spin:
+            etype = event.type()
+            if etype in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
+                set_style_property(self, "focused", etype == QEvent.Type.FocusIn)
+            elif etype in (QEvent.Type.FontChange, QEvent.Type.StyleChange, QEvent.Type.Polish):
+                self._ensure_tabular_font()
         return super().eventFilter(obj, event)
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
         if event.type() == event.Type.EnabledChange:
             self._sync_buttons()
+        elif event.type() in (event.Type.FontChange, event.Type.StyleChange):
+            self._ensure_tabular_font()

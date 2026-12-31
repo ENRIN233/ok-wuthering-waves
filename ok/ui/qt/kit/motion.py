@@ -12,7 +12,7 @@ import time
 import weakref
 
 import shiboken6
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import QAbstractScrollArea, QFrame, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 
@@ -222,12 +222,41 @@ def _spec_for_duration(duration_ms: int, default: SpringSpec = SPRING_FLUID) -> 
                       epsilon=default.epsilon, velocity_epsilon=default.velocity_epsilon)
 
 
+_INDICATOR_SYNC_EVENTS = (
+    QEvent.Type.Move,
+    QEvent.Type.Resize,
+    QEvent.Type.Show,
+    QEvent.Type.Hide,
+    QEvent.Type.LayoutRequest,
+    QEvent.Type.ParentChange,
+)
+
+
+class _IndicatorSyncFilter(QObject):
+    """Forwards geometry/layout events from host, item, and ancestors to ``SlidingIndicator``."""
+
+    def __init__(self, indicator: "SlidingIndicator", host: QWidget):
+        super().__init__(host)
+        self._indicator_ref = weakref.ref(indicator)
+
+    def eventFilter(self, watched, event) -> bool:
+        etype = event.type()
+        if etype in _INDICATOR_SYNC_EVENTS:
+            indicator = self._indicator_ref()
+            if indicator is not None:
+                if etype == QEvent.Type.ParentChange:
+                    indicator._sync_watches()
+                indicator._sync_target()
+        return False
+
+
 class SlidingIndicator:
     """Tracks the selected item of ``host`` with a velocity-continuous 2D spring.
 
     Interrupting a selection mid-flight redirects the indicator smoothly from
     its current rect and velocity, adding a subtle directional velocity stretch
-    along the axis of motion.
+    along the axis of motion. Geometry tracking runs in event filters so
+    ``rect()`` stays strictly read-only during ``paintEvent``.
     """
 
     def __init__(self, host: QWidget, rect_for, duration: int = INDICATOR_DURATION):
@@ -236,6 +265,8 @@ class SlidingIndicator:
         self._item = None
         self._duration = duration
         self._last_painted: QRectF | None = None
+        self._watched: list[QObject] = []
+        self._sync_filter = _IndicatorSyncFilter(self, host)
         self._spring = RectSpring(
             _spec_for_duration(duration),
             on_update=self._on_spring_step,
@@ -246,12 +277,71 @@ class SlidingIndicator:
     def item(self):
         return self._item
 
+    def _sync_watches(self) -> None:
+        if not shiboken6.isValid(self._sync_filter):
+            return
+        old = self._watched
+        self._watched = []
+        for obj in old:
+            try:
+                if shiboken6.isValid(obj):
+                    obj.removeEventFilter(self._sync_filter)
+            except RuntimeError:
+                pass
+        item = self._item
+        if item is None or not shiboken6.isValid(self._host):
+            return
+        targets: list[QObject] = []
+        cur = item
+        while cur is not None and shiboken6.isValid(cur):
+            targets.append(cur)
+            if cur is self._host:
+                break
+            cur = cur.parentWidget()
+        if self._host not in targets:
+            targets.append(self._host)
+        for obj in targets:
+            try:
+                obj.installEventFilter(self._sync_filter)
+                self._watched.append(obj)
+            except RuntimeError:
+                pass
+
+    def _sync_target(self) -> None:
+        item = self._item
+        if item is None or not shiboken6.isValid(self._host):
+            return
+        target = self._safe_target(item)
+        if target is None:
+            if self._spring.is_initialized():
+                old_rect = self._last_painted or self._spring.rect()
+                self._spring.clear()
+                self._invalidate(old_rect, None)
+            return
+        if self._spring.is_running():
+            cur_target = self._spring._targets
+            if (abs(cur_target[0] - target.x()) > 1e-3
+                    or abs(cur_target[1] - target.y()) > 1e-3
+                    or abs(cur_target[2] - target.width()) > 1e-3
+                    or abs(cur_target[3] - target.height()) > 1e-3):
+                self._spring.set_target(target, animate=True)
+            return
+        current = self._spring.rect()
+        if (current is None
+                or abs(current.x() - target.x()) > 1e-3
+                or abs(current.y() - target.y()) > 1e-3
+                or abs(current.width() - target.width()) > 1e-3
+                or abs(current.height() - target.height()) > 1e-3):
+            self._spring.snap(target)
+            self._invalidate(self._last_painted or current, target)
+
     def set_item(self, item, animate: bool = True) -> None:
         """Move the indicator to ``item``; ``None`` hides it."""
         if item is self._item:
             return
         prev_rect = self.rect()
         self._item = item
+        self._sync_watches()
         if item is None:
             self._spring.clear()
             self._invalidate(prev_rect, None)
@@ -278,29 +368,28 @@ class SlidingIndicator:
             self._spring.snap(target)
         self._invalidate(prev_rect, self.rect())
 
-    def _safe_target(self, item) -> QRectF | None:
+    def _safe_target(self, item, *, clear_on_error: bool = True) -> QRectF | None:
         try:
             if not shiboken6.isValid(item) or not item.isVisibleTo(self._host):
                 return None
             raw = self._rect_for(item)
         except RuntimeError:
-            self._item = None
+            if clear_on_error:
+                self._item = None
+                self._sync_watches()
             return None
         return QRectF(raw) if raw is not None else None
 
     def rect(self) -> QRectF | None:
-        """The indicator's current rect in host coordinates (with subtle velocity stretch), or ``None``."""
+        """The indicator's current rect in host coordinates (read-only, with velocity stretch), or ``None``."""
         item = self._item
         if item is None:
             return None
-        target = self._safe_target(item)
+        target = self._safe_target(item, clear_on_error=False)
         if target is None:
             return None
         if not self._spring.is_running():
-            self._spring.snap(target)
             return target
-        # Keep target synced if layout scrolled or resized mid-flight
-        self._spring.set_target(target, animate=True)
         current = self._spring.rect()
         if current is None:
             return target
@@ -334,8 +423,13 @@ class SlidingIndicator:
         self._invalidate(self._last_painted, current)
 
     def _on_spring_rest(self) -> None:
-        if shiboken6.isValid(self._host):
-            self._host.update()
+        if not shiboken6.isValid(self._host):
+            return
+        target = self._spring.rect()
+        if (target is not None and not target.isEmpty()) or (
+            self._last_painted is not None and not self._last_painted.isEmpty()
+        ):
+            self._invalidate(self._last_painted, target)
 
 
 def paint_rounded(widget: QWidget, rect: QRectF, radius: float, fill, border=None, *, specular: float = 0.0) -> None:

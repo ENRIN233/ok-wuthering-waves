@@ -11,9 +11,16 @@ window is inactive.
 import os
 import sys
 import time
+import weakref
 
+import shiboken6
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QImage, QImageReader, QPainter
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QImageReader, QPainter
+
+try:
+    import numpy as _np
+except ImportError:
+    _np = None
 
 # The wallpaper is reduced to this many pixels across a screen; smooth scaling
 # back up gives Mica's very wide blur.
@@ -65,6 +72,74 @@ def _mica_pixel(color: QColor, tint: float, opacity: float) -> int:
     lum = _lum(r, g, b)
     r, g, b = (c + (lum - c) * opacity for c in (r, g, b))
     return QColor.fromRgbF(min(1.0, max(0.0, r)), min(1.0, max(0.0, g)), min(1.0, max(0.0, b))).rgb()
+
+
+def _apply_mica_numpy(image: QImage, tint: float, opacity: float) -> QImage:
+    """Vectorized Mica luminosity + saturation blend on a Format_RGB32 QImage."""
+    h, w = image.height(), image.width()
+    if h <= 0 or w <= 0:
+        return image
+    bpl = image.bytesPerLine()
+    arr = _np.frombuffer(image.bits(), dtype=_np.uint8).reshape((h, bpl))
+    px = arr[:, : w * 4].reshape((h, w, 4)).astype(_np.float32) / 255.0
+    if sys.byteorder == "little":
+        b, g, r = px[..., 0], px[..., 1], px[..., 2]
+    else:
+        r, g, b = px[..., 1], px[..., 2], px[..., 3]
+
+    lum_orig = 0.3 * r + 0.59 * g + 0.11 * b
+    delta = tint - lum_orig
+    r = r + delta
+    g = g + delta
+    b = b + delta
+    lum = 0.3 * r + 0.59 * g + 0.11 * b
+
+    low = _np.minimum(_np.minimum(r, g), b)
+    neg = low < 0.0
+    if _np.any(neg):
+        denom = _np.where(neg, _np.maximum(1e-6, lum - low), 1.0)
+        scale = lum / denom
+        r = _np.where(neg, lum + (r - lum) * scale, r)
+        g = _np.where(neg, lum + (g - lum) * scale, g)
+        b = _np.where(neg, lum + (b - lum) * scale, b)
+
+    high = _np.maximum(_np.maximum(r, g), b)
+    over = high > 1.0
+    if _np.any(over):
+        denom = _np.where(over, _np.maximum(1e-6, high - lum), 1.0)
+        scale = (1.0 - lum) / denom
+        r = _np.where(over, lum + (r - lum) * scale, r)
+        g = _np.where(over, lum + (g - lum) * scale, g)
+        b = _np.where(over, lum + (b - lum) * scale, b)
+
+    lum2 = 0.3 * r + 0.59 * g + 0.11 * b
+    r = _np.clip(r + (lum2 - r) * opacity, 0.0, 1.0)
+    g = _np.clip(g + (lum2 - g) * opacity, 0.0, 1.0)
+    b = _np.clip(b + (lum2 - b) * opacity, 0.0, 1.0)
+
+    out = arr[:, : w * 4].reshape((h, w, 4))
+    if sys.byteorder == "little":
+        out[..., 0] = _np.rint(b * 255.0).astype(_np.uint8)
+        out[..., 1] = _np.rint(g * 255.0).astype(_np.uint8)
+        out[..., 2] = _np.rint(r * 255.0).astype(_np.uint8)
+        out[..., 3] = 255
+    else:
+        out[..., 0] = 255
+        out[..., 1] = _np.rint(r * 255.0).astype(_np.uint8)
+        out[..., 2] = _np.rint(g * 255.0).astype(_np.uint8)
+        out[..., 3] = _np.rint(b * 255.0).astype(_np.uint8)
+    return image
+
+
+def _apply_mica_blend(image: QImage, tint: float, opacity: float) -> QImage:
+    if image.format() != QImage.Format.Format_RGB32:
+        image = image.convertToFormat(QImage.Format.Format_RGB32)
+    if _np is not None:
+        return _apply_mica_numpy(image, tint, opacity)
+    for y in range(image.height()):
+        for x in range(image.width()):
+            image.setPixel(x, y, _mica_pixel(image.pixelColor(x, y), tint, opacity))
+    return image
 
 
 # --- wallpaper ---------------------------------------------------------------
@@ -176,9 +251,7 @@ class _MicaSampler:
             image = self._screen_image(width, height)
             level, opacity = MICA_TINT[dark]
             tint = level / 255
-            for y in range(image.height()):
-                for x in range(image.width()):
-                    image.setPixel(x, y, _mica_pixel(image.pixelColor(x, y), tint, opacity))
+            image = _apply_mica_blend(image, tint, opacity)
             self._samples[key] = image.scaled(max(1, round(width * LAYER_SCALE)), max(1, round(height * LAYER_SCALE)),
                                               Qt.AspectRatioMode.IgnoreAspectRatio,
                                               Qt.TransformationMode.SmoothTransformation)
@@ -186,15 +259,79 @@ class _MicaSampler:
 
 
 _sampler = _MicaSampler()
+_focus_fades: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def _focus_blend(win, active: bool) -> float:
+    """Smoothly interpolate active wallpaper Mica (1.0) <-> inactive flat tint (0.0)."""
+    target = 1.0 if active else 0.0
+    if win is None or not hasattr(win, "isVisible") or not shiboken6.isValid(win):
+        return target
+    from ok.ui.qt.kit.spring import SPRING_MICRO, Spring, should_skip_motion
+    if should_skip_motion(win):
+        state = _focus_fades.get(win)
+        if state is not None:
+            state["spring"].snap(target)
+            state["factor"] = target
+        return target
+    state = _focus_fades.get(win)
+    if state is None:
+        try:
+            win_ref = weakref.ref(win)
+        except TypeError:
+            return target
+
+        def _on_step(val: float) -> None:
+            w = win_ref()
+            if w is None or not shiboken6.isValid(w):
+                return
+            st = _focus_fades.get(w)
+            if st is None:
+                return
+            st["factor"] = max(0.0, min(1.0, float(val)))
+            if hasattr(w, "_mica_region"):
+                w.update(w._mica_region())
+            else:
+                w.update()
+
+        spring = Spring(target, SPRING_MICRO, on_update=_on_step, owner=win)
+        state = {"factor": target, "spring": spring}
+        _focus_fades[win] = state
+    elif abs(state["spring"].target - target) > 0.001:
+        state["spring"].set_target(target)
+    return state["factor"]
+
+
+def _resolve_screen(widget):
+    screen = widget.screen() if widget is not None else None
+    if screen is None and widget is not None:
+        win = widget.window()
+        screen = win.screen() if win is not None else None
+    if screen is None:
+        screen = QGuiApplication.primaryScreen()
+    return screen
 
 
 def paint_mica(painter: QPainter, widget, rect, dark: bool) -> None:
     """Fill ``rect`` (``widget`` coordinates) with Mica as it would look there on screen."""
-
-    if not widget.window().isActiveWindow():
-        painter.fillRect(rect, tint_color(dark))
+    flat = tint_color(dark)
+    if widget is None:
+        painter.fillRect(rect, flat)
         return
-    geometry = widget.screen().geometry()
+    win = widget.window()
+    active = win.isActiveWindow() if win is not None else True
+    factor = _focus_blend(win, active)
+    if factor <= 0.005:
+        painter.fillRect(rect, flat)
+        return
+    screen = _resolve_screen(widget)
+    if screen is None:
+        painter.fillRect(rect, flat)
+        return
+    geometry = screen.geometry()
+    if geometry.width() <= 0 or geometry.height() <= 0:
+        painter.fillRect(rect, flat)
+        return
     sample = _sampler.sample(geometry.width(), geometry.height(), dark)
     origin = widget.mapToGlobal(rect.topLeft())
     scale_x = sample.width() / geometry.width()
@@ -202,6 +339,9 @@ def paint_mica(painter: QPainter, widget, rect, dark: bool) -> None:
     source = QRectF((origin.x() - geometry.x()) * scale_x, (origin.y() - geometry.y()) * scale_y,
                     rect.width() * scale_x, rect.height() * scale_y)
     painter.save()
+    if factor < 0.995:
+        painter.fillRect(rect, flat)
+        painter.setOpacity(painter.opacity() * factor)
     painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
     painter.drawImage(QRectF(rect), sample, source)
     painter.restore()

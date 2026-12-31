@@ -1,13 +1,23 @@
 from PySide6.QtCore import QEvent, QEventLoop, QPoint, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPixmap, QRegion
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFrame,
+    QHBoxLayout,
+    QLineEdit,
+    QScrollArea,
+    QSizePolicy,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.motion import _CrossfadeBlender, _PageFadeDriver
 from ok.ui.qt.kit.spring import should_skip_motion
 from ok.ui.qt.kit.surface import paint_ambient_shadow
-from ok.ui.qt.kit.theme import theme
+from ok.ui.qt.kit.theme import Backdrop, theme
 
 DIALOG_OPEN_DURATION = 220
 DIALOG_CLOSE_DURATION = 170
@@ -160,8 +170,10 @@ class Dialog(QWidget):
         dpr = max(1.0, float(self.devicePixelRatioF()))
         pix = QPixmap(max(1, round(size.width() * dpr)), max(1, round(size.height() * dpr)))
         pix.setDevicePixelRatio(dpr)
-        # Fill with sidebar color so Mica/Acrylic translucent frames never leak black.
-        pix.fill(theme.color("sidebar"))
+        # Use window color without a DWM backdrop; keep sidebar color under Mica/Acrylic
+        # so translucent frames never leak black.
+        bg_token = "window" if theme.backdrop() == Backdrop.NONE else "sidebar"
+        pix.fill(theme.color(bg_token))
         parent.render(
             pix,
             QPoint(0, 0),
@@ -261,6 +273,54 @@ class Dialog(QWidget):
         self.panel.move(self.panel.x(), self._target_panel_y)
         self.update()
 
+    def _first_body_input(self) -> QWidget | None:
+        def _find(layout) -> QWidget | None:
+            if layout is None:
+                return None
+            for i in range(layout.count()):
+                item = layout.itemAt(i)
+                if item is None:
+                    continue
+                child_lay = item.layout()
+                if child_lay is not None:
+                    found = _find(child_lay)
+                    if found is not None:
+                        return found
+                    continue
+                widget = item.widget()
+                if widget is None or not widget.isVisibleTo(self.panel) or not widget.isEnabled():
+                    continue
+                for candidate in [widget, *widget.findChildren(QWidget)]:
+                    if (not candidate.isVisibleTo(self.panel) or not candidate.isEnabled()
+                            or candidate.focusPolicy() == Qt.FocusPolicy.NoFocus):
+                        continue
+                    if isinstance(candidate, QLineEdit):
+                        if isinstance(candidate.parentWidget(), QComboBox):
+                            continue
+                        if not candidate.isReadOnly():
+                            return candidate
+                    elif isinstance(candidate, QTextEdit):
+                        if not candidate.isReadOnly():
+                            return candidate
+                    elif isinstance(candidate, QComboBox):
+                        return candidate
+            return None
+
+        return _find(self.body)
+
+    def _apply_initial_focus(self) -> None:
+        if self._danger:
+            if self.cancel_button.isVisible():
+                self.cancel_button.setFocus()
+            else:
+                self.ok_button.setFocus()
+            return
+        first_input = self._first_body_input()
+        if first_input is not None:
+            first_input.setFocus()
+        else:
+            self.ok_button.setFocus()
+
     def open(self) -> None:
         was_closing = self._closing
         self._result = False
@@ -276,10 +336,7 @@ class Dialog(QWidget):
         if was_closing and self._fade.is_running() and self._has_opaque_crossfade():
             self.show()
             self.raise_()
-            if self._danger and self.cancel_button.isVisible():
-                self.cancel_button.setFocus()
-            else:
-                self.ok_button.setFocus()
+            self._apply_initial_focus()
             if should_skip_motion(self):
                 self._fade.stop()
                 self._settle_enter()
@@ -297,10 +354,7 @@ class Dialog(QWidget):
         bg_pix = self._capture_backdrop() if not self.isVisible() else None
         self.show()
         self.raise_()
-        if self._danger and self.cancel_button.isVisible():
-            self.cancel_button.setFocus()
-        else:
-            self.ok_button.setFocus()
+        self._apply_initial_focus()
         if should_skip_motion(self):
             self._settle_enter()
             return

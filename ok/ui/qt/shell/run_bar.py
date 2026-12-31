@@ -11,7 +11,9 @@ import time
 from ctypes import byref, windll, wintypes
 from dataclasses import dataclass
 
-from PySide6.QtCore import QCoreApplication, QSize, Qt, QTimer, Signal
+import shiboken6
+from PySide6.QtCore import QCoreApplication, QEvent, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QSizePolicy, QWidget
 
 from ok import Handler
@@ -20,7 +22,7 @@ from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.feedback import Pill, ProgressRing, StatusDot
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.motion import RotatingChevron
-from ok.ui.qt.kit.spring import SPRING_FLUID, Spring
+from ok.ui.qt.kit.spring import SPRING_FLUID, SPRING_MICRO, Spring
 from ok.ui.qt.kit.theme import set_style_property, theme
 from ok.ui.qt.shell.connection import ConnectionPopover
 from ok.util.logger import Logger
@@ -29,6 +31,9 @@ logger = Logger.get_logger(__name__)
 
 HOTKEY_ID = 999
 HOTKEY_KEYS = {'F9': 0x78, 'F10': 0x79, 'F11': 0x7A, 'F12': 0x7B}
+CAPTION_BUTTONS_WIDTH = 138
+WIDE_BREAKPOINT = 1100
+NARROW_BREAKPOINT = 900
 
 
 def _t(context: str, text: str) -> str:
@@ -110,11 +115,18 @@ class ConnectionPill(QPushButton):
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         self._raw_name = ""
         self._pressed = False
+        self._press_p = 0.0
+        self._width_tier = "full"
+        self._has_resolution = False
+        self._has_capture = False
+        self._has_interaction = False
         self.dot = StatusDot("neutral", self)
         self.name_label = Label("", "strong", self)
         self.resolution_label = Label("", "caption", self, tabular=True)
         self.capture_chip = Label("", "chip", self)
+        self.capture_chip.setObjectName("islandChip")
         self.interaction_chip = Label("", "chip", self)
+        self.interaction_chip.setObjectName("islandChip")
         self.chevron = RotatingChevron(expanded=False, parent=self, collapsed_angle=0.0, expanded_angle=180.0)
         for widget in (self.dot, self.name_label, self.resolution_label, self.capture_chip, self.interaction_chip):
             widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -127,7 +139,54 @@ class ConnectionPill(QPushButton):
         layout.addWidget(self.capture_chip, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.interaction_chip, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.chevron, 0, Qt.AlignmentFlag.AlignVCenter)
+        self._press_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_press_step, owner=self)
+        self.pressed.connect(self._on_pressed)
+        self.released.connect(lambda: self._press_spring.set_target(0.0))
+        theme.changed.connect(self._refresh_chip_styles)
+        self._refresh_chip_styles()
         self.set_open(False)
+
+    def _refresh_chip_styles(self) -> None:
+        if not shiboken6.isValid(self):
+            return
+        dark = theme.is_dark()
+        bg = "rgba(255, 255, 255, 18)" if dark else "rgba(0, 0, 0, 13)"
+        fg = theme.color("text_secondary").name()
+        style = (
+            f"QLabel#islandChip {{ background: {bg}; color: {fg}; "
+            f"border: 0; border-radius: 6px; padding: 1px 7px; font-size: 11px; }}"
+        )
+        for chip in (self.capture_chip, self.interaction_chip):
+            if shiboken6.isValid(chip):
+                chip.setStyleSheet(style)
+
+    def _on_pressed(self) -> None:
+        if not self.isEnabled():
+            return
+        if self._press_p < 0.55:
+            self._press_spring.snap(0.55, notify=False)
+            self._press_p = 0.55
+            self.update()
+        self._press_spring.set_target(1.0)
+
+    def _on_press_step(self, value: float) -> None:
+        self._press_p = float(value)
+        self.update()
+
+    def set_width_tier(self, tier: str) -> None:
+        if tier == self._width_tier:
+            return
+        self._width_tier = tier
+        self._sync_name_elide()
+        self._apply_chip_visibility()
+        self.updateGeometry()
+
+    def _apply_chip_visibility(self) -> None:
+        tier = self._width_tier
+        self.resolution_label.setVisible(self._has_resolution and tier != "minimal")
+        show_chips = tier == "full"
+        self.capture_chip.setVisible(self._has_capture and show_chips)
+        self.interaction_chip.setVisible(self._has_interaction and show_chips)
 
     def set_open(self, open_: bool) -> None:
         set_style_property(self, "open", open_)
@@ -138,7 +197,7 @@ class ConnectionPill(QPushButton):
             self.name_label.setText("")
             self.setToolTip("")
             return
-        max_w = 220
+        max_w = {"full": 220, "compact": 160, "minimal": 100}.get(self._width_tier, 220)
         elided = self.name_label.fontMetrics().elidedText(self._raw_name, Qt.TextElideMode.ElideRight, max_w)
         self.name_label.setText(elided)
         self.setToolTip(self._raw_name if elided != self._raw_name else "")
@@ -149,14 +208,41 @@ class ConnectionPill(QPushButton):
             self.update()
         super().mousePressEvent(event)
 
+    def mouseMoveEvent(self, event) -> None:
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            self._press_spring.set_target(1.0 if self.hitButton(event.position().toPoint()) else 0.0)
+        super().mouseMoveEvent(event)
+
     def mouseReleaseEvent(self, event) -> None:
         if self._pressed:
             self._pressed = False
+            self._press_spring.set_target(0.0)
             self.update()
         super().mouseReleaseEvent(event)
 
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        if not self.isDown():
+            self._press_spring.set_target(0.0)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if not self.isEnabled() or self._press_p <= 0.01:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        dark = theme.is_dark()
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(0, 0, 0, round((42 if dark else 22) * self._press_p)))
+        painter.drawRoundedRect(rect, 14.5, 14.5)
+        painter.end()
+
     def sizeHint(self) -> QSize:
         return QSize(self.layout().sizeHint().width(), self.height())
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(min(self.sizeHint().width(), 120), self.height())
 
     def update_from(self, device_manager, *, active_running: bool = False) -> None:
         device = device_manager.get_preferred_device() if device_manager else None
@@ -187,19 +273,22 @@ class ConnectionPill(QPushButton):
             self.dot.set_tone("neutral")
             self._raw_name = _t("RunBar", "No game selected")
             self._sync_name_elide()
-            for label in (self.resolution_label, self.capture_chip, self.interaction_chip):
-                label.hide()
+            self._has_resolution = False
+            self._has_capture = False
+            self._has_interaction = False
+            self._apply_chip_visibility()
             return
         connected, name, resolution, capture, interaction = state_key
         self.dot.set_tone("success" if connected else "neutral")
         self._raw_name = name
         self._sync_name_elide()
         self.resolution_label.setText(resolution)
-        self.resolution_label.setVisible(bool(resolution))
         self.capture_chip.setText(capture)
-        self.capture_chip.setVisible(bool(capture))
         self.interaction_chip.setText(interaction)
-        self.interaction_chip.setVisible(bool(interaction))
+        self._has_resolution = bool(resolution)
+        self._has_capture = bool(capture)
+        self._has_interaction = bool(interaction)
+        self._apply_chip_visibility()
 
 
 class RunBar(QFrame):
@@ -221,7 +310,11 @@ class RunBar(QFrame):
         self._raw_message = ""
         self._raw_task_name = ""
         self._last_render_sig = None
+        self._last_layout_sig = None
+        self._last_max_telemetry = None
         self._last_message_tone = object()
+        self._watched_window = None
+        self._watched_title_label = None
 
         self.connection_pill = ConnectionPill(self)
         self.popover = ConnectionPopover(self)
@@ -246,7 +339,8 @@ class RunBar(QFrame):
         self.cancel_task_button = Button(icon="x", variant="subtle", size="small", parent=self._telemetry_inner)
         self.cancel_task_button.setObjectName("islandCancelBtn")
         self.cancel_task_button.setProperty("capsule", True)
-        self.cancel_task_button.setFixedSize(24, 24)
+        self.cancel_task_button.setFixedSize(28, 28)
+        self.cancel_task_button.setStyleSheet("Button#islandCancelBtn { border-radius: 14px; }")
         self.cancel_task_button.setToolTip(_t("RunBar", "Cancel this task"))
         self.cancel_task_button.clicked.connect(self._cancel_task)
         self.queue_pill = Pill("", "accent", self._telemetry_inner)
@@ -299,14 +393,97 @@ class RunBar(QFrame):
         self.handler.post(self._check_hotkey, 0.1)
         self.refresh()
 
+    def _hook_window(self) -> None:
+        win = self.window()
+        if win is self:
+            win = None
+        if win is not self._watched_window:
+            if self._watched_window is not None and shiboken6.isValid(self._watched_window):
+                self._watched_window.removeEventFilter(self)
+            self._watched_window = win
+            if win is not None and shiboken6.isValid(win):
+                win.installEventFilter(self)
+        title_bar = getattr(win, "title_bar", None) if win is not None else None
+        pt_label = getattr(title_bar, "page_title_label", None) if title_bar is not None else None
+        if pt_label is not self._watched_title_label:
+            if self._watched_title_label is not None and shiboken6.isValid(self._watched_title_label):
+                self._watched_title_label.removeEventFilter(self)
+            self._watched_title_label = pt_label
+            if pt_label is not None and shiboken6.isValid(pt_label):
+                pt_label.installEventFilter(self)
+
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self._watched_window and event.type() == QEvent.Type.Resize:
+            self.update_responsive_layout()
+        elif watched is self._watched_title_label and event.type() in (
+            QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.Hide
+        ):
+            self.update_responsive_layout()
+        return super().eventFilter(watched, event)
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ParentChange:
+            self._hook_window()
+            self.update_responsive_layout()
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(min(self.sizeHint().width(), 260), self.HEIGHT)
+
+    def update_responsive_layout(self) -> None:
+        self._hook_window()
+        win = self.window()
+        if win is None or win is self or win.width() <= 0:
+            tier = "full"
+        elif win.width() > WIDE_BREAKPOINT:
+            tier = "full"
+        elif win.width() >= NARROW_BREAKPOINT:
+            tier = "compact"
+        else:
+            tier = "minimal"
+        prev_tier = self.connection_pill._width_tier
+        self.connection_pill.set_width_tier(tier)
+        if tier != prev_tier:
+            self.updateGeometry()
+        max_tele = self._compute_max_telemetry()
+        if self._has_telemetry and max_tele != self._last_max_telemetry:
+            self._morph_telemetry(True, snap=True)
+
     def _compute_max_telemetry(self) -> int:
         win = self.window()
-        if win is None or win is self or win.width() < 600:
+        if win is None or win is self or win.width() <= 0:
             return 420
         nav = getattr(win, "navigation", None)
-        nav_w = nav.width() if nav is not None and nav.isVisible() else 220
-        avail = win.width() - nav_w - 160 - self.connection_pill.sizeHint().width() - self.executor_button.sizeHint().width() - 48
-        return max(160, min(420, avail))
+        nav_w = nav.width() if nav is not None and nav.isVisible() else 0
+        title_bar = getattr(win, "title_bar", None)
+        page_title_w = 0
+        bar_margins_spacing = 48
+        caption_w = CAPTION_BUTTONS_WIDTH
+        if title_bar is not None:
+            pt_label = getattr(title_bar, "page_title_label", None)
+            if pt_label is not None and (pt_label.text() or pt_label.isVisible()):
+                page_title_w = pt_label.sizeHint().width()
+            tb_layout = title_bar.layout()
+            if tb_layout is not None:
+                m = tb_layout.contentsMargins()
+                spacing = max(0, tb_layout.spacing())
+                bar_margins_spacing = m.left() + m.right() + spacing * 3
+            btns = [getattr(title_bar, name, None) for name in ("minimize_button", "maximize_button", "close_button")]
+            if all(btn is not None for btn in btns):
+                if any(btn.isVisible() for btn in btns):
+                    caption_w = sum(btn.width() or 46 for btn in btns if btn.isVisible())
+                elif title_bar.isVisible():
+                    caption_w = 0
+        own_layout = self.layout()
+        own_chrome = 0
+        if own_layout is not None:
+            om = own_layout.contentsMargins()
+            own_chrome = om.left() + om.right() + max(0, own_layout.spacing()) * 3 + self._divider.width()
+        avail = (
+            win.width() - nav_w - page_title_w - caption_w - bar_margins_spacing
+            - own_chrome - self.connection_pill.sizeHint().width() - self.executor_button.sizeHint().width()
+        )
+        return max(0, min(420, avail))
 
     def _on_telemetry_width(self, value: float) -> None:
         w = max(0, round(value))
@@ -316,24 +493,30 @@ class RunBar(QFrame):
         self._telemetry_inner.setGeometry(0, 0, inner_w, self.HEIGHT - 8)
         self.updateGeometry()
 
-    def _morph_telemetry(self, has_telemetry: bool) -> None:
+    def _morph_telemetry(self, has_telemetry: bool, *, snap: bool = False) -> None:
         self._has_telemetry = bool(has_telemetry)
         if not has_telemetry:
-            self._telemetry_spring.set_target(0.0)
+            self._last_max_telemetry = None
+            self._telemetry_spring.set_target(0.0, snap=snap)
             return
         self.message_label.setText(self._raw_message)
         self.task_label.setText(self._raw_task_name)
         self._telemetry_inner.layout().activate()
         max_tele = self._compute_max_telemetry()
+        self._last_max_telemetry = max_tele
+        if max_tele <= 0:
+            self._telemetry_spring.set_target(0.0, snap=snap)
+            return
         natural_w = self._telemetry_inner.layout().sizeHint().width()
         if natural_w > max_tele:
             overflow = natural_w - max_tele
             for lbl, raw in ((self.message_label, self._raw_message), (self.task_label, self._raw_task_name)):
                 if lbl.isVisible() and raw and overflow > 0:
                     full_w = lbl.fontMetrics().horizontalAdvance(raw)
-                    target_w = max(60, full_w - overflow)
-                    lbl.setText(lbl.fontMetrics().elidedText(raw, Qt.TextElideMode.ElideRight, target_w))
-                    lbl.setToolTip(raw if target_w < full_w else "")
+                    target_w = max(24, full_w - overflow)
+                    elided = lbl.fontMetrics().elidedText(raw, Qt.TextElideMode.ElideRight, target_w)
+                    lbl.setText(elided)
+                    lbl.setToolTip(raw if elided != raw else "")
                     overflow = max(0, overflow - max(0, full_w - target_w))
             self._telemetry_inner.layout().activate()
             want_w = max(0, min(max_tele, self._telemetry_inner.layout().sizeHint().width()))
@@ -345,12 +528,14 @@ class RunBar(QFrame):
             self._telemetry_clip.setFixedHeight(self.HEIGHT - 8)
             self._telemetry_clip.show()
         self._telemetry_inner.setGeometry(0, 0, want_w, self.HEIGHT - 8)
-        self._telemetry_spring.set_target(float(want_w))
+        self._telemetry_spring.set_target(float(want_w), snap=snap)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        self._hook_window()
+        self.update_responsive_layout()
         if self._has_telemetry:
-            self._morph_telemetry(True)
+            self._morph_telemetry(True, snap=True)
 
     # --- state ----------------------------------------------------------------
 
@@ -413,7 +598,13 @@ class RunBar(QFrame):
             self.elapsed_label.setText(elapsed_str)
 
         has_telemetry = bool(running_task or state.starting or state.message)
-        self._morph_telemetry(has_telemetry)
+        layout_sig = (
+            state.button, state.message, running_task, task_name,
+            len(elapsed_str), state.queued > 0, state.starting,
+        )
+        if layout_sig != self._last_layout_sig:
+            self._last_layout_sig = layout_sig
+            self._morph_telemetry(has_telemetry)
 
         button = self.executor_button
         button.setEnabled(state.button != "disabled")
@@ -437,6 +628,7 @@ class RunBar(QFrame):
     def _on_theme_changed(self) -> None:
         self._last_message_tone = object()
         self._last_render_sig = None
+        self._last_layout_sig = None
         self.refresh()
 
     def _on_timer_tick(self) -> None:
@@ -451,6 +643,7 @@ class RunBar(QFrame):
         if self.popover.isVisible():
             self.popover.refresh(finished)
         self._last_render_sig = None
+        self._last_layout_sig = None
         self.refresh()
 
     def _on_starting(self, done, error, seconds_left) -> None:
@@ -458,6 +651,7 @@ class RunBar(QFrame):
         if not done:
             self._launch_deadline = time.time() + (seconds_left or 0)
         self._last_render_sig = None
+        self._last_layout_sig = None
         self.refresh()
 
     # --- actions --------------------------------------------------------------
@@ -488,6 +682,7 @@ class RunBar(QFrame):
         from ok import og
         og.executor.stop_current_task()
         self._last_render_sig = None
+        self._last_layout_sig = None
         self.refresh()
 
     # --- global hotkey (runs on the handler thread) ---------------------------

@@ -6,11 +6,12 @@
 """
 import collections
 import ctypes
+import math
 import time
 from ctypes import wintypes
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QPainter
+from PySide6.QtGui import QGuiApplication, QPainter
 from PySide6.QtWidgets import QWidget
 
 from ok import og
@@ -22,8 +23,16 @@ from .row import ABOVE, HEIGHT, WIDTH, KeyRow
 from .watch import Watch
 
 TICK_MS = 50
-# 换键、换人时滑动、长按时填充的帧率, 不动了就停
+# 换键、换人时滑动、长按时填充的默认帧率, 实际按屏幕刷新率整数分频
 FRAME_MS = 16
+
+
+def frame_interval_ms(refresh_hz=None):
+    """按屏幕刷新率整数分频取动画间隔: 165Hz -> 12ms(82.5Hz), 60Hz -> 16ms。"""
+    if not refresh_hz or not math.isfinite(refresh_hz) or refresh_hz <= 0:
+        return FRAME_MS
+    divisor = max(1, math.ceil(refresh_hz / 90.0))
+    return max(8, min(33, int(1000.0 / (refresh_hz / divisor))))
 
 # 用自己的 WinDLL 实例声明签名, 不碰队伍代码也在用的 ctypes.windll.user32
 user32 = ctypes.WinDLL('user32', use_last_error=True)
@@ -78,12 +87,14 @@ class KeyBar(QWidget):
         self._fight = self._flow = self._path = self._log = None
         self._row = KeyRow()
         self._drawn = 0.0
+        self._phys_size = None
+        self._last_dirty = None
         self._timer = QTimer(self)
         self._timer.setInterval(TICK_MS)
         self._timer.timeout.connect(self._tick)
         self._motion = QTimer(self)
         self._motion.setTimerType(Qt.TimerType.PreciseTimer)
-        self._motion.setInterval(FRAME_MS)
+        self._motion.setInterval(self._refresh_interval())
         self._motion.timeout.connect(self._animate)
         self.heard.connect(self._on_heard)
         self._watch = Watch(lambda: self._config.get(SHOW), self._hear)
@@ -106,12 +117,18 @@ class KeyBar(QWidget):
         if self._events:  # 挨着来的几条, 头一次就一起取走了
             self._tick()
 
+    def _refresh_interval(self):
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        hz = screen.refreshRate() if screen is not None else 0.0
+        return frame_interval_ms(hz)
+
     def _begin(self, fight, event):
         self._finish()
         self._path = flow_path([char['cls'] for char in event['team']])
         self._fight, self._flow = fight, KeyFlow(load_runs(self._path))
         self._log = self._open_log(event['wall'])
         self._row.turn = None
+        self._last_dirty = None
         self._timer.start()
 
     def _finish(self):
@@ -123,6 +140,7 @@ class KeyBar(QWidget):
         if self._log is not None:
             self._log.close()
         self._fight = self._flow = self._log = None
+        self._last_dirty = None
         self._timer.stop()
         self._motion.stop()
         self.hide()
@@ -165,6 +183,9 @@ class KeyBar(QWidget):
                            flow.held and (now - flow.held[0], flow.held[1]))
         self._place()
         if moved and not self._motion.isActive():
+            interval = self._refresh_interval()
+            if interval != self._motion.interval():
+                self._motion.setInterval(interval)
             self._drawn = time.perf_counter()
             self._motion.start()
 
@@ -173,7 +194,23 @@ class KeyBar(QWidget):
         if not self._row.step(now - self._drawn):
             self._motion.stop()
         self._drawn = now
-        self.update()
+        self._update_dirty()
+
+    def _update_dirty(self):
+        if self._row.turn is None or not self.isVisible():
+            self._last_dirty = None
+            return
+        dpr = self.devicePixelRatioF() or 1.0
+        phys_scale = self._phys_size[0] / WIDTH if self._phys_size else self.width() * dpr / WIDTH
+        curr = self._row.dirty_rect(phys_scale / dpr, dpr, self.width(), self.height())
+        if self._last_dirty is None:
+            self._last_dirty = curr
+            self.update()
+        else:
+            region = self._last_dirty.united(curr).intersected(self.rect())
+            self._last_dirty = curr
+            if not region.isEmpty():
+                self.update(region)
 
     def _place(self):
         """跟着游戏窗口走。坐标都是物理像素, 直接交给 Windows, 免得几块屏幕缩放不一样时算错。"""
@@ -188,6 +225,12 @@ class KeyBar(QWidget):
         x, y = window.get_capture_origin()
         scale = window.height / 1440
         width, height = round(WIDTH * scale), round(HEIGHT * scale)
+        if self._phys_size != (width, height):
+            self._phys_size = (width, height)
+            self._last_dirty = None
+        interval = self._refresh_interval()
+        if interval != self._motion.interval():
+            self._motion.setInterval(interval)
         want = (x + (window.width - width) // 2, y + round(window.height * top - ABOVE * scale), width, height)
         hwnd = int(self.winId())
         rect = wintypes.RECT()
@@ -204,4 +247,6 @@ class KeyBar(QWidget):
         if self._row.turn is None:
             return
         painter = QPainter(self)
-        self._row.paint(painter, self.width() / WIDTH, self.devicePixelRatioF())
+        dpr = self.devicePixelRatioF() or 1.0
+        phys_scale = self._phys_size[0] / WIDTH if self._phys_size else self.width() * dpr / WIDTH
+        self._row.paint(painter, phys_scale / dpr, dpr)

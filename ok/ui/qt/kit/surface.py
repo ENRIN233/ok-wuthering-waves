@@ -12,7 +12,7 @@ from functools import lru_cache
 import math
 
 import shiboken6
-from PySide6.QtCore import QEvent, QObject, QRect, QRectF, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractScrollArea, QWidget
 
@@ -37,6 +37,50 @@ def shift_luminance(color: QColor, delta: float) -> QColor:
     return QColor.fromHslF(h, s, min(1.0, max(0.0, l + delta)), a)
 
 
+def snap_hairline(painter: QPainter) -> tuple[float, float]:
+    """Return ``(pen_width, half_offset)`` aligned to 1 physical pixel under current DPR/transform."""
+    scale = abs(painter.deviceTransform().m11())
+    if scale <= 1e-6:
+        dev = painter.device()
+        scale = float(dev.devicePixelRatioF()) if dev is not None else 1.0
+    if scale <= 1e-6:
+        scale = 1.0
+    pen_width = 1.0 / scale
+    return pen_width, pen_width * 0.5
+
+
+def paint_focus_ring(
+    painter: QPainter,
+    rect: QRectF,
+    radius: float,
+    *,
+    inset: float = 0.75,
+    color: QColor | None = None,
+    width: float = 1.5,
+) -> None:
+    """Paint a unified rounded keyboard focus ring inside ``rect``."""
+    ring_rect = QRectF(rect).adjusted(inset, inset, -inset, -inset)
+    if ring_rect.width() <= 1.0 or ring_rect.height() <= 1.0:
+        return
+    from ok.ui.qt.kit.theme import theme
+    accent = QColor(color) if color is not None else QColor(theme.color("accent"))
+    if accent.alpha() <= 0:
+        return
+    r = max(0.0, min(float(radius), ring_rect.width() / 2.0, ring_rect.height() / 2.0))
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    halo = QColor(accent)
+    halo.setAlpha(min(255, round(accent.alpha() * 0.28)))
+    painter.setPen(QPen(halo, width + 2.0))
+    painter.drawRoundedRect(ring_rect, r, r)
+    ring = QColor(accent)
+    ring.setAlpha(min(255, round(accent.alpha() * 0.92)))
+    painter.setPen(QPen(ring, width))
+    painter.drawRoundedRect(ring_rect, r, r)
+    painter.restore()
+
+
 def paint_glass_surface(
     painter: QPainter,
     rect: QRectF,
@@ -54,7 +98,8 @@ def paint_glass_surface(
         return
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    inner = rect.adjusted(0.5, 0.5, -0.5, -0.5)
+    pen_w, half = snap_hairline(painter)
+    inner = rect.adjusted(half, half, -half, -half)
     r = min(radius, inner.width() / 2.0, inner.height() / 2.0)
 
     if top_sheen > 0.0 or bottom_shade > 0.0:
@@ -83,27 +128,28 @@ def paint_glass_surface(
 
     if border is not None and border.alpha() > 0:
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(border, 1.0))
+        painter.setPen(QPen(border, pen_w))
         painter.drawRoundedRect(inner, r, r)
 
     if specular_alpha > 0.004:
-        # 1px top catch-light fading smoothly down the upper 42% of the rim
-        spec_rect = inner.adjusted(0.5, 0.5, -0.5, -0.5)
-        sr = max(0.0, r - 0.5)
-        rim = QLinearGradient(spec_rect.left(), spec_rect.top(),
-                              spec_rect.left(), spec_rect.top() + max(8.0, spec_rect.height() * 0.42))
-        rim.setColorAt(0.0, QColor(255, 255, 255, round(255 * min(1.0, specular_alpha))))
-        rim.setColorAt(1.0, QColor(255, 255, 255, 0))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(rim, 1.0))
-        painter.drawRoundedRect(spec_rect, sr, sr)
+        # 1px-physical top catch-light fading smoothly down the upper 42% of the rim
+        spec_rect = inner.adjusted(pen_w, pen_w, -pen_w, -pen_w)
+        if spec_rect.width() > 0.5 and spec_rect.height() > 0.5:
+            sr = max(0.0, r - pen_w)
+            rim = QLinearGradient(spec_rect.left(), spec_rect.top(),
+                                  spec_rect.left(), spec_rect.top() + max(8.0, spec_rect.height() * 0.42))
+            rim.setColorAt(0.0, QColor(255, 255, 255, round(255 * min(1.0, specular_alpha))))
+            rim.setColorAt(1.0, QColor(255, 255, 255, 0))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(rim, pen_w))
+            painter.drawRoundedRect(spec_rect, sr, sr)
 
     painter.restore()
 
 
 @lru_cache(maxsize=64)
 def _baked_shadow_sprite(radius: int, spread: int, max_alpha: int, dpr_key: int) -> tuple[QPixmap, int]:
-    """Pre-bake a small 9-slice shadow template pixmap with Gaussian falloff."""
+    """Pre-bake a small 9-slice shadow template with dual contact + ambient falloff."""
     dpr = max(1, dpr_key) / 100.0
     pad = max(4, spread)
     core = max(12, radius * 2 + 8)
@@ -118,16 +164,30 @@ def _baked_shadow_sprite(radius: int, spread: int, max_alpha: int, dpr_key: int)
     p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     p.setBrush(Qt.BrushStyle.NoBrush)
     base = QRectF(pad, pad, core, core)
+    # Layer 1: wide soft ambient penumbra
     steps = max(6, min(16, spread))
+    ambient_max = max_alpha * 0.78
     for i in range(steps):
         frac = (i + 0.5) / steps  # 0 (inner) -> 1 (outer)
         expand = frac * spread
-        # Gaussian falloff gives natural soft contact + wide ambient penumbra
-        weight = math.exp(-3.2 * frac * frac)
-        layer_alpha = max(1, round((max_alpha / (steps * 0.36)) * weight))
+        weight = math.exp(-3.0 * frac * frac)
+        layer_alpha = max(1, round((ambient_max / (steps * 0.36)) * weight))
         pen = QPen(QColor(0, 0, 0, min(255, layer_alpha)), max(1.4, (spread / steps) * 1.45))
         p.setPen(pen)
         r = radius + expand * 0.65
+        p.drawRoundedRect(base.adjusted(-expand, -expand, expand, expand), r, r)
+    # Layer 2: tight contact occlusion hugging the rounded rim (baked into the same sprite)
+    contact_spread = max(2.0, min(6.0, spread * 0.28))
+    contact_steps = 4
+    contact_max = max_alpha * 0.42
+    for i in range(contact_steps):
+        frac = (i + 0.5) / contact_steps
+        expand = frac * contact_spread
+        weight = math.exp(-4.5 * frac * frac)
+        layer_alpha = max(1, round((contact_max / (contact_steps * 0.55)) * weight))
+        pen = QPen(QColor(0, 0, 0, min(255, layer_alpha)), max(1.0, (contact_spread / contact_steps) * 1.35))
+        p.setPen(pen)
+        r = radius + expand * 0.45
         p.drawRoundedRect(base.adjusted(-expand, -expand, expand, expand), r, r)
     p.end()
     slice_margin = pad + radius + 2
@@ -168,12 +228,14 @@ def paint_ambient_shadow(
     if m <= 1.0:
         return
 
-    sm_phys = m * dpr
     sw_phys = float(sprite.width())
     sh_phys = float(sprite.height())
+    # Align 9-slice cut to integer physical pixels to eliminate fractional seams at DPR=1.5 etc.
+    sm_phys = min(float(round(m * dpr)), max(1.0, math.floor(min(sw_phys, sh_phys) / 2.0) - 1.0))
+    m_dst = min(sm_phys / dpr, dst.width() / 2.0, dst.height() / 2.0)
 
-    xs_dst = (dst.left(), dst.left() + m, dst.right() - m, dst.right())
-    ys_dst = (dst.top(), dst.top() + m, dst.bottom() - m, dst.bottom())
+    xs_dst = (dst.left(), dst.left() + m_dst, dst.right() - m_dst, dst.right())
+    ys_dst = (dst.top(), dst.top() + m_dst, dst.bottom() - m_dst, dst.bottom())
     xs_src = (0.0, sm_phys, sw_phys - sm_phys, sw_phys)
     ys_src = (0.0, sm_phys, sh_phys - sm_phys, sh_phys)
 
@@ -202,15 +264,108 @@ def paint_ambient_shadow(
     painter.restore()
 
 
-class _ScrollEdgeOverlay(QWidget):
-    """12px mouse-transparent top edge fade + hairline that materializes only on scroll."""
+def _content_layer_corner_info(overlay: QWidget) -> tuple[QPainterPath | None, float]:
+    """Return a corner-safe clip path and top-edge left inset if ``overlay`` touches a ContentLayer corner."""
+    parent = overlay.parentWidget()
+    while parent is not None:
+        if type(parent).__name__ == "ContentLayer":
+            r = float(getattr(parent, "RADIUS", 12))
+            if r <= 0.0:
+                return None, 0.0
+            # Always map descendant -> ancestor (Qt's documented reliable direction).
+            pos = overlay.mapTo(parent, QPoint(0, 0))
+            ox, oy = -float(pos.x()), -float(pos.y())
+            if oy > -r and ox > -r:
+                clip = QPainterPath()
+                clip.addRoundedRect(
+                    QRectF(ox, oy, parent.width() + r * 2.0, parent.height() + r * 2.0),
+                    r, r,
+                )
+                left_inset = 0.0
+                if oy <= 0.0 < oy + r:
+                    dy = (oy + r) - 0.0
+                    left_inset = max(0.0, ox + r - math.sqrt(max(0.0, r * r - dy * dy)))
+                return clip, left_inset
+            return None, 0.0
+        parent = parent.parentWidget()
+    return None, 0.0
 
-    HEIGHT = 12
+
+class _ScrollBottomEdgeOverlay(QWidget):
+    """14px mouse-transparent bottom fade shown only when vertical scroll value < maximum."""
+
+    HEIGHT = 14
 
     def __init__(self, area: QAbstractScrollArea):
         super().__init__(area.viewport())
         self._area = area
         self._progress = 0.0
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.hide()
+        from ok.ui.qt.kit.theme import theme
+        theme.changed.connect(self.update)
+
+    def fit(self) -> None:
+        vp = self._area.viewport()
+        if vp is not None and shiboken6.isValid(vp):
+            h = min(self.HEIGHT, max(0, vp.height()))
+            self.setGeometry(QRect(0, max(0, vp.height() - h), vp.width(), h))
+            self.raise_()
+
+    def sync(self) -> None:
+        if not shiboken6.isValid(self._area):
+            return
+        sb = self._area.verticalScrollBar()
+        max_val = sb.maximum()
+        val = sb.value()
+        if max_val <= 0 or val >= max_val:
+            prog = 0.0
+        else:
+            prog = min(1.0, max(0.0, (max_val - val) / 18.0))
+        changed = abs(prog - self._progress) >= 0.02 or (prog <= 0.005 and self.isVisible()) or (
+            prog >= 0.995 and self._progress < 0.995
+        )
+        if not changed:
+            return
+        self._progress = prog
+        if prog <= 0.005:
+            self.hide()
+        else:
+            self.fit()
+            if not self.isVisible():
+                self.show()
+            self.raise_()
+            self.update()
+
+    def paintEvent(self, _event) -> None:
+        if self._progress <= 0.005 or self.height() <= 0:
+            return
+        from ok.ui.qt.kit.theme import theme
+        painter = QPainter(self)
+        dark = theme.is_dark()
+        base = QColor(theme.color("window"))
+        top = QColor(base)
+        top.setAlpha(0)
+        bottom = QColor(base)
+        bottom.setAlpha(round((210 if dark else 224) * self._progress))
+        shade = QLinearGradient(0.0, 0.0, 0.0, float(self.height()))
+        shade.setColorAt(0.0, top)
+        shade.setColorAt(1.0, bottom)
+        painter.fillRect(QRectF(0.0, 0.0, float(self.width()), float(self.height())), shade)
+
+
+class _ScrollEdgeOverlay(QWidget):
+    """12px mouse-transparent top edge hairline/fade (+ 14px bottom fade) that appears on scroll."""
+
+    HEIGHT = 12
+    BOTTOM_HEIGHT = 14
+
+    def __init__(self, area: QAbstractScrollArea):
+        super().__init__(area.viewport())
+        self._area = area
+        self._progress = 0.0
+        self._bottom = _ScrollBottomEdgeOverlay(area)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.hide()
@@ -220,33 +375,41 @@ class _ScrollEdgeOverlay(QWidget):
         from ok.ui.qt.kit.theme import theme
         theme.changed.connect(self.update)
         self._fit()
+        self._sync()
 
     def _fit(self) -> None:
         vp = self._area.viewport()
         if vp is not None and shiboken6.isValid(vp):
-            self.setGeometry(QRect(0, 0, vp.width(), self.HEIGHT))
+            self.setGeometry(QRect(0, 0, vp.width(), min(self.HEIGHT, max(0, vp.height()))))
             self.raise_()
+        if shiboken6.isValid(self._bottom):
+            self._bottom.fit()
 
     def _sync(self, *_args) -> None:
         if not shiboken6.isValid(self._area):
             return
         val = self._area.verticalScrollBar().value()
         prog = min(1.0, max(0.0, val / 18.0))
-        if abs(prog - self._progress) < 0.02:
-            return
-        self._progress = prog
-        if prog <= 0.005:
-            self.hide()
-        else:
-            self._fit()
-            if not self.isVisible():
-                self.show()
-            self.raise_()
-            self.update()
+        changed = abs(prog - self._progress) >= 0.02 or (prog <= 0.005 and self.isVisible()) or (
+            prog >= 0.995 and self._progress < 0.995
+        )
+        if changed:
+            self._progress = prog
+            if prog <= 0.005:
+                self.hide()
+            else:
+                self._fit()
+                if not self.isVisible():
+                    self.show()
+                self.raise_()
+                self.update()
+        if shiboken6.isValid(self._bottom):
+            self._bottom.sync()
 
     def eventFilter(self, watched, event) -> bool:
         if event.type() == QEvent.Type.Resize and shiboken6.isValid(self._area) and watched is self._area.viewport():
             self._fit()
+            self._sync()
         return False
 
     def paintEvent(self, _event) -> None:
@@ -254,16 +417,28 @@ class _ScrollEdgeOverlay(QWidget):
             return
         from ok.ui.qt.kit.theme import theme
         painter = QPainter(self)
+        clip, left_inset = _content_layer_corner_info(self)
+        if clip is not None:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setClipPath(clip)
+        pen_w, _half = snap_hairline(painter)
         dark = theme.is_dark()
         line = QColor(theme.color("border_strong" if dark else "border"))
-        line.setAlpha(round(line.alpha() * 0.85 * self._progress))
-        painter.fillRect(QRectF(0, 0, self.width(), 1.0), line)
+        line.setAlpha(round(line.alpha() * (0.85 if dark else 0.72) * self._progress))
+        line_w = max(0.0, self.width() - left_inset)
+        if line_w > 0.0:
+            painter.fillRect(QRectF(left_inset, 0.0, line_w, pen_w), line)
 
-        shade = QLinearGradient(0, 1, 0, self.height())
-        top_alpha = round((36 if dark else 16) * self._progress)
-        shade.setColorAt(0.0, QColor(0, 0, 0, top_alpha))
-        shade.setColorAt(1.0, QColor(0, 0, 0, 0))
-        painter.fillRect(QRectF(0, 1, self.width(), self.height() - 1), shade)
+        # Fade using the theme window tone so light mode stays clean instead of turning gray/dirty.
+        base = QColor(theme.color("window"))
+        top = QColor(base)
+        top.setAlpha(round((208 if dark else 224) * self._progress))
+        end = QColor(base)
+        end.setAlpha(0)
+        shade = QLinearGradient(0.0, pen_w, 0.0, float(self.height()))
+        shade.setColorAt(0.0, top)
+        shade.setColorAt(1.0, end)
+        painter.fillRect(QRectF(0.0, pen_w, float(self.width()), max(0.0, self.height() - pen_w)), shade)
 
 
 def install_scroll_edge(area: QAbstractScrollArea) -> _ScrollEdgeOverlay:

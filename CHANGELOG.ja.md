@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.5-beta.1 (2026-12-31)
+- 4 バッチにわたる Apple Design 全画面 UI 監査・刷新ベータ版（79 ファイル、リリースビルドなし、ランチャーのテスト版チェックで表示）：第 1 バッチで P0 不具合・`theme.changed` リーク・ホットパスを解消（`OtherTab`、`Gacha*` キャッシュ/250ms デバウンス、`Base.small()` LRU、`MapRoutePicture` 部分更新、`EndgameTab` 互換/AA/不要コード削減、`character_code` プリセット/工房 150ms デバウンス自前描画、`BackupTab` Delegate、`RecorderTab` ショートカット/対比度/動的再生ヘッド、`MirrorChyan`/`PluginTab`/`TemplateTab`/`ModifyListDialog`/`StartLoadingDialog`/`LogPage`/`ScheduleTaskTab`/`MarkUpWindow`/`ConnectionPopover`）；第 2 バッチで `ok/ui/qt/kit/` を刷新（両端 AA `accent_text`/`primary_bg`、Windows アクセシビリティ、`theme.install()` 重複抑制、同心角丸、`more`/`save`/`archive` アイコン、`snap_hairline`/四隅パッチ、`60↔165Hz` 更新と装飾省電力、`Toast` 制限/フェード、`ComboBox` 影、統一 `info` トーン、新共通部品 4 種）；第 3 バッチで単一ヘッダー/`RunBar`/`TasksPage`/`SettingsPage`/`AboutTab`/`PluginTab`/`DiagnosisPage`/複数アカウント/`GuideTargetPicker`/ガチャ/マップ/`KeyBar`/`MapOverlay`/`win32_gdi.py`/キャラコードを再設計；第 4 バッチで `EndgameTab` 遅延初期化（冷起動 **`593.30ms → 8.69ms`**、68× 高速化）・キーボード/右クリック/実行中強調、`AxisRecorderTab` 3 カラム Pro ワークベンチ、工房 `>=880px` 右プレビュー、ツールボックス「権限」タブ＆安全復元を追加。
+
 ## 4.0.4-beta.2 (2026-12-30)
 - `EndgameTab` 案 A リデザイン＋ツールバー垂直中央揃えベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`src/gui/EndgameTab.py` で `TabStrip('pill')` を上部ガラスコックピットに統合し、開始/停止ボタンを一本化＆折りたたみ式キャラ選択ドロワー化（閉じ時 `gap=0`、初回展開 `1254×715`）；6 列 `setCellWidget()` テーブルを `PlanRowDelegate`＋`OptionPopover` による枠なし 4 列 2 行リストへ刷新（`cellWidget=0`、`FLASHES=0`、`860px` 横スクロールなし）；`_CenteredFlowLayout` でチェックボックス群と更新ボタンをコンボボックスと垂直中央揃え（誤差 `≤ 1px`）；下部重複ボタンを削除し低頻度/デバッグ設定を `高級与调试选项` に格納（マトリックス高 `-564px`、海墟 `-306px`）；`260ms smoothstep` SIMD クロスフェードを維持（`mean=0.0000`、`24/24` 切替ゼロドリフト）、`_settle_scroll_layout()` 中央値 **`2.98ms`**。
 

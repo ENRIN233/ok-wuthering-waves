@@ -48,7 +48,7 @@ class Base:
     def small(self, left, top, shrink, width, height):
         """缩小的一张 (图, 有没有图 0/1): left、top 和 read 的一样, 宽 width、高 height, 一个像素顶原来 shrink 个(不小于 1)。
 
-        一整张大世界也画得出来(约 1 秒, 放后台线程用), 看过的不留在内存里。
+        复用有界 LRU 瓦片缓存, 避免重复解压 zip 与 imdecode。
         """
         image, known = np.zeros((height, width, 3), np.uint8), np.zeros((height, width), np.uint8)
         for key in self._names:
@@ -58,7 +58,9 @@ class Base:
             if x0 >= x1 or y0 >= y1:
                 continue
             with self._lock:
-                tile = self._load(key)
+                tile = self._tile(key)
+            if tile is None:
+                continue
             for whole, part in zip((image, known), tile):
                 part = cv2.resize(part, (b - a, d - c), interpolation=cv2.INTER_AREA)
                 whole[y0:y1, x0:x1] = part[y0 - c:y1 - c, x0 - a:x1 - a]

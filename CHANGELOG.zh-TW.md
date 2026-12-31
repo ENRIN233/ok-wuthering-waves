@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.5-beta.1 (2026-12-31)
+- 四批次 Apple Design 全站 UI 審查與重構測試版，涵蓋 `79` 個檔案（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：完成第 1 批 P0 修復與洩漏/熱路徑清零（`OtherTab` 參數、全站 `theme.changed` 閉包洩漏、武器圖示快取、抽卡預期 `250ms` 防抖、`Base.small()` LRU 快取、路線圖層快取、`EndgameTab` `int` 增幅/AA 對比/異常膠囊/死碼清理、`character_code` 預設選單解阻與工坊防抖自繪、`BackupTab` `#deniedWarnCard` 與 Delegate 膠囊、`RecorderTab` `←/→`/對比/主題同步/動態播放頭/快照抽屜/摘要膠囊、以及 `MirrorChyan`/`PluginTab`/`TemplateTab`/`ModifyListDialog`/`StartLoadingDialog`/`LogPage`/`ScheduleTaskTab`/`MarkUpWindow`/`ConnectionPopover` 修復）；第 2 批升級 `ok/ui/qt/kit/` 設計底座（雙端 AA `accent_text`/`primary_bg`、Windows 無障礙訊號、`theme.install()` 延遲與去重、6 檔同心圓角與移除 `500` 字重、`more`/`save`/`archive` 圖示、`snap_hairline` 與四角補丁、`60↔165Hz` 熱更新與裝飾降頻、`Toast` 隊列淡隱、`ComboBox` 陰影短距滑入、統一 `info` 語意與 4 個新共用元件）；第 3 批重塑主框架單標題/`RunBar`/`TasksPage`/`SettingsPage`/`AboutTab`/`PluginTab`/`DiagnosisPage`/`MultiAccount`/`GuideTargetPicker`/抽卡/大地圖/`KeyBar`/`MapOverlay`/`win32_gdi.py`/角色程式碼頁；第 4 批落地 `EndgameTab` 類內懶殼（冷啟動 `__init__` **`593.30ms → 8.69ms`**，快 `68×`）＋鍵盤/右鍵/執行中高亮、`AxisRecorderTab` 三欄 Pro 工作台、工坊 `>=880px` 右側預覽分欄、工具箱獨立「目錄權限」頁與帶自動安全備份的一鍵還原。
+
 ## 4.0.4-beta.2 (2026-12-30)
 - 「自動打本」方案 A 版面重構 + 工具列選項垂直置中測試版（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`src/gui/EndgameTab.py` 將 `TabStrip('pill')` 內嵌至頂部玻璃駕駛艙，收斂唯一「開始/停止」與按需下載按鈕，新增「用人」摺疊抽屜（收起 `gap=0`，首展 `pane_w=1254 / pane_h=715`）；以 `PlanRowDelegate` 與 `OptionPopover` 取代 6 欄 `setCellWidget()` 表格為無框 4 欄兩行清單（`cellWidget=0`、`FLASHES=0`、`860px` 零橫向捲軸）；新增 `_CenteredFlowLayout` 讓 `進階/椰果軸`、`按定位湊`、`穩態協議` 與 `重新整理索引` 與 `按配隊表` 垂直置中（偏差 `≤ 1px`）；移除底部重複開始按鈕並將低頻/除錯項收進 `高級與調試選項`（矩陣總高 `-564px`、海墟 `-306px`）；保留 `260ms smoothstep` SIMD 交叉漸變（`mean=0.0000`、`24/24` 切換零漂移），`_settle_scroll_layout()` 中位降至 **`2.98ms`**。
 

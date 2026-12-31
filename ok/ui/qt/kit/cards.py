@@ -6,6 +6,7 @@ from ok.ui.qt.kit.theme import set_style_property
 
 CONTROL_COLUMN = 240
 SUB_ROW_INDENT = 20
+_QWIDGETSIZE_MAX = (1 << 24) - 1
 
 
 class Card(QFrame):
@@ -25,7 +26,8 @@ class SettingRow(QWidget):
     """
 
     def __init__(self, title: str, description: str = None, control: QWidget = None,
-                 control_width: int = CONTROL_COLUMN, indent: bool = False, parent=None):
+                 control_width: int = CONTROL_COLUMN, indent: bool = False, parent=None,
+                 expand_control: bool = False):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setProperty("first", True)
@@ -52,6 +54,7 @@ class SettingRow(QWidget):
         self._row_layout.addLayout(self._control_box)
         self.set_indent(indent)
         self._control_width = control_width
+        self._expand_control = bool(expand_control)
         self._control_expands = False
         self._last_ctrl_w = None
         self._last_hfw_sig = None
@@ -60,10 +63,31 @@ class SettingRow(QWidget):
             self.set_control(control)
 
     def _effective_control_width(self) -> int:
+        if self._expand_control:
+            if not self.isVisible() or self.width() <= 0:
+                return _QWIDGETSIZE_MAX
+            margins = self._row_layout.contentsMargins()
+            avail = max(120, self.width() - margins.left() - margins.right() - self._row_layout.spacing())
+            title_w = self.title_label.sizeHint().width()
+            desc_w = self.description_label.sizeHint().width() if not self.description_label.isHidden() else 0
+            text_reserve = min(max(title_w, desc_w), max(0, avail - 120), int(avail * 0.35))
+            return max(120, avail - text_reserve)
         if not self.isVisible() or self.width() <= 0:
             return self._control_width
         cap = max(120, int(self.width() * 0.48))
         return min(self._control_width, cap)
+
+    def _sync_expand_constraints(self) -> None:
+        if not self._expand_control or not self._control_expands:
+            self.title_label.setMaximumWidth(_QWIDGETSIZE_MAX)
+            self.description_label.setMaximumWidth(560)
+            return
+        if self.isVisible() and self.width() > 0:
+            margins = self._row_layout.contentsMargins()
+            avail = max(120, self.width() - margins.left() - margins.right() - self._row_layout.spacing())
+            text_cap = max(80, min(560, int(avail * 0.35)))
+            self.title_label.setMaximumWidth(text_cap)
+            self.description_label.setMaximumWidth(text_cap)
 
     def set_control(self, control: QWidget | None) -> None:
         if self.control is not None:
@@ -73,17 +97,29 @@ class SettingRow(QWidget):
         if control is None:
             self._control_expands = False
             self._last_ctrl_w = None
+            self._row_layout.setStretch(0, 1)
+            self._row_layout.setStretch(1, 0)
+            self._control_box.setStretch(0, 1)
+            self._sync_expand_constraints()
             return
         expands = control.sizePolicy().horizontalPolicy() not in (
             control.sizePolicy().Policy.Fixed, control.sizePolicy().Policy.Maximum)
         self._control_expands = expands
+        full_right = self._expand_control and expands
+        self._row_layout.setStretch(0, 0 if full_right else 1)
+        self._row_layout.setStretch(1, 1 if full_right else 0)
+        self._control_box.setStretch(0, 0 if full_right else 1)
+        self._sync_expand_constraints()
         if expands:
             control.setMinimumWidth(0)
             want_w = self._effective_control_width()
             self._last_ctrl_w = want_w
             control.setMaximumWidth(want_w)
             control.setMinimumWidth(min(want_w, 120))
-        self._control_box.addWidget(control, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        if full_right:
+            self._control_box.addWidget(control, 1, Qt.AlignmentFlag.AlignVCenter)
+        else:
+            self._control_box.addWidget(control, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
     def set_first(self, first: bool) -> None:
         set_style_property(self, "first", first)
@@ -98,7 +134,8 @@ class SettingRow(QWidget):
         # Scroll areas need the wrapped height in the row's minimum. A layout
         # request also updates it when content changes at the same width.
         etype = event.type()
-        if etype == QEvent.Type.Resize and self.control is not None and self._control_expands:
+        if etype in (QEvent.Type.Resize, QEvent.Type.Show) and self.control is not None and self._control_expands:
+            self._sync_expand_constraints()
             want_w = self._effective_control_width()
             if want_w != self._last_ctrl_w:
                 self._last_ctrl_w = want_w

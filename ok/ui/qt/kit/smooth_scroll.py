@@ -8,6 +8,7 @@ progressive rubber-band resistance at top/bottom limits and interruptible
 from __future__ import annotations
 
 from collections import deque
+import math
 import time
 
 import shiboken6
@@ -53,7 +54,9 @@ class SmoothScrollFilter(QObject):
         self._running = False
         self._accumulator_ms = 0.0
 
-        self._rubber_spring = Spring(0.0, SPRING_SNAPPY, on_update=self._apply_rubber, owner=area)
+        self._rubber_spring = Spring(
+            0.0, SPRING_SNAPPY, on_update=self._apply_rubber, on_rest=self._on_rubber_rest, owner=area
+        )
         self._glide_spring = Spring(0.0, SPRING_FLUID, on_update=self._on_glide_step, owner=area)
         self._setting_bar = False
 
@@ -129,17 +132,39 @@ class SmoothScrollFilter(QObject):
             and not should_skip_motion(self._area)
         )
 
+    def _on_rubber_rest(self) -> None:
+        self._overshoot_raw = 0.0
+
     def _push_overscroll(self, px: float) -> None:
-        if not self._can_rubberband():
+        if not self._can_rubberband() or px == 0.0:
             return
+        cur_val = self._rubber_spring.value
+        cur_vel = self._rubber_spring.velocity
         # Flip direction resets accumulated overshoot immediately
-        if self._overshoot_raw * px < 0:
+        if self._overshoot_raw * px < 0 or cur_val * px < 0:
             self._overshoot_raw = 0.0
+            cur_val = 0.0
+        elif not self._rubber_spring.is_running() and abs(cur_val) < 0.5:
+            self._overshoot_raw = 0.0
+        elif self._overshoot_raw != 0.0 and cur_vel * px < 0:
+            # Decay accumulated overshoot while rebounding inward so later notches blend from live offset
+            prev_disp = rubberband(self._overshoot_raw, 26.0, 0.52)
+            if abs(prev_disp) > 1e-3:
+                decay = max(0.0, min(1.0, abs(cur_val) / abs(prev_disp)))
+                self._overshoot_raw *= decay
         self._overshoot_raw = max(-MAX_RUBBER_OVERSHOOT, min(MAX_RUBBER_OVERSHOOT, self._overshoot_raw + px * 0.45))
         disp = rubberband(self._overshoot_raw, 26.0, 0.52)
-        self._rubber_spring.snap(disp)
-        self._overshoot_raw = 0.0
-        self._rubber_spring.set_target(0.0)
+        omega = 2.0 * math.pi / max(0.02, self._rubber_spring.spec.response)
+        target_vel = disp * math.e * omega
+        sign = 1.0 if px > 0.0 else -1.0
+        if cur_vel * px > 0:
+            blended_vel = cur_vel * 0.35 + target_vel * 0.65
+            next_vel = sign * max(abs(cur_vel), abs(blended_vel))
+        else:
+            next_vel = cur_vel * 0.25 + target_vel
+        max_vel = rubberband(MAX_RUBBER_OVERSHOOT, 26.0, 0.52) * math.e * omega * 1.15
+        next_vel = max(-max_vel, min(max_vel, next_vel))
+        self._rubber_spring.set_target(0.0, velocity=next_vel)
 
     def _apply_rubber(self, offset: float) -> None:
         if not isinstance(self._area, QScrollArea) or not shiboken6.isValid(self._area):

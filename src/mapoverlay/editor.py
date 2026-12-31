@@ -24,8 +24,8 @@ from . import (ABOVE, BELOW, DEFAULTS, FRAME_SIZE, HEIGHT, LEFT, OPACITY, ROUTE,
 from .draw import (GOLD, HANDLE, LEVEL_COLORS, WHITE, draw_editing, draw_handle, draw_overlay, draw_status,
                    draw_walking, level_triangle, map_font)
 from .edits import AUTO, DELETE, DOWN, FLAT, PLACE, TURN, UNDO, UP
-from .picker import BLANK, NEW, Picker
-from .place import drag_corner, frame_box
+from .picker import BLANK, CLOSE, NEW, SEARCH, Picker
+from .place import NEEDED, drag_corner, frame_box
 from .route import by_hand, groups
 from .trails import ADD, FILL
 from .world import MIX
@@ -74,6 +74,49 @@ REACH = 26  # 离标记这么近算指着它
 CORNER_REACH = 36  # 离角上的手柄这么近算按着它
 DRAG = 6  # 按着动了这么多才算拖
 CARRY = 10  # 按着标记动了这么多才算拖它: 点的时候手会抖
+PANEL_BORDER = QColor(255, 255, 255, 41)  # 1px rgba(255,255,255,0.16)
+NEEDED_LABELS = ('小地图禁区', '坐标禁区', '缩放条禁区')
+TOOL_KEYS = {Qt.Key.Key_1: UP, Qt.Key.Key_2: DOWN, Qt.Key.Key_3: FLAT, Qt.Key.Key_4: TURN, Qt.Key.Key_5: DELETE}
+REBOUND_TAU = 0.09
+
+
+def compute_layout(view_w, view_h):
+    """按窗口实际逻辑宽/高(以 1440 高度为单位)动态计算地图和工具栏布局。"""
+    content_w = max(920.0, min(view_w - 64.0, 1900.0 if view_w <= 2560.0 else 2200.0))
+    left = (view_w - content_w) / 2.0
+    bar_top = max(24.0, min(96.0, view_h * (96.0 / HEIGHT)))
+    bar_h = 82.0
+    map_top = bar_top + bar_h + 12.0
+    map_h = max(320.0, min(view_h - map_top - 48.0, 1080.0))
+    bar_rect = QRectF(left, bar_top, content_w, bar_h)
+    map_rect = QRectF(left, map_top, content_w, map_h)
+    btn_top = bar_top + 13.0
+    btn_h = 56.0
+    k = min(1.0, (content_w - 68.0) / 1480.0)
+    gap = 14.0 * k
+    tool_specs = ((UP, '地上', 150.0), (DOWN, '地下', 150.0), (FLAT, '不标', 150.0),
+                  (TURN, '排路线', 160.0), (DELETE, '删', 100.0))
+    x = left + 26.0 * k
+    tools = []
+    for what, text, base_w in tool_specs:
+        w = base_w * k
+        tools.append((what, text, QRectF(x, btn_top, w, btn_h)))
+        x += w + gap
+
+    def pack_right(specs):
+        rx = bar_rect.right() - 28.0 * k
+        items = []
+        for what, text, base_w in reversed(specs):
+            w = base_w * k
+            rx -= w
+            items.append((what, text, QRectF(rx, btn_top, w, btn_h)))
+            rx -= gap
+        return tuple(reversed(items))
+
+    actions = pack_right(((MOVE, '挪位置', 136.0), (AUTO, '改回自动', 150.0), (UNDO, '撤回', 104.0),
+                          (LEAVE, '回到游戏', 230.0)))
+    placing = pack_right(((HOME, '放回原处', 150.0), (MARK, '标标记', 154.0), (LEAVE, '回到游戏', 230.0)))
+    return map_rect, bar_rect, tuple(tools), actions, placing
 
 user32 = ctypes.WinDLL('user32', use_last_error=True)
 user32.GetForegroundWindow.restype = wintypes.HWND
@@ -165,13 +208,19 @@ class Editor(QWidget):
         self.tool = UP  # 下次放大还是上次用的那个
         self.placing = False  # 在挪平时那个框, 不是在标标记
         self._worker, self._settings = worker, settings
-        self._picker = Picker(worker, MAP)
+        self._map_rect, self._bar_rect, self._tools, self._actions, self._placing_buttons = (
+            MAP, BAR, TOOLS, ACTIONS, PLACING)
+        self._layout_size = (2560.0, float(HEIGHT))
+        self._picker = Picker(worker, self._map_rect)
         self._trail = None  # 刚才在走哪条
         self._game = None
         self._focused = self._leaving = False
         self._opened_at = 0
         self._scale = 1.0
         self._center, self._zoom = np.zeros(2), 1.0
+        self._bounds_cache = None
+        self._rebounding = False
+        self._rebound_at = None
         self._ground = Ground()
         self._pieces = None, []  # (照这份标记分的, 一片片的标记)
         self._press = None  # 按下的 (键, 位置, 按在哪, 见 _target_at, 左键按着标记就是 (标记, 离它的正中多远))
@@ -199,8 +248,8 @@ class Editor(QWidget):
         worker.start_edit()
         self.placing = not worker.atlas.here  # 没有标记就只能挪位置
         self._game, self._opened_at = worker.game, time.time()
-        self._focused = self._leaving = self._panning = False
-        self._press = self._pointer = self._drawn = self._carried = None
+        self._focused = self._leaving = self._panning = self._rebounding = False
+        self._press = self._pointer = self._drawn = self._carried = self._bounds_cache = self._rebound_at = None
         first = next(map(real, worker.atlas.here), (0, 0))
         self._center = np.array(worker.position or first, float)
         self._zoom = self._settings[SCALE]
@@ -216,6 +265,17 @@ class Editor(QWidget):
         self._scale = rect[3] / HEIGHT
         if self.geometry().getRect() != tuple(rect):
             self.setGeometry(*rect)
+        self._update_layout()
+
+    def _update_layout(self):
+        if self._scale <= 0 or self.width() <= 0 or self.height() <= 0:
+            return
+        vw, vh = self.width() / self._scale, self.height() / self._scale
+        if abs(vw - self._layout_size[0]) < 1.0 and abs(vh - self._layout_size[1]) < 1.0:
+            return
+        self._layout_size = (vw, vh)
+        self._map_rect, self._bar_rect, self._tools, self._actions, self._placing_buttons = compute_layout(vw, vh)
+        self._picker.set_area(self._map_rect)
 
     def _take_focus(self):
         user32.SetForegroundWindow(int(self.winId()))
@@ -264,9 +324,89 @@ class Editor(QWidget):
         rect = grab.client_rect(self._game)
         if grab.supported(*rect[2:]):
             self._place(rect)
+        self._step_rebound()
         self._refresh()
 
     # --- 图上有什么 -------------------------------------------------------------------
+
+    def _world_bounds(self):
+        worker, atlas = self._worker, self._worker.atlas
+        key = (worker.cleared, atlas.index, atlas.current.version, worker.marks, worker.position is not None)
+        if self._bounds_cache is not None and self._bounds_cache[0] == key:
+            return self._bounds_cache[1]
+        points = [center for _, center in atlas.current.places()]
+        half_tile = TILE / MAP_SCALE / 2.0
+        xs, ys = [], []
+        if points:
+            xs.extend((min(p[0] for p in points) - half_tile, max(p[0] for p in points) + half_tile))
+            ys.extend((min(p[1] for p in points) - half_tile, max(p[1] for p in points) + half_tile))
+        for mark in atlas.here:
+            mx, my = real(mark)
+            xs.append(mx)
+            ys.append(my)
+        if worker.position is not None:
+            xs.append(worker.position[0])
+            ys.append(worker.position[1])
+        bounds = (min(xs) - 80.0, min(ys) - 80.0, max(xs) + 80.0, max(ys) + 80.0) if xs and ys else None
+        self._bounds_cache = (key, bounds)
+        return bounds
+
+    def _apply_pan_delta(self, delta_world):
+        candidate = self._center - delta_world
+        bounds = self._world_bounds()
+        if bounds is None:
+            self._center = candidate
+            return
+        min_x, min_y, max_x, max_y = bounds
+        view_w = self._map_rect.width() / max(0.01, self._zoom)
+        view_h = self._map_rect.height() / max(0.01, self._zoom)
+        soft_x = min(400.0, max(120.0, view_w * 0.28))
+        soft_y = min(400.0, max(120.0, view_h * 0.28))
+        out = []
+        for cur, raw, lo, hi, soft in ((self._center[0], candidate[0], min_x, max_x, soft_x),
+                                       (self._center[1], candidate[1], min_y, max_y, soft_y)):
+            if raw < lo and raw < cur:
+                val = cur + (raw - cur) * 0.35
+            elif raw > hi and raw > cur:
+                val = cur + (raw - cur) * 0.35
+            else:
+                val = raw
+            out.append(min(hi + soft, max(lo - soft, val)))
+        self._center = np.array(out, float)
+
+    def _maybe_rebound(self):
+        bounds = self._world_bounds()
+        if bounds is None:
+            self._rebounding = False
+            return
+        min_x, min_y, max_x, max_y = bounds
+        clamped = np.array([min(max_x, max(min_x, self._center[0])),
+                            min(max_y, max(min_y, self._center[1]))], float)
+        if np.hypot(*(clamped - self._center)) > 0.5:
+            self._rebounding = True
+            self._rebound_at = time.perf_counter()
+        else:
+            self._rebounding = False
+
+    def _step_rebound(self):
+        if not self._rebounding or self._panning:
+            return
+        bounds = self._world_bounds()
+        if bounds is None:
+            self._rebounding = False
+            return
+        now = time.perf_counter()
+        dt = 0.0 if self._rebound_at is None else min(0.25, max(0.0, now - self._rebound_at))
+        self._rebound_at = now
+        min_x, min_y, max_x, max_y = bounds
+        target = np.array([min(max_x, max(min_x, self._center[0])),
+                           min(max_y, max(min_y, self._center[1]))], float)
+        diff = target - self._center
+        if float(np.hypot(*diff)) < 0.8:
+            self._center = target
+            self._rebounding = False
+        else:
+            self._center = self._center + diff * (1.0 - math.exp(-dt / REBOUND_TAU))
 
     def _refresh(self):
         worker = self._worker
@@ -304,7 +444,7 @@ class Editor(QWidget):
 
     def _frame(self):
         """地图那块, 物理像素。"""
-        return QRectF(MAP.topLeft() * self._scale, MAP.size() * self._scale)
+        return QRectF(self._map_rect.topLeft() * self._scale, self._map_rect.size() * self._scale)
 
     def _box(self):
         """平时那个框现在在哪, 物理像素。"""
@@ -323,7 +463,7 @@ class Editor(QWidget):
 
     def _to_frame(self, x, y):
         """世界坐标 -> 在地图那块里的位置。"""
-        middle, zoom = MAP.size() * self._scale / 2, self._zoom * self._scale
+        middle, zoom = self._map_rect.size() * self._scale / 2, self._zoom * self._scale
         return QPointF(middle.width() + (x - self._center[0]) * zoom, middle.height() + (y - self._center[1]) * zoom)
 
     def _to_world(self, at):
@@ -344,7 +484,7 @@ class Editor(QWidget):
         return next((what for what, _, rect in self._buttons() if rect.contains(at / self._scale)), None)
 
     def _buttons(self):
-        return PLACING if self.placing else TOOLS + ACTIONS
+        return self._placing_buttons if self.placing else self._tools + self._actions
 
     def _target_at(self, at):
         """指着哪: 按钮、'map'、'box'、CORNERS 里的、单子上的(见 Picker.target_at) 或 None。"""
@@ -384,6 +524,8 @@ class Editor(QWidget):
             return bool(self._worker.atlas.here)
         if what == TURN:
             return self._worker.atlas.trail != MIX
+        if what in (CLOSE, SEARCH):
+            return True
         return what != UNDO or self._worker.edits.can_undo
 
     # --- 拖标记 -----------------------------------------------------------------------
@@ -429,13 +571,50 @@ class Editor(QWidget):
 
     # --- 鼠标和键盘: 一样都不往外传 ---------------------------------------------------
 
+    def inputMethodEvent(self, event):
+        if self._picker.adding and event.commitString():
+            self._picker.add_query_text(event.commitString())
+            self._refresh()
+
     def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Escape and self._carrying():  # 只是不挪了; 松手前别的都不算
+        key, mods = event.key(), event.modifiers()
+        if key == Qt.Key.Key_Escape and self._carrying():  # 只是不挪了; 松手前别的都不算
             self._carried, self._press = None, (*self._press[:2], None, None)
             self._point()
             self._refresh()
-        elif event.key() == Qt.Key.Key_Escape and not event.isAutoRepeat():
+            return
+        if key == Qt.Key.Key_Z and (mods & Qt.KeyboardModifier.ControlModifier) and not self.placing:
+            if self._usable(UNDO):
+                self._worker.edit(UNDO)
+                self._refresh()
+            return
+        if self._picker.adding:
+            if key == Qt.Key.Key_Escape and not event.isAutoRepeat():
+                self._picker.close_adding()
+                self._refresh()
+            elif key == Qt.Key.Key_Backspace:
+                self._picker.backspace_query()
+                self._refresh()
+            elif (event.text() and event.text().isprintable()
+                  and not (mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
+                                   | Qt.KeyboardModifier.MetaModifier))):
+                self._picker.add_query_text(event.text())
+                self._refresh()
+            return
+        if key == Qt.Key.Key_Escape and not event.isAutoRepeat():
             self._leaving = True
+        elif key in TOOL_KEYS and not self.placing and not (mods & (Qt.KeyboardModifier.ControlModifier
+                                                                    | Qt.KeyboardModifier.AltModifier)):
+            tool = TOOL_KEYS[key]
+            if self._usable(tool):
+                self.tool = tool
+                self._refresh()
+        elif key == Qt.Key.Key_Space and not self.placing and not event.isAutoRepeat():
+            target = self._worker.position or next(map(real, self._worker.atlas.here), None)
+            if target is not None:
+                self._center = np.array(target, float)
+                self._rebounding = False
+                self._refresh()
 
     def keyReleaseEvent(self, _event):
         pass
@@ -461,7 +640,8 @@ class Editor(QWidget):
             button, start, target, _ = self._press
             if self._panning or math.dist(at.toTuple(), start.toTuple()) > DRAG * self._scale:
                 self._panning = True
-                self._center = self._center - np.array((at - start).toTuple()) / (self._zoom * self._scale)
+                self._rebounding = False
+                self._apply_pan_delta(np.array((at - start).toTuple()) / (self._zoom * self._scale))
                 self._press = button, at, target, None
         elif self._press and self._press[2] == 'box':
             corner = self._start.topLeft() + at - self._press[1]
@@ -485,12 +665,14 @@ class Editor(QWidget):
             self._worker.edit(PLACE, (number, x, y))
         elif button == Qt.MouseButton.LeftButton and not self._leaving and not panned:
             if target == 'map' and self._picker.adding:  # 点到外面: 不加了
-                self._picker.adding = False
+                self._picker.close_adding()
             elif target == 'map':
                 if held:
                     self._worker.edit(self.tool, held[0]['id'])
             elif target and target == self._target_at(event.position()):
                 self._click(target)
+        if panned:
+            self._maybe_rebound()
         self._point()
         self._refresh()
 
@@ -505,6 +687,7 @@ class Editor(QWidget):
             before = self._zoom
             self._zoom = min(SCALE_RANGE[1], max(SCALE_RANGE[0], before * 1.15 ** (event.angleDelta().y() / 120)))
             self._center = self._center + away / before - away / self._zoom
+            self._maybe_rebound()
             if self._carrying():
                 self._carry(at)
             self._refresh()
@@ -530,9 +713,16 @@ class Editor(QWidget):
         elif what == UNDO:
             self._worker.edit(UNDO)
         elif what == NEW:
-            self._picker.adding = not self._picker.adding
+            if self._picker.adding:
+                self._picker.close_adding()
+            else:
+                self._picker.adding = True
+        elif what == CLOSE:
+            self._picker.close_adding()
+        elif what == SEARCH:
+            return
         elif isinstance(what, tuple):  # 换一条、加一套
-            self._picker.adding = False
+            self._picker.close_adding()
             self._worker.edit(*what)
             if what[0] == ADD:
                 self.tool = TURN
@@ -549,6 +739,8 @@ class Editor(QWidget):
             shape = Qt.CursorShape.SizeFDiagCursor if right == below else Qt.CursorShape.SizeBDiagCursor
         elif self.placing and self._pointer is not None and self._under(self._pointer) == 'box':
             shape = Qt.CursorShape.SizeAllCursor
+        elif button == SEARCH:
+            shape = Qt.CursorShape.IBeamCursor
         elif mark is not None or button and self._usable(button):
             shape = Qt.CursorShape.PointingHandCursor
         if self.cursor().shape() != shape:
@@ -568,7 +760,10 @@ class Editor(QWidget):
         else:
             self._paint_map(painter, mark)
         painter.restore()
-        painter.setPen(QPen(GOLD, 3 * self._scale))
+        if self.placing:
+            self._paint_needed_zones(painter)
+        # 容器边框收敛为 1px rgba(255,255,255,0.16), 不再用粗金框
+        painter.setPen(QPen(PANEL_BORDER, 1.0))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(self._box() if self.placing else self._frame())
         painter.scale(self._scale, self._scale)
@@ -620,35 +815,70 @@ class Editor(QWidget):
                          worker.position, worker.heading)
             draw_walking(painter, atlas.walking if self._settings[ROUTE] else None, self._scale)
 
+    def _paint_needed_zones(self, painter):
+        """「挪位置」模式下用低对比斜线虚框标出 NEEDED 禁区(小地图/坐标/缩放条)。"""
+        scale = self._scale
+        step = max(10.0, 14.0 * scale)
+        for label, (left, top, wide, high) in zip(NEEDED_LABELS, NEEDED):
+            zone = QRectF(left * scale, top * scale, wide * scale, high * scale)
+            painter.save()
+            painter.setClipRect(zone)
+            painter.fillRect(zone, QColor(255, 255, 255, 16))
+            painter.setPen(QPen(QColor(255, 255, 255, 34), 1.0))
+            d = -zone.height()
+            while d < zone.width():
+                painter.drawLine(QPointF(zone.left() + d, zone.top()),
+                                 QPointF(zone.left() + d + zone.height(), zone.bottom()))
+                d += step
+            painter.restore()
+            dash_pen = QPen(QColor(255, 255, 255, 92), 1.0, Qt.PenStyle.DashLine)
+            painter.setPen(dash_pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(zone)
+            if zone.height() >= 20 and zone.width() >= 56:
+                painter.setFont(map_font(max(11, 14 * scale)))
+                painter.setPen(QColor(220, 224, 232, 160))
+                painter.drawText(zone.adjusted(6, 0, -6, 0), Qt.AlignmentFlag.AlignCenter, label)
+
     def _paint_bar(self, painter, hot, hover):
         trail = self._worker.atlas.walking
         auto, auto_hint = (FILL_TEXT, FILL_HINT) if self._empty_trail() else (TRAIL_AUTO, TRAIL_HINTS[AUTO])
-        painter.setPen(QPen(QColor(255, 210, 74, 200), 2))
-        painter.setBrush(QColor(22, 26, 32, 240))
-        painter.drawRoundedRect(BAR, 14, 14)
+        hairline = 1.0 / max(0.1, self._scale)
+        painter.setPen(QPen(PANEL_BORDER, hairline))
+        painter.setBrush(QColor(18, 21, 27, 238))
+        painter.drawRoundedRect(self._bar_rect, 14, 14)
         for what, text, rect in self._buttons():
             chosen, usable = what == self.tool, self._usable(what)
             painter.setOpacity(1 if usable else .4)
             if what != LEAVE or what == hot:
-                painter.setPen(QPen(GOLD if chosen else QColor(255, 255, 255, 70), 2))
-                painter.setBrush(QColor(255, 210, 74, 50) if chosen
+                painter.setPen(QPen(GOLD, 2) if chosen else QPen(PANEL_BORDER, hairline))
+                painter.setBrush(QColor(255, 210, 74, 48) if chosen
                                  else QColor(255, 255, 255, 44 if usable and what == hot else 18))
                 painter.drawRoundedRect(rect, 9, 9)
             self._paint_text(painter, what, auto if trail and what == AUTO else text, rect, chosen)
         painter.setOpacity(1)
         again = self.tool == TURN and hover not in self._worker.route.reached and any(
             mark['id'] == hover and mark['turn'] for mark in self._worker.marks)
-        painter.setFont(map_font(25))
+        painter.setFont(map_font(23))
         painter.setPen(QColor('#C9CCD3'))
-        left, hints = 1150, {**HINTS, **TRAIL_HINTS} if trail else HINTS
+        hints = {**HINTS, **TRAIL_HINTS} if trail else HINTS
         hint = (TRAIL_AGAIN if trail else HINT_AGAIN) if again else hints[self.tool]
         if self.tool == TURN and not self._usable(TURN):
             hint = MIX_TURN
         if trail and hot == AUTO:
             hint = auto_hint
         if self.placing:
-            left, hint = 356, PLACE_HINT if self._worker.atlas.here else f'{PLACE_HINT}   {NO_MARKS_HINT}'
-        painter.drawText(QRectF(left, BAR.top(), 1536 - left, BAR.height()), Qt.AlignmentFlag.AlignVCenter, hint)
+            hint_left = self._bar_rect.left() + 26.0
+            hint_right = self._placing_buttons[0][2].left() - 16.0
+            hint = PLACE_HINT if self._worker.atlas.here else f'{PLACE_HINT}   {NO_MARKS_HINT}'
+        else:
+            hint_left = self._tools[-1][2].right() + 22.0
+            hint_right = self._actions[0][2].left() - 14.0
+        hint_w = max(0.0, hint_right - hint_left)
+        if hint_w >= 40.0:
+            elided = painter.fontMetrics().elidedText(hint, Qt.TextElideMode.ElideRight, int(hint_w))
+            painter.drawText(QRectF(hint_left, self._bar_rect.top(), hint_w, self._bar_rect.height()),
+                             Qt.AlignmentFlag.AlignVCenter, elided)
 
     @staticmethod
     def _paint_text(painter, what, text, rect, bold):

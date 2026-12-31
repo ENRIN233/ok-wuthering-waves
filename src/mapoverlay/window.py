@@ -6,12 +6,13 @@
 这个进程关了 Qt 的高 DPI 缩放, 坐标都是物理像素; 字和箭头的大小按游戏画面的高度算, 不跟框的大小和系统缩放变。
 """
 import ctypes
+import math
 import time
 from ctypes import wintypes
 
 import numpy as np
 from PySide6.QtCore import QAbstractNativeEventFilter, QCoreApplication, QObject, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from . import CURSOR, OPACITY, OPACITY_RANGE, ROUTE, SCALE, SCALE_RANGE, SHOWN, maps, trails
@@ -19,7 +20,9 @@ from .draw import draw_overlay, draw_status, draw_walking, map_font
 from .editor import EDIT_KEYS, Ground
 from .place import frame_box
 
-FRAME_MS = 33
+FRAME_MS = 16
+FOLLOW_TAU = 0.08  # 指数平滑时间常数(秒)
+CORNER_RADIUS = 12.0
 STALE_SECONDS = 1.5  # 这么久没读到位置, 箭头变灰
 CONFIRM_SECONDS = 4  # 清空要在这几秒里按两次
 TIP_SECONDS = 20  # 编辑的热键换了, 刚开那会儿说一声
@@ -52,6 +55,7 @@ class MapWindow(QWidget):
         self._worker = worker
         self._ground = Ground(clear=True, most=0)
         self._position = None  # 画在正中的位置, 比读到的走得平滑
+        self._follow_at = None
         self._drawn = None
         self._scale = 1.0
         self._timer = QTimer(self)
@@ -84,16 +88,22 @@ class MapWindow(QWidget):
                 worker.window_shown = True
             self.setVisible(show)
             if not show:
+                self._follow_at = None
                 worker.hid_at, worker.window_shown = time.time(), False
 
     def _follow(self):
+        now = time.perf_counter()
         if self._worker.position is None:
+            self._follow_at = now
             return
+        dt = 0.0 if self._follow_at is None else min(0.25, max(0.0, now - self._follow_at))
+        self._follow_at = now
         target = np.array(self._worker.position, float)
         if self._position is None or np.abs(target - self._position).max() > 60:
             self._position = target
         else:
-            self._position = self._position + (target - self._position) * .25
+            alpha = 1.0 - math.exp(-dt / FOLLOW_TAU)
+            self._position = self._position + (target - self._position) * alpha
 
     def _state(self, now):
         worker = self._worker
@@ -115,6 +125,11 @@ class MapWindow(QWidget):
         now = time.time()
         if self._map_shown() and self._position is not None:
             frame = QRectF(self.rect())
+            border_rect = frame.adjusted(0.5, 0.5, -0.5, -0.5)
+            clip = QPainterPath()
+            clip.addRoundedRect(border_rect, CORNER_RADIUS, CORNER_RADIUS)
+            painter.save()
+            painter.setClipPath(clip)
             zoom = self.settings[SCALE] * self._scale
             painter.setOpacity(self.settings[OPACITY])
             self._ground.paint(painter, self._map_key(), self._worker.atlas.current, frame, self._position, zoom,
@@ -130,6 +145,10 @@ class MapWindow(QWidget):
                          now - self._worker.position_at > STALE_SECONDS, self._goal())
             draw_status(painter, frame, self._scale, self._status(now))
             draw_walking(painter, self._trail(), self._scale)
+            painter.restore()
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor(255, 255, 255, 51), 1.0))
+            painter.drawPath(clip)
         if now < self._worker.message[0]:
             self._paint_message(painter, self._worker.message[1])
         painter.end()
@@ -194,8 +213,8 @@ class MapWindow(QWidget):
             scale *= (self.width() - 8) / width
             width = width_at(scale)
         rect = QRectF((self.width() - width) / 2, 24 * scale, width, (20 + 36 * len(lines)) * scale)
-        painter.setPen(QPen(QColor(255, 210, 74), 2 * scale))
-        painter.setBrush(QColor(22, 26, 32, 235))
+        painter.setPen(QPen(QColor(255, 255, 255, 51), 1.0))
+        painter.setBrush(QColor(16, 18, 24, 232))
         painter.drawRoundedRect(rect, 10 * scale, 10 * scale)
         painter.setPen(QColor(255, 255, 255))
         painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)

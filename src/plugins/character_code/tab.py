@@ -32,30 +32,197 @@ import src.gui.CharacterCodeTab as _upstream
 from src.gui.CharacterCodeTab import CharacterCodeTab as _BuiltinTab
 
 from collections import OrderedDict
+from datetime import datetime
 from pathlib import Path
+import re
+import threading
 
-from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPixmap
+import shiboken6
+from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QColor, QFont, QFontMetrics, QFontMetricsF, QKeySequence, QPainter, QPainterPath,
+    QPen, QPixmap, QShortcut, QTextLayout,
+)
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QSplitter, QTextEdit, QVBoxLayout, QWidget,
+    QAbstractItemView, QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QSplitter, QStyle,
+    QStyledItemDelegate, QStyleOptionViewItem, QTableWidgetItem, QTextEdit, QToolButton, QVBoxLayout, QWidget,
 )
 
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.cards import Card
-from ok.ui.qt.kit.dialogs import Dialog
-from ok.ui.qt.kit.feedback import show_toast
+from ok.ui.qt.kit.components import SearchInput
+from ok.ui.qt.kit.dialogs import Dialog, confirm
+from ok.ui.qt.kit.feedback import Pill, show_toast
 from ok.ui.qt.kit.icons import icon as kit_icon
+from ok.ui.qt.kit.inputs import ComboBox
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.motion import _CrossfadeBlender, _PageFadeDriver, _spec_for_duration, paint_rounded
+from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
 from ok.ui.qt.kit.spring import RectSpring, should_skip_motion
 from ok.ui.qt.kit.tabs import TabStrip
-from ok.ui.qt.kit.theme import MONO_FONT_FAMILY, rgba, set_style_property, theme
+from ok.ui.qt.kit.theme import rgba, set_style_property, theme
 
 from . import presets as team_presets
 
 CODE_FADE_DURATION = 220
 TEAM_INDICATOR_DURATION = 150
 _DIFF_CACHE_MAX = 12
+_TEAM_DRIFTED_ROLE = Qt.ItemDataRole.UserRole + 10
+_TEAM_PRESET_COUNT_ROLE = Qt.ItemDataRole.UserRole + 11
+
+
+def _compute_diff_hunks(diff_set: frozenset[int]) -> list[int]:
+    if not diff_set:
+        return []
+    sorted_lines = sorted(diff_set)
+    hunks = [sorted_lines[0]]
+    for prev, cur in zip(sorted_lines, sorted_lines[1:]):
+        if cur > prev + 1:
+            hunks.append(cur)
+    return hunks
+
+
+def _compute_diff_lines_static(builtin_lines: list[str], current_text: str) -> frozenset[int]:
+    current_lines = current_text.splitlines()
+    changed = set()
+    for tag, _i1, _i2, j1, j2 in _upstream.difflib.SequenceMatcher(
+        None, builtin_lines, current_lines
+    ).get_opcodes():
+        if tag != "equal":
+            changed.update(range(j1, max(j2, j1 + 1)))
+    return frozenset(changed)
+
+
+class _CodeStatePill(Pill):
+    """Kit Pill extended with the theme's ``info`` semantic tone."""
+
+    def __init__(self, text: str = "", tone: str = "neutral", parent=None):
+        self._custom_tone = tone if tone == "info" else None
+        super().__init__(text, "neutral" if tone == "info" else tone, parent)
+        self.setObjectName("codeStatePill")
+        if tone == "info":
+            set_style_property(self, "tone", "info")
+
+    def set_tone(self, tone: str) -> None:
+        if tone == "info":
+            self._custom_tone = "info"
+            set_style_property(self, "tone", "info")
+            self.update()
+            return
+        self._custom_tone = None
+        super().set_tone(tone)
+
+    def paintEvent(self, event) -> None:
+        if self._custom_tone != "info":
+            super().paintEvent(event)
+            return
+        info_color = theme.color("info")
+        fill = QColor(info_color)
+        outline = QColor(info_color)
+        fill.setAlphaF(0.14 if theme.is_dark() else 0.12)
+        outline.setAlphaF(0.38 if theme.is_dark() else 0.35)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setBrush(fill)
+        painter.setPen(QPen(outline, 1))
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 6.0, 6.0)
+        painter.end()
+        QLabel.paintEvent(self, event)
+
+
+class _TeamBadgeDelegate(QStyledItemDelegate):
+    """绘制统一语义色状态圆点（import=info 蓝，builtin/none=中性灰）与漂移/预设微角标。"""
+
+    _DOT_SIZE = 14
+    _DOT_CORE = 8
+
+    def paint(self, painter: QPainter, option, index) -> None:
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        text = opt.text or ""
+        state = index.data(_upstream.TEAM_CODE_STATE_ROLE)
+        drifted = bool(index.data(_TEAM_DRIFTED_ROLE))
+        preset_count = int(index.data(_TEAM_PRESET_COUNT_ROLE) or 0)
+
+        badges: list[tuple[str, str]] = []
+        if drifted:
+            badges.append(("漂移", "warning"))
+        if preset_count > 0:
+            badges.append((f"{preset_count}套", "neutral"))
+
+        opt.text = ""
+        opt.features &= ~QStyleOptionViewItem.ViewItemFeature.HasDecoration
+        opt.state &= ~QStyle.StateFlag.State_HasFocus
+        style = opt.widget.style() if opt.widget else QApplication.style()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
+
+        rect = opt.rect
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        left_x = rect.x() + 10
+        right_x = rect.right() - 8
+
+        # 右侧微角标（从右向左排布）
+        badge_font = QFont(opt.font)
+        badge_font.setPixelSize(10)
+        badge_font.setWeight(QFont.Weight.DemiBold)
+        bfm = QFontMetrics(badge_font)
+        dark = theme.is_dark()
+        for label, tone in reversed(badges):
+            bw = bfm.horizontalAdvance(label) + 10
+            bh = 17
+            bx = right_x - bw
+            by = rect.y() + (rect.height() - bh) / 2.0
+            brect = QRectF(bx, by, bw, bh)
+            if tone == "warning":
+                wc = theme.color("warning")
+                bfill = QColor(wc)
+                bfill.setAlphaF(0.18 if dark else 0.14)
+                bline = QColor(wc)
+                bline.setAlphaF(0.45 if dark else 0.38)
+                bfg = wc
+            else:
+                bfill = theme.color("control")
+                bline = theme.color("border")
+                bfg = theme.color("text_secondary")
+            painter.setBrush(bfill)
+            painter.setPen(QPen(bline, 1.0))
+            painter.drawRoundedRect(brect.adjusted(0.5, 0.5, -0.5, -0.5), 4.5, 4.5)
+            painter.setFont(badge_font)
+            painter.setPen(bfg)
+            painter.drawText(brect, Qt.AlignmentFlag.AlignCenter, label)
+            right_x = bx - 5
+
+        # 左侧状态圆点（import=info 蓝，builtin/none=中性灰）
+        if state is not None:
+            dot_color = theme.color("info") if state == _upstream.TEAM_CODE_MODE_IMPORT else theme.color("text_tertiary")
+            halo = QColor(dot_color)
+            halo.setAlpha(60)
+            cx = left_x + self._DOT_SIZE / 2.0
+            cy = rect.y() + rect.height() / 2.0
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(halo)
+            painter.drawEllipse(QPointF(cx, cy), self._DOT_SIZE / 2.0, self._DOT_SIZE / 2.0)
+            painter.setBrush(dot_color)
+            painter.drawEllipse(QPointF(cx, cy), self._DOT_CORE / 2.0, self._DOT_CORE / 2.0)
+            left_x += self._DOT_SIZE + 8
+
+        # 队伍名（右侧预留给微角标，避免重叠）
+        text_w = max(0, int(right_x - left_x))
+        if text and text_w > 0:
+            tfont = QFont(opt.font)
+            if opt.state & QStyle.StateFlag.State_Selected:
+                tfont.setWeight(QFont.Weight.DemiBold)
+            painter.setFont(tfont)
+            painter.setPen(theme.color("text"))
+            elided = QFontMetrics(tfont).elidedText(text, Qt.TextElideMode.ElideRight, text_w)
+            painter.drawText(
+                QRect(int(left_x), rect.y(), text_w, rect.height()),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                elided,
+            )
+        painter.restore()
 
 
 class _TeamListRowIndicator:
@@ -75,7 +242,8 @@ class _TeamListRowIndicator:
         team_list.verticalScrollBar().valueChanged.connect(self._sync_scroll)
         self._orig_paint = team_list.paintEvent
         team_list.paintEvent = self._paint_event
-        theme.changed.connect(lambda: team_list.viewport().update())
+        self._viewport = team_list.viewport()
+        theme.changed.connect(self._viewport.update)
 
     def _target_rect(self) -> QRectF | None:
         row = self._list.currentRow()
@@ -192,7 +360,24 @@ class _CodeCrossfadeOverlay(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        host.installEventFilter(self)
         self.hide()
+
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self._host and event.type() in (QEvent.Type.Resize, QEvent.Type.Move):
+            self.sync_geometry()
+        return super().eventFilter(watched, event)
+
+    def sync_geometry(self) -> None:
+        rect = self._host.rect()
+        if self.geometry() != rect:
+            old_size = self.size()
+            self.setGeometry(rect)
+            if self.isVisible():
+                if self._fade.is_running() and old_size != rect.size():
+                    self.clear()
+                else:
+                    self.update()
 
     def is_animating(self) -> bool:
         return self._fade.is_running()
@@ -202,6 +387,8 @@ class _CodeCrossfadeOverlay(QWidget):
             pix = self._blender.capture_pixmap(self._progress)
             if pix is not None:
                 return pix
+        if self.isVisible():
+            self.hide()
         host = self._host
         w, h = host.width(), host.height()
         if w <= 0 or h <= 0:
@@ -645,12 +832,24 @@ def _patch_dialogs():
     _upstream.TranslatedDialog.add_field = _add_field
 
     # 2. ImportTeamDialog / ExportTeamDialog / TeamInfoDialog 样式与主题联动
-    def _polish_dialog_text_boxes(dialog):
-        import shiboken6
-        dialog.body.setSpacing(10)
+    class _DialogBoxStyler(QObject):
+        def __init__(self, dialog):
+            super().__init__(dialog)
+            self._dialog = dialog
+            self.apply()
+            theme.changed.connect(self.apply)
+            dialog.destroyed.connect(self._disconnect)
 
-        def _apply_boxes():
+        def _disconnect(self, *_args):
+            try:
+                theme.changed.disconnect(self.apply)
+            except (TypeError, RuntimeError):
+                pass
+
+        def apply(self):
+            dialog = self._dialog
             if not shiboken6.isValid(dialog):
+                self._disconnect()
                 return
             tokens = theme.tokens()
             for lbl in dialog.panel.findChildren(QLabel):
@@ -666,8 +865,9 @@ def _patch_dialogs():
                 else:
                     edit.setStyleSheet("QTextEdit { border-radius: 10px; padding: 8px 10px; }")
 
-        _apply_boxes()
-        theme.changed.connect(_apply_boxes)
+    def _polish_dialog_text_boxes(dialog):
+        dialog.body.setSpacing(10)
+        _DialogBoxStyler(dialog)
 
     for cls_name in ("ImportTeamDialog", "ExportTeamDialog", "TeamInfoDialog", "TeamSelectionDialog"):
         cls = getattr(_upstream, cls_name, None)
@@ -683,34 +883,833 @@ def _patch_dialogs():
 
         cls.__init__ = _make_init(orig_init)
 
-    # 3. WorkshopDialog 表格去网格线、隔行底色、搜索图标与小胶囊按钮，窗口化下完整容纳最后一列「导入」
+    # 3. WorkshopDialog 表格去网格线、隔行底色、搜索防抖、分栏预览工作台、筛选排序与自绘操作列/存在徽章
+    _WORKSHOP_EXISTS_ROLE = Qt.ItemDataRole.UserRole + 21
+    _WORKSHOP_SPLIT_BREAKPOINT = 880
+
+    def _workshop_code_key(code) -> str:
+        if not isinstance(code, dict):
+            return str(id(code))
+        for field in ("downloadUrl", "rawUrl", "filename"):
+            val = code.get(field)
+            if val:
+                return str(val)
+        return f"{code.get('team', '')}|{code.get('name', '')}|{code.get('author', '')}|{code.get('version', '')}"
+
+    def _canon_member_name(name) -> str:
+        raw = str(name or "").strip()
+        if not raw:
+            return ""
+        try:
+            eng = _upstream.get_english_char_name(raw)
+            if eng:
+                raw = str(eng).strip()
+        except Exception:
+            pass
+        return raw.casefold()
+
+    def _extract_team_key(team) -> frozenset[str]:
+        if not team:
+            return frozenset()
+        if isinstance(team, str):
+            items = [part for part in team.split(",") if part.strip()]
+        else:
+            try:
+                items = list(team)
+            except TypeError:
+                return frozenset()
+        return frozenset(k for k in (_canon_member_name(m) for m in items) if k)
+
+    def _extract_code_members_key(code) -> frozenset[str]:
+        if not isinstance(code, dict):
+            return frozenset()
+        raw_members = code.get("members")
+        if isinstance(raw_members, (list, tuple)) and raw_members:
+            return _extract_team_key(raw_members)
+        return _extract_team_key(code.get("team", ""))
+
+    def _load_local_team_keys() -> set[frozenset[str]]:
+        keys: set[frozenset[str]] = set()
+        try:
+            for team in _upstream.list_custom_teams():
+                k = _extract_team_key(team)
+                if k:
+                    keys.add(k)
+        except Exception:
+            pass
+        return keys
+
+    def _workshop_code_timestamp(code) -> float:
+        if not isinstance(code, dict):
+            return 0.0
+        ts = code.get("timestamp")
+        if ts not in (None, ""):
+            try:
+                return float(ts)
+            except (TypeError, ValueError):
+                pass
+        modified_at = code.get("modifiedAt")
+        if modified_at:
+            try:
+                return datetime.fromisoformat(str(modified_at).replace("Z", "+00:00")).timestamp()
+            except (TypeError, ValueError):
+                pass
+        return 0.0
+
+    class _WorkshopTeamDelegate(QStyledItemDelegate):
+        """在队伍列右侧绘制轻量「已存在」微徽章，并自动省略队伍名避免重叠。"""
+
+        def paint(self, painter: QPainter, option, index) -> None:
+            opt = QStyleOptionViewItem(option)
+            self.initStyleOption(opt, index)
+            text = opt.text or ""
+            exists = bool(index.data(_WORKSHOP_EXISTS_ROLE))
+
+            opt.text = ""
+            opt.features &= ~QStyleOptionViewItem.ViewItemFeature.HasDecoration
+            opt.state &= ~QStyle.StateFlag.State_HasFocus
+            widget = opt.widget
+            style = widget.style() if widget is not None else QApplication.style()
+            style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, widget)
+
+            rect = opt.rect
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+            left_x = rect.x() + 8
+            right_x = rect.right() - 6
+            if exists:
+                badge_text = "已存在"
+                bfont = QFont(opt.font)
+                bfont.setPixelSize(10)
+                bfont.setWeight(QFont.Weight.DemiBold)
+                bfm = QFontMetrics(bfont)
+                bw = bfm.horizontalAdvance(badge_text) + 10
+                bh = 17
+                bx = right_x - bw
+                by = rect.y() + (rect.height() - bh) / 2.0
+                if bx > left_x + 28:
+                    brect = QRectF(bx, by, bw, bh)
+                    info_c = theme.color("info")
+                    dark = theme.is_dark()
+                    bfill = QColor(info_c)
+                    bfill.setAlphaF(0.16 if dark else 0.12)
+                    bline = QColor(info_c)
+                    bline.setAlphaF(0.42 if dark else 0.36)
+                    painter.setBrush(bfill)
+                    painter.setPen(QPen(bline, 1.0))
+                    painter.drawRoundedRect(brect.adjusted(0.5, 0.5, -0.5, -0.5), 4.5, 4.5)
+                    painter.setFont(bfont)
+                    painter.setPen(info_c)
+                    painter.drawText(brect, Qt.AlignmentFlag.AlignCenter, badge_text)
+                    right_x = bx - 6
+
+            text_w = max(0, int(right_x - left_x))
+            if text and text_w > 0:
+                tfont = QFont(opt.font)
+                if opt.state & QStyle.StateFlag.State_Selected:
+                    tfont.setWeight(QFont.Weight.DemiBold)
+                painter.setFont(tfont)
+                painter.setPen(theme.color("text"))
+                elided = QFontMetrics(tfont).elidedText(text, Qt.TextElideMode.ElideRight, text_w)
+                painter.drawText(
+                    QRect(int(left_x), rect.y(), text_w, rect.height()),
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    elided,
+                )
+            painter.restore()
+
+    class _WorkshopActionDelegate(QStyledItemDelegate):
+        def __init__(self, table, dialog):
+            super().__init__(table)
+            self._dialog = dialog
+            self._hover_row = -1
+            self._pressed_row = -1
+
+        def button_rect(self, cell_rect: QRect, *, pressed: bool = False) -> QRectF:
+            w = min(max(68.0, float(cell_rect.width()) - 18.0), 86.0)
+            h = min(26.0, max(20.0, float(cell_rect.height()) - 14.0))
+            x = cell_rect.x() + (cell_rect.width() - w) / 2.0
+            y = cell_rect.y() + (cell_rect.height() - h) / 2.0 + (1.0 if pressed else 0.0)
+            return QRectF(x, y, w, h)
+
+        def sizeHint(self, option, index) -> QSize:
+            return QSize(96, 42)
+
+        def paint(self, painter: QPainter, option, index) -> None:
+            opt = QStyleOptionViewItem(option)
+            self.initStyleOption(opt, index)
+            opt.text = ""
+            opt.state &= ~QStyle.StateFlag.State_HasFocus
+            widget = opt.widget
+            style = widget.style() if widget is not None else None
+            if style is not None:
+                style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, widget)
+
+            row = index.row()
+            state = self._dialog._row_action_state(row)
+            downloading_any = self._dialog._is_downloading
+            hovered = (row == self._hover_row) and not downloading_any
+            pressed = (row == self._pressed_row) and not downloading_any
+            pill = self.button_rect(option.rect, pressed=pressed)
+            dark = theme.is_dark()
+            accent = theme.accent()
+            success = theme.color("success")
+
+            if state == "downloading":
+                text = "下载中…"
+                fill = QColor(accent)
+                fill.setAlphaF(0.22 if dark else 0.16)
+                border = QColor(accent)
+                border.setAlphaF(0.68)
+                fg = theme.color("text")
+            elif state == "imported":
+                text = "已导入"
+                fill = QColor(success)
+                fill.setAlphaF(0.20 if hovered else 0.13)
+                border = QColor(success)
+                border.setAlphaF(0.55 if hovered else 0.40)
+                fg = success
+            else:
+                text = "导入"
+                fill = QColor(accent)
+                fill.setAlphaF(0.24 if pressed else (0.22 if hovered else 0.14))
+                border = QColor(accent)
+                border.setAlphaF(0.68 if hovered else 0.56)
+                fg = theme.color("text")
+
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            if downloading_any and state != "downloading":
+                painter.setOpacity(0.46)
+            radius = pill.height() / 2.0
+            painter.setBrush(fill)
+            painter.setPen(QPen(border, 1.0))
+            painter.drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+            if pressed:
+                shade = QColor(0, 0, 0, 42 if dark else 22)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(shade)
+                painter.drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+            font = QFont(option.font)
+            font.setWeight(QFont.Weight.DemiBold)
+            font.setPixelSize(12)
+            painter.setFont(font)
+            painter.setPen(fg)
+            painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, text)
+            painter.restore()
+
     class PolishedWorkshopDialog(_upstream.WorkshopDialog):
-        def __init__(self, codes, team_name=None, parent=None):
+        def __init__(self, codes, team_name=None, parent=None, current_team=None, local_teams=None):
+            self._is_downloading = False
+            self._downloading_key = None
+            self._imported_keys: set[str] = set()
+            self._current_team_raw = current_team
+            self._current_team_key = _extract_team_key(current_team)
+            if local_teams is not None:
+                self._local_team_keys = {k for k in (_extract_team_key(t) for t in local_teams) if k}
+            else:
+                self._local_team_keys = _load_local_team_keys()
+            self._selected_code = None
+            self._preview_visible: bool | None = None
+            self._search_timer = None
+            self._team_delegate = None
+            self._action_delegate = None
+            self.current_team_chip = None
+            self.sort_combo = None
+            self.preview_card = None
+            self.preview_import_button = None
+            self.preview_state_pill = None
+            self._preview_seps: list[QFrame] = []
             super().__init__(codes, team_name, parent)
-            self._width = 1140
+            self._width = 1160
             self.panel.setFixedWidth(self._width)
             self.panel.setMinimumHeight(600)
             self.search_edit.addAction(kit_icon("search", "text_tertiary"), QLineEdit.ActionPosition.LeadingPosition)
+            try:
+                self.search_edit.textChanged.disconnect(self._apply_filter)
+            except (TypeError, RuntimeError):
+                pass
+            self._search_timer = QTimer(self)
+            self._search_timer.setSingleShot(True)
+            self._search_timer.setInterval(150)
+            self._search_timer.timeout.connect(self._apply_filter)
+            self.search_edit.textChanged.connect(self._schedule_filter)
+
+            # 顶部筛选栏增强：「仅当前队伍」开关芯片 + 排序下拉
+            self.char_filter_combo.setMinimumWidth(112)
+            self.char_filter_combo.setSizeAdjustPolicy(
+                self.char_filter_combo.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+            )
+            self.char_filter_combo.setMinimumContentsLength(6)
+            self.search_edit.setMinimumWidth(120)
+            filter_layout = self.body.itemAt(0).layout() if self.body.count() > 0 else None
+            if filter_layout is not None:
+                filter_layout.setSpacing(8)
+                self.current_team_chip = QToolButton(self.panel)
+                self.current_team_chip.setObjectName("optionChip")
+                self.current_team_chip.setText("仅当前队伍")
+                self.current_team_chip.setCheckable(True)
+                self.current_team_chip.setFixedHeight(36)
+                self.current_team_chip.setCursor(Qt.CursorShape.PointingHandCursor)
+                self.current_team_chip.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+                if self._current_team_key:
+                    self.current_team_chip.setEnabled(True)
+                    self.current_team_chip.setToolTip("仅显示与当前选中队伍成员一致的配置")
+                else:
+                    self.current_team_chip.setEnabled(False)
+                    self.current_team_chip.setToolTip("请先在左侧选择一支队伍")
+                self.current_team_chip.toggled.connect(self._apply_filter)
+
+                self.sort_combo = ComboBox(parent=self.panel)
+                self.sort_combo.setMinimumWidth(84)
+                self.sort_combo.setToolTip("配置排序方式")
+                self.sort_combo.addItem("最新", userData="latest")
+                self.sort_combo.addItem("名称", userData="name")
+                self.sort_combo.addItem("作者", userData="author")
+                self.sort_combo.currentIndexChanged.connect(self._apply_filter)
+
+                count_idx = filter_layout.indexOf(self.count_label)
+                insert_at = count_idx if count_idx >= 0 else filter_layout.count()
+                filter_layout.insertWidget(insert_at, self.current_team_chip)
+                filter_layout.insertWidget(insert_at + 1, self.sort_combo)
+
             set_style_property(self.count_label, "role", "chip")
             self.table.setShowGrid(False)
             self.table.setAlternatingRowColors(True)
+            self.table.setMouseTracking(True)
+            self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
             self.table.verticalHeader().setDefaultSectionSize(42)
-            self.table.setColumnWidth(0, 185)
-            self.table.setColumnWidth(2, 125)
-            self.table.setColumnWidth(3, 80)
-            self.table.setColumnWidth(4, 112)
-            self.table.setColumnWidth(5, 108)
+            self.table.horizontalHeader().setMinimumSectionSize(52)
             self.table.setStyleSheet("")
+            self._team_delegate = _WorkshopTeamDelegate(self.table)
+            self.table.setItemDelegateForColumn(0, self._team_delegate)
+            self._action_delegate = _WorkshopActionDelegate(self.table, self)
+            self.table.setItemDelegateForColumn(5, self._action_delegate)
+            self.table.viewport().installEventFilter(self)
+            self.table.currentCellChanged.connect(self._on_current_cell_changed)
+            self.table.itemSelectionChanged.connect(self._on_selection_changed)
+            self.table.cellClicked.connect(self._on_cell_clicked)
+
+            # 重排主体为左表格 + 右侧常驻详情预览栏（宽 >=880px 展开，窄宽隐藏保留双击兜底）
+            self.body.removeWidget(self.table)
+            self.body.removeWidget(self.empty_label)
+            self._content_layout = QHBoxLayout()
+            self._content_layout.setContentsMargins(0, 0, 0, 0)
+            self._content_layout.setSpacing(12)
+
+            left_col = QVBoxLayout()
+            left_col.setContentsMargins(0, 0, 0, 0)
+            left_col.setSpacing(0)
+            left_col.addWidget(self.table, 1)
+            left_col.addWidget(self.empty_label, 1)
+            self._content_layout.addLayout(left_col, 1)
+
+            self.preview_card = self._build_preview_panel()
+            self._content_layout.addWidget(self.preview_card, 0)
+            self.body.addLayout(self._content_layout, 1)
+
+            # 关闭按钮降级为 secondary，确保整个弹窗最多只有 1 个 primary 主操作按钮
+            self.ok_button.set_variant("secondary")
+
+            self.download_status_label = Label("", "secondary", self.panel)
+            self.download_status_label.hide()
+            self._buttons.insertWidget(0, self.download_status_label)
+
+            self._apply_workshop_theme()
+            theme.changed.connect(self._apply_workshop_theme)
+            self.destroyed.connect(self._disconnect_workshop_theme)
+
+            self._sync_preview_layout(self._width)
+            self._apply_filter()
+
+        def _build_preview_panel(self) -> Card:
+            card = Card(self.panel, look="inset")
+            card.setObjectName("workshopPreviewCard")
+            card.setFixedWidth(300)
+            layout = QVBoxLayout(card)
+            layout.setContentsMargins(14, 14, 14, 14)
+            layout.setSpacing(10)
+
+            self._preview_body = QWidget(card)
+            pbl = QVBoxLayout(self._preview_body)
+            pbl.setContentsMargins(0, 0, 0, 0)
+            pbl.setSpacing(10)
+
+            top_row = QHBoxLayout()
+            top_row.setSpacing(8)
+            top_row.addWidget(Label("详情预览", "section", self._preview_body))
+            top_row.addStretch(1)
+            self.preview_state_pill = _CodeStatePill("本地未存在", "neutral", self._preview_body)
+            top_row.addWidget(self.preview_state_pill)
+            pbl.addLayout(top_row)
+
+            self.preview_name_label = Label("", "subtitle", self._preview_body, word_wrap=True)
+            self.preview_name_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            pbl.addWidget(self.preview_name_label)
+
+            self.preview_team_label = Label("", "secondary", self._preview_body, word_wrap=True)
+            self.preview_team_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            pbl.addWidget(self.preview_team_label)
+
+            sep1 = QFrame(self._preview_body)
+            sep1.setObjectName("workshopPreviewSep")
+            sep1.setFrameShape(QFrame.Shape.HLine)
+            sep1.setFixedHeight(1)
+            self._preview_seps.append(sep1)
+            pbl.addWidget(sep1)
+
+            def _meta_row(title: str, *, tabular: bool = False) -> Label:
+                row = QHBoxLayout()
+                row.setContentsMargins(0, 0, 0, 0)
+                row.setSpacing(10)
+                key_lbl = Label(title, "caption", self._preview_body)
+                key_lbl.setMinimumWidth(52)
+                val_lbl = Label("—", "strong", self._preview_body, word_wrap=True, tabular=tabular)
+                val_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                row.addWidget(key_lbl, 0, Qt.AlignmentFlag.AlignTop)
+                row.addWidget(val_lbl, 1)
+                pbl.addLayout(row)
+                return val_lbl
+
+            self.preview_author_label = _meta_row("作者")
+            self.preview_version_label = _meta_row("版本", tabular=True)
+            self.preview_date_label = _meta_row("更新日期", tabular=True)
+
+            sep2 = QFrame(self._preview_body)
+            sep2.setObjectName("workshopPreviewSep")
+            sep2.setFrameShape(QFrame.Shape.HLine)
+            sep2.setFixedHeight(1)
+            self._preview_seps.append(sep2)
+            pbl.addWidget(sep2)
+
+            pbl.addWidget(Label("配置说明", "section", self._preview_body))
+            self.preview_desc_edit = QTextEdit(self._preview_body)
+            self.preview_desc_edit.setObjectName("workshopPreviewDesc")
+            self.preview_desc_edit.setReadOnly(True)
+            self.preview_desc_edit.setFrameShape(QFrame.Shape.NoFrame)
+            self.preview_desc_edit.setLineWrapMode(QTextEdit.LineWrapMode.WidgetWidth)
+            self.preview_desc_edit.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            self.preview_desc_edit.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            install_smooth_scroll(self.preview_desc_edit)
+            pbl.addWidget(self.preview_desc_edit, 1)
+
+            layout.addWidget(self._preview_body, 1)
+
+            self.preview_empty_label = Label(
+                "选择左侧配置以查看详情", "secondary", card, word_wrap=True
+            )
+            self.preview_empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.preview_empty_label.hide()
+            layout.addWidget(self.preview_empty_label, 1)
+
+            self.preview_import_button = Button(
+                "导入并覆盖本地", icon="download", variant="primary", parent=card
+            )
+            self.preview_import_button.setSizePolicy(
+                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+            )
+            self.preview_import_button.setToolTip("下载并预览导入确认（点击行预览不会触发下载）")
+            self.preview_import_button.clicked.connect(self._on_preview_import_clicked)
+            self.preview_import_button.setEnabled(False)
+            layout.addWidget(self.preview_import_button, 0)
+            return card
+
+        def _disconnect_workshop_theme(self, *_args) -> None:
+            try:
+                theme.changed.disconnect(self._apply_workshop_theme)
+            except (TypeError, RuntimeError):
+                pass
+
+        def _apply_workshop_theme(self) -> None:
+            if not shiboken6.isValid(self):
+                self._disconnect_workshop_theme()
+                return
+            tokens = theme.tokens()
+            if self.preview_card is not None and shiboken6.isValid(self.preview_card):
+                self.preview_card.setStyleSheet(
+                    f"""
+QFrame#workshopPreviewCard {{
+    background: {tokens.get('inset', tokens['surface_alt'])};
+    border: 1px solid {tokens['border']};
+    border-radius: 12px;
+}}
+QFrame#workshopPreviewSep {{
+    background: {tokens['separator']};
+    border: 0;
+}}
+QTextEdit#workshopPreviewDesc {{
+    background: {tokens['surface']};
+    border: 1px solid {tokens['border']};
+    border-radius: 8px;
+    padding: 8px 10px;
+    color: {tokens['text']};
+}}
+"""
+                )
+            if hasattr(self, "table") and shiboken6.isValid(self.table):
+                self.table.viewport().update()
+
+        def _sync_table_column_widths(self, preview_visible: bool, panel_w: int) -> None:
+            if preview_visible and panel_w < 1020:
+                widths = (168, 84, 54, 84, 88)
+            elif preview_visible:
+                widths = (206, 108, 68, 96, 96)
+            else:
+                widths = (196, 112, 72, 102, 96)
+            self.table.setColumnWidth(0, widths[0])
+            self.table.setColumnWidth(2, widths[1])
+            self.table.setColumnWidth(3, widths[2])
+            self.table.setColumnWidth(4, widths[3])
+            self.table.setColumnWidth(5, widths[4])
+
+        def _sync_preview_layout(self, panel_w: int) -> None:
+            if self.preview_card is None:
+                return
+            show_preview = int(panel_w) >= _WORKSHOP_SPLIT_BREAKPOINT
+            if show_preview:
+                preview_w = 300 if int(panel_w) >= 1020 else 280
+                if self.preview_card.width() != preview_w or self.preview_card.maximumWidth() != preview_w:
+                    self.preview_card.setFixedWidth(preview_w)
+            if self._preview_visible != show_preview:
+                self._preview_visible = show_preview
+                self.preview_card.setVisible(show_preview)
+            self._sync_table_column_widths(show_preview, int(panel_w))
+
+        def _code_exists_locally(self, code) -> bool:
+            if code is None:
+                return False
+            if _workshop_code_key(code) in self._imported_keys:
+                return True
+            key = _extract_code_members_key(code)
+            return bool(key and key in self._local_team_keys)
+
+        def _code_action_state(self, code) -> str:
+            if code is None:
+                return "idle"
+            key = _workshop_code_key(code)
+            if self._is_downloading and key == self._downloading_key:
+                return "downloading"
+            if key in self._imported_keys:
+                return "imported"
+            return "idle"
+
+        def _sync_preview_action_state(self) -> None:
+            if self.preview_card is None or self.preview_import_button is None:
+                return
+            code = self._selected_code
+            if code is None:
+                self.preview_state_pill.setText("未选择")
+                self.preview_state_pill.set_tone("neutral")
+                self.preview_import_button.setText("导入并覆盖本地")
+                self.preview_import_button.set_variant("primary")
+                self.preview_import_button.set_icon("download")
+                self.preview_import_button.setEnabled(False)
+                self.preview_import_button.setToolTip("请先选择一项配置")
+                return
+            state = self._code_action_state(code)
+            exists_local = self._code_exists_locally(code)
+            if state == "downloading":
+                self.preview_state_pill.setText("下载中…")
+                self.preview_state_pill.set_tone("info")
+                self.preview_import_button.setText("下载中…")
+                self.preview_import_button.set_variant("primary")
+                self.preview_import_button.set_icon("download")
+                self.preview_import_button.setEnabled(False)
+                self.preview_import_button.setToolTip("正在下载当前配置，请稍候…")
+            elif state == "imported":
+                self.preview_state_pill.setText("已导入 · 本地已存在")
+                self.preview_state_pill.set_tone("success")
+                self.preview_import_button.setText("已导入")
+                self.preview_import_button.set_variant("tonal")
+                self.preview_import_button.set_icon("check")
+                self.preview_import_button.setEnabled(not self._is_downloading)
+                self.preview_import_button.setToolTip(
+                    "正在下载其他配置，请稍候…" if self._is_downloading else "已导入（点击可重新导入并覆盖本地）"
+                )
+            else:
+                if exists_local:
+                    self.preview_state_pill.setText("本地已存在")
+                    self.preview_state_pill.set_tone("info")
+                else:
+                    self.preview_state_pill.setText("本地未存在")
+                    self.preview_state_pill.set_tone("neutral")
+                self.preview_import_button.setText("导入并覆盖本地")
+                self.preview_import_button.set_variant("primary")
+                self.preview_import_button.set_icon("download")
+                self.preview_import_button.setEnabled(not self._is_downloading)
+                self.preview_import_button.setToolTip(
+                    "正在下载其他配置，请稍候…" if self._is_downloading else "下载并预览导入确认（不会在选中行时自动下载）"
+                )
+
+        def _update_preview(self, code) -> None:
+            self._selected_code = code
+            if self.preview_card is None:
+                return
+            if code is None:
+                self._preview_body.hide()
+                self.preview_empty_label.show()
+                self._sync_preview_action_state()
+                return
+            self.preview_empty_label.hide()
+            self._preview_body.show()
+            team_text = self._team_display_text(code) or "—"
+            name_text = str(code.get("name") or "").strip() or team_text
+            author_text = str(code.get("author") or "").strip() or "—"
+            version_text = str(code.get("version") or "").strip() or "—"
+            date_text = _upstream.format_workshop_local_time(code, date_only=False) or "—"
+            desc_text = str(code.get("description") or "").strip() or "暂无说明"
+            self.preview_name_label.setText(name_text)
+            self.preview_team_label.setText(team_text)
+            self.preview_author_label.setText(author_text)
+            self.preview_version_label.setText(version_text)
+            self.preview_date_label.setText(date_text)
+            if self.preview_desc_edit.toPlainText() != desc_text:
+                self.preview_desc_edit.setPlainText(desc_text)
+                self.preview_desc_edit.verticalScrollBar().setValue(0)
+            self._sync_preview_action_state()
+
+        def _on_current_cell_changed(self, current_row: int, _col: int, _prev_row: int, _prev_col: int) -> None:
+            if 0 <= current_row < len(self.filtered_codes):
+                self._update_preview(self.filtered_codes[current_row])
+            else:
+                self._update_preview(None)
+
+        def _on_selection_changed(self) -> None:
+            row = self.table.currentRow()
+            if 0 <= row < len(self.filtered_codes):
+                code = self.filtered_codes[row]
+                if self._selected_code is not code:
+                    self._update_preview(code)
+            elif not self.filtered_codes:
+                self._update_preview(None)
+
+        def _on_cell_clicked(self, row: int, _col: int) -> None:
+            if 0 <= row < len(self.filtered_codes):
+                self._update_preview(self.filtered_codes[row])
+
+        def _on_preview_import_clicked(self) -> None:
+            self._trigger_import_code(self._selected_code)
+
+        def _schedule_filter(self, _text=None) -> None:
+            if self._search_timer is not None:
+                self._search_timer.start()
+
+        def _sort_filtered_codes(self, codes: list) -> list:
+            sort_mode = self.sort_combo.currentData() if self.sort_combo is not None else "latest"
+            if sort_mode == "name":
+                return sorted(
+                    codes,
+                    key=lambda c: (
+                        (str(c.get("name") or "").strip() or self._team_display_text(c)).casefold(),
+                        -_workshop_code_timestamp(c),
+                    ),
+                )
+            if sort_mode == "author":
+                return sorted(
+                    codes,
+                    key=lambda c: (
+                        not bool(str(c.get("author") or "").strip()),
+                        str(c.get("author") or "").strip().casefold(),
+                        -_workshop_code_timestamp(c),
+                        (str(c.get("name") or "").strip() or self._team_display_text(c)).casefold(),
+                    ),
+                )
+            return sorted(
+                codes,
+                key=lambda c: (
+                    -_workshop_code_timestamp(c),
+                    (str(c.get("name") or "").strip() or self._team_display_text(c)).casefold(),
+                ),
+            )
+
+        def _apply_filter(self):
+            if self._search_timer is not None and self._search_timer.isActive():
+                self._search_timer.stop()
+            query = self.search_edit.text().strip().lower()
+            selected_char = self.char_filter_combo.currentData()
+            only_current = (
+                self.current_team_chip is not None
+                and self.current_team_chip.isEnabled()
+                and self.current_team_chip.isChecked()
+                and bool(self._current_team_key)
+            )
+
+            matched = []
+            for code in self.all_codes:
+                if only_current and _extract_code_members_key(code) != self._current_team_key:
+                    continue
+                if selected_char:
+                    members = [str(m).casefold() for m in code.get("members", [])]
+                    target_char = _canon_member_name(selected_char)
+                    if selected_char.casefold() not in members and target_char not in {
+                        _canon_member_name(m) for m in code.get("members", [])
+                    }:
+                        continue
+                if query:
+                    name = str(code.get("name", "")).lower()
+                    author = str(code.get("author", "")).lower()
+                    description = str(code.get("description", "")).lower()
+                    raw_team = str(code.get("team", "")).lower()
+                    display_team = self._team_display_text(code).lower()
+                    member_names = " ".join(str(m).lower() for m in code.get("members", []))
+                    search_target = f"{name} {author} {description} {raw_team} {display_team} {member_names}"
+                    if query not in search_target:
+                        continue
+                matched.append(code)
+
+            self.filtered_codes = self._sort_filtered_codes(matched)
+            self._update_table()
+
+        def _row_action_state(self, row: int) -> str:
+            if not (0 <= row < len(self.filtered_codes)):
+                return "idle"
+            return self._code_action_state(self.filtered_codes[row])
+
+        def set_downloading(self, code, active: bool) -> None:
+            self._is_downloading = bool(active)
+            self._downloading_key = _workshop_code_key(code) if (active and code is not None) else None
+            if hasattr(self, "download_status_label"):
+                if active and code is not None:
+                    label = str(code.get("name") or self._team_display_text(code) or "").strip()
+                    self.download_status_label.setText(f"下载中：{label}…" if label else "下载中…")
+                    self.download_status_label.show()
+                else:
+                    self.download_status_label.clear()
+                    self.download_status_label.hide()
+            self._sync_action_tooltips()
+            self._sync_preview_action_state()
+            self.table.viewport().update()
+
+        def mark_imported(self, code) -> None:
+            if code is None:
+                return
+            self._imported_keys.add(_workshop_code_key(code))
+            member_key = _extract_code_members_key(code)
+            if member_key:
+                self._local_team_keys.add(member_key)
+                for row, row_code in enumerate(self.filtered_codes):
+                    item = self.table.item(row, 0)
+                    if item is not None and _extract_code_members_key(row_code) == member_key:
+                        item.setData(_WORKSHOP_EXISTS_ROLE, True)
+            self._sync_action_tooltips()
+            self._sync_preview_action_state()
+            self.table.viewport().update()
+
+        def _sync_action_tooltips(self) -> None:
+            for row in range(self.table.rowCount()):
+                item = self.table.item(row, 5)
+                if item is None:
+                    continue
+                state = self._row_action_state(row)
+                if state == "downloading":
+                    item.setToolTip("下载中…")
+                elif state == "imported":
+                    item.setToolTip("已导入（点击可重新导入）")
+                elif self._is_downloading:
+                    item.setToolTip("正在下载其他配置，请稍候…")
+                else:
+                    item.setToolTip("导入此配置")
+
+        def _hit_action_row(self, pos) -> int:
+            if self._action_delegate is None:
+                return -1
+            idx = self.table.indexAt(pos)
+            if not idx.isValid() or idx.column() != 5:
+                return -1
+            rect = self.table.visualRect(idx)
+            if self._action_delegate.button_rect(rect).contains(pos):
+                return idx.row()
+            return -1
+
+        def _update_action_row(self, row: int) -> None:
+            if row < 0 or row >= self.table.rowCount():
+                return
+            idx = self.table.model().index(row, 5)
+            rect = self.table.visualRect(idx)
+            if not rect.isEmpty():
+                self.table.viewport().update(rect.adjusted(-2, -2, 2, 2))
+
+        def _trigger_import_code(self, code) -> None:
+            if code is None:
+                return
+            if self._is_downloading:
+                show_toast(self, "正在下载配置，请稍候…", title=self.tr("Workshop"),
+                           tone="warning", duration=1800)
+                return
+            self.import_requested.emit(code)
+
+        def _trigger_row_import(self, row: int) -> None:
+            if self._is_downloading:
+                show_toast(self, "正在下载配置，请稍候…", title=self.tr("Workshop"),
+                           tone="warning", duration=1800)
+                return
+            if 0 <= row < len(self.filtered_codes):
+                self.import_requested.emit(self.filtered_codes[row])
+
+        def eventFilter(self, watched, event) -> bool:
+            if watched is self.table.viewport() and self._action_delegate is not None:
+                etype = event.type()
+                if etype == QEvent.Type.MouseMove:
+                    pos = event.position().toPoint()
+                    hit = self._hit_action_row(pos)
+                    prev = self._action_delegate._hover_row
+                    if hit != prev:
+                        self._action_delegate._hover_row = hit
+                        self._update_action_row(prev)
+                        self._update_action_row(hit)
+                        if hit >= 0:
+                            self.table.viewport().setCursor(
+                                Qt.CursorShape.ArrowCursor if self._is_downloading else Qt.CursorShape.PointingHandCursor
+                            )
+                        else:
+                            self.table.viewport().unsetCursor()
+                elif etype == QEvent.Type.Leave:
+                    prev_h = self._action_delegate._hover_row
+                    prev_p = self._action_delegate._pressed_row
+                    self._action_delegate._hover_row = -1
+                    self._action_delegate._pressed_row = -1
+                    self._update_action_row(prev_h)
+                    self._update_action_row(prev_p)
+                    self.table.viewport().unsetCursor()
+                elif etype == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+                    hit = self._hit_action_row(event.position().toPoint())
+                    if hit >= 0:
+                        prev_p = self._action_delegate._pressed_row
+                        self._action_delegate._pressed_row = hit
+                        self._update_action_row(prev_p)
+                        self._update_action_row(hit)
+                        return True
+                elif etype == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
+                    pressed = self._action_delegate._pressed_row
+                    if pressed >= 0:
+                        hit = self._hit_action_row(event.position().toPoint())
+                        self._action_delegate._pressed_row = -1
+                        self._update_action_row(pressed)
+                        if hit == pressed:
+                            self._trigger_row_import(hit)
+                        return True
+                elif etype == QEvent.Type.MouseButtonDblClick and event.button() == Qt.MouseButton.LeftButton:
+                    if self._hit_action_row(event.position().toPoint()) >= 0:
+                        return True
+            return super().eventFilter(watched, event)
+
+        def resizeEvent(self, event) -> None:
+            super().resizeEvent(event)
+            if self.parentWidget() is None:
+                self._sync_preview_layout(self.width())
 
         def _fit(self) -> None:
             parent = self.parentWidget()
             if parent is None:
+                self._sync_preview_layout(self.width())
                 return
             self.setGeometry(parent.rect())
             margin_x = 16
             margin_y = 20
             max_width = min(self._width, max(680, self.width() - 2 * margin_x))
             self.panel.setFixedWidth(max_width)
+            self._sync_preview_layout(max_width)
             # 按窗口高度自适应撑开面板高度，默认 1200×800 下留出充足表格可视行
             target_height = min(700, max(480, self.height() - 2 * margin_y))
             self.panel.setMinimumHeight(target_height)
@@ -723,22 +1722,67 @@ def _patch_dialogs():
             self._target_panel_y = self.panel.y()
 
         def _update_table(self):
+            codes = self.filtered_codes
+            prev_key = _workshop_code_key(self._selected_code) if self._selected_code is not None else None
+            count_text = self.tr("{count} configurations").format(count=len(codes))
+            self.count_label.setText(count_text)
+            if not codes:
+                self.table.blockSignals(True)
+                self.table.setRowCount(0)
+                self.table.blockSignals(False)
+                self.table.hide()
+                self.empty_label.show()
+                self._update_preview(None)
+                return
+            self.empty_label.hide()
+            self.table.show()
+            target_row = 0
+            self.table.blockSignals(True)
             self.table.setUpdatesEnabled(False)
             try:
-                super()._update_table()
-                for row in range(self.table.rowCount()):
-                    holder = self.table.cellWidget(row, 5)
-                    if holder is None:
-                        continue
-                    if holder.layout() is not None:
-                        holder.layout().setContentsMargins(0, 2, 0, 2)
-                    for btn in holder.findChildren(Button):
-                        btn.set_variant("tonal")
-                        btn.setFixedHeight(28)
-                        btn.setMinimumWidth(68)
-                        btn.setMaximumWidth(86)
+                self.table.setRowCount(len(codes))
+                for row, code in enumerate(codes):
+                    key = _workshop_code_key(code)
+                    if prev_key is not None and key == prev_key:
+                        target_row = row
+                    display_team = self._team_display_text(code)
+                    raw_desc = str(code.get("description", "") or "")
+                    lines = [line.strip() for line in raw_desc.splitlines() if line.strip()]
+                    desc = lines[0] if lines else ""
+                    values = (
+                        display_team,
+                        desc,
+                        code.get("author", ""),
+                        code.get("version", ""),
+                        _upstream.format_workshop_local_time(code, date_only=True),
+                    )
+                    for column, value in enumerate(values):
+                        item = self.table.item(row, column)
+                        text = str(value)
+                        if item is None:
+                            item = QTableWidgetItem(text)
+                            item.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+                            self.table.setItem(row, column, item)
+                        elif item.text() != text:
+                            item.setText(text)
+                        if column == 0:
+                            exists_local = self._code_exists_locally(code)
+                            item.setData(_WORKSHOP_EXISTS_ROLE, exists_local)
+                            item.setToolTip(f"{display_team}（本地已存在）" if exists_local else display_team)
+                        elif column == 1:
+                            item.setToolTip(raw_desc)
+                    act_item = self.table.item(row, 5)
+                    if act_item is None:
+                        act_item = QTableWidgetItem("")
+                        act_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+                        self.table.setItem(row, 5, act_item)
+                    act_item.setData(Qt.ItemDataRole.UserRole, key)
+                self._sync_action_tooltips()
+                self.table.selectRow(target_row)
             finally:
                 self.table.setUpdatesEnabled(True)
+                self.table.blockSignals(False)
+            self._update_preview(codes[target_row])
 
     _upstream.WorkshopDialog = PolishedWorkshopDialog
     _upstream._okww_dialogs_polished = True
@@ -756,21 +1800,36 @@ class CharacterCodeTab(_BuiltinTab):
     保留所有上游核心业务逻辑与信号交互。
     """
 
+    _diff_ready = Signal(int, tuple, object, object)
+
     def __init__(self):
         # 上游若已在某次更新里把域名改对，这里的赋值也是幂等的。
         _patch_workshop_endpoints()
         self._ui_ready = False
         self._diff_count = 0
         self._diff_line_set: frozenset[int] = frozenset()
+        self._diff_hunks: list[int] = []
+        self._diff_gen = 0
         self._defer_diff = False
         self._diff_timer = None
         self._diff_cache: OrderedDict[tuple, frozenset[int]] = OrderedDict()
         self._builtin_code_cache: dict[str, list[str]] = {}
+        self._builtin_code_text_cache: dict[str, str] = {}
+        self._last_import_ok = False
         self._in_code_transition = False
         self._team_indicator = None
         self._code_overlay = None
         self._last_filter_sig = None
+        self._team_filter_mode = "all"
+        self._find_matches: list[tuple[int, int]] = []
+        self._find_index = -1
+        self._right_compact: bool | None = None
+        self._right_card: Card | None = None
+        self._team_info_label = "队伍信息"
+        self._ask_ai_label = "问 AI"
+        self._copy_code_label = "复制代码"
         super().__init__()
+        self._diff_ready.connect(self._on_diff_ready)
         self.setProperty("transition_style", "fade")
         self._diff_timer = QTimer(self)
         self._diff_timer.setSingleShot(True)
@@ -785,7 +1844,11 @@ class CharacterCodeTab(_BuiltinTab):
         self._rebuild_member_tabs()
         self._apply_studio_qss()
         theme.changed.connect(self._apply_studio_qss)
+        self._refresh_team_item_badges()
+        self._sync_right_responsive(force=True)
         self._sync_studio_chrome()
+        if getattr(self, "current_char_cls", None) is not None:
+            self._highlight_changed_lines()
 
     # ------------------------------------------------------------ UI 现代化重构
 
@@ -825,23 +1888,48 @@ class CharacterCodeTab(_BuiltinTab):
         self.team_search.textChanged.connect(self._filter_team_list)
         ll.addWidget(self.team_search)
 
+        self.team_filter_tabs = TabStrip("pill", left_card)
+        self.team_filter_tabs.add_tab("all", "全部")
+        self.team_filter_tabs.add_tab("import", "导入")
+        self.team_filter_tabs.add_tab("drifted", "漂移")
+        self.team_filter_tabs.set_current("all")
+        self.team_filter_tabs.current_changed.connect(self._on_team_filter_changed)
+        ll.addWidget(self.team_filter_tabs)
+
         self.team_list.setParent(left_card)
         self.team_list.setObjectName("teamSidebarList")
         self.team_list.setMinimumWidth(0)
         self.team_list.setMaximumWidth(16777215)
         self.team_list.setSpacing(2)
+        self.team_list.setItemDelegate(_TeamBadgeDelegate(self.team_list))
         self._team_indicator = _TeamListRowIndicator(self.team_list)
         ll.addWidget(self.team_list, 1)
 
-        # 全切状态按钮兼作蓝/红圆点图例，独立占一行保证文字不截断
+        self.team_empty_hint = QWidget(left_card)
+        eh = QVBoxLayout(self.team_empty_hint)
+        eh.setContentsMargins(12, 24, 12, 24)
+        eh.setSpacing(8)
+        eh.addStretch(1)
+        self.team_empty_label = Label("没有匹配的队伍", "secondary", self.team_empty_hint, word_wrap=True)
+        self.team_empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        eh.addWidget(self.team_empty_label)
+        self.team_empty_reset = Button("重置筛选", variant="subtle", size="small", parent=self.team_empty_hint)
+        self.team_empty_reset.clicked.connect(self._reset_team_filters)
+        eh.addWidget(self.team_empty_reset, 0, Qt.AlignmentFlag.AlignHCenter)
+        eh.addStretch(1)
+        self.team_empty_hint.hide()
+        ll.addWidget(self.team_empty_hint, 1)
+
+        # 全切状态按钮兼作蓝/灰圆点图例，独立占一行保证文字不截断
         self.switch_all_button.setParent(left_card)
         self.switch_all_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         ll.addWidget(self.switch_all_button)
 
-        # 高频主动作行：创建队伍 + 创意工坊
+        # 高频操作行：创建队伍 + 创意工坊（均降级为 tonal，全页仅保存按钮为 primary）
         row1 = QHBoxLayout()
         row1.setSpacing(6)
         self.create_team_button.setParent(left_card)
+        self.create_team_button.set_variant("tonal")
         self.create_team_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.workshop_button.setParent(left_card)
         self.workshop_button.set_variant("tonal")
@@ -857,7 +1945,7 @@ class CharacterCodeTab(_BuiltinTab):
         self.import_team_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         row2.addWidget(self.import_team_button, 1)
 
-        self.more_actions_button = Button("更多", icon="gear")
+        self.more_actions_button = Button("更多", icon="more")
         self.more_actions_button.setToolTip("导出、上传或删除选中队伍")
         self.more_actions_menu = QMenu(self)
         self.more_actions_menu.setToolTipsVisible(True)
@@ -890,6 +1978,8 @@ class CharacterCodeTab(_BuiltinTab):
         # ---------- 右栏：代码工作台卡 ----------
         right_card = Card()
         right_card.setObjectName("codeStudioCard")
+        self._right_card = right_card
+        right_card.installEventFilter(self)
         rl = QVBoxLayout(right_card)
         rl.setContentsMargins(16, 14, 16, 14)
         rl.setSpacing(10)
@@ -913,8 +2003,7 @@ class CharacterCodeTab(_BuiltinTab):
 
         self.member_combo.setParent(self._hidden_host)
 
-        self.code_state_pill = Label("", "chip", right_card)
-        self.code_state_pill.setObjectName("codeStatePill")
+        self.code_state_pill = _CodeStatePill("", "neutral", right_card)
         top.addWidget(self.code_state_pill)
 
         top.addStretch(1)
@@ -922,17 +2011,21 @@ class CharacterCodeTab(_BuiltinTab):
         if getattr(self, "preset_button", None) is not None:
             self.preset_button.setParent(right_card)
             self.preset_button.set_variant("tonal")
-            self.preset_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            self.preset_button.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
             top.addWidget(self.preset_button)
         self.team_info_button.setParent(right_card)
         self.team_info_button.set_variant("subtle")
+        self._team_info_label = self.team_info_button.text() or "队伍信息"
+        self.team_info_button.show()
         top.addWidget(self.team_info_button)
         self.ask_ai_button.setParent(right_card)
         self.ask_ai_button.set_variant("secondary")
+        self._ask_ai_label = self.ask_ai_button.text() or "问 AI"
+        self.ask_ai_button.setToolTip(self._ask_ai_label)
         top.addWidget(self.ask_ai_button)
         rl.addLayout(top)
 
-        # 嵌合代码编辑卡片（#codeEditorHeader + CodeEditor）
+        # 嵌合代码编辑卡片（#codeEditorHeader + 可选查找条 + CodeEditor）
         self.editor_frame = Card(look="inset")
         self.editor_frame.setObjectName("editorFrame")
         efl = QVBoxLayout(self.editor_frame)
@@ -942,14 +2035,63 @@ class CharacterCodeTab(_BuiltinTab):
         editor_header = QWidget(self.editor_frame)
         editor_header.setObjectName("codeEditorHeader")
         ehl = QHBoxLayout(editor_header)
-        ehl.setContentsMargins(14, 7, 14, 7)
-        ehl.setSpacing(8)
+        ehl.setContentsMargins(14, 6, 10, 6)
+        ehl.setSpacing(6)
         self.editor_file_label = Label("未选择角色", "mono", editor_header)
         ehl.addWidget(self.editor_file_label)
         ehl.addStretch(1)
         self.editor_diff_label = Label("", "caption", editor_header, tabular=True)
         ehl.addWidget(self.editor_diff_label)
+        self.diff_prev_button = Button("", icon="chevron-up", variant="subtle", size="small", parent=editor_header)
+        self.diff_prev_button.setToolTip("上一处差异")
+        self.diff_prev_button.setEnabled(False)
+        self.diff_prev_button.clicked.connect(lambda: self._jump_diff(-1))
+        self.diff_next_button = Button("", icon="chevron-down", variant="subtle", size="small", parent=editor_header)
+        self.diff_next_button.setToolTip("下一处差异")
+        self.diff_next_button.setEnabled(False)
+        self.diff_next_button.clicked.connect(lambda: self._jump_diff(1))
+        self.find_toggle_button = Button("", icon="search", variant="subtle", size="small", parent=editor_header)
+        self.find_toggle_button.setToolTip("查找代码 (Ctrl+F)")
+        self.find_toggle_button.clicked.connect(self._open_find_bar)
+        self.copy_code_button = Button(self._copy_code_label, icon="file", variant="subtle", size="small", parent=editor_header)
+        self.copy_code_button.setToolTip("复制当前代码")
+        self.copy_code_button.clicked.connect(self._copy_editor_code)
+        ehl.addWidget(self.diff_prev_button)
+        ehl.addWidget(self.diff_next_button)
+        ehl.addWidget(self.find_toggle_button)
+        ehl.addWidget(self.copy_code_button)
         efl.addWidget(editor_header)
+
+        self.editor_find_bar = QWidget(self.editor_frame)
+        self.editor_find_bar.setObjectName("codeEditorFindBar")
+        fbl = QHBoxLayout(self.editor_find_bar)
+        fbl.setContentsMargins(12, 6, 10, 6)
+        fbl.setSpacing(6)
+        self.find_input = SearchInput("查找代码…", debounce_ms=80, parent=self.editor_find_bar)
+        self.find_input.setFixedHeight(30)
+        self.find_input.query_changed.connect(self._on_find_query_changed)
+        self.find_input.line_edit.installEventFilter(self)
+        self.find_count_label = Label("", "caption", self.editor_find_bar, tabular=True)
+        self.find_count_label.setMinimumWidth(44)
+        self.find_count_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.find_prev_button = Button("", icon="chevron-up", variant="subtle", size="small", parent=self.editor_find_bar)
+        self.find_prev_button.setToolTip("上一个匹配 (Shift+Enter)")
+        self.find_prev_button.setEnabled(False)
+        self.find_prev_button.clicked.connect(lambda: self._step_find_match(-1))
+        self.find_next_button = Button("", icon="chevron-down", variant="subtle", size="small", parent=self.editor_find_bar)
+        self.find_next_button.setToolTip("下一个匹配 (Enter)")
+        self.find_next_button.setEnabled(False)
+        self.find_next_button.clicked.connect(lambda: self._step_find_match(1))
+        self.find_close_button = Button("", icon="x", variant="subtle", size="small", parent=self.editor_find_bar)
+        self.find_close_button.setToolTip("关闭查找 (Esc)")
+        self.find_close_button.clicked.connect(self._close_find_bar)
+        fbl.addWidget(self.find_input, 1)
+        fbl.addWidget(self.find_count_label)
+        fbl.addWidget(self.find_prev_button)
+        fbl.addWidget(self.find_next_button)
+        fbl.addWidget(self.find_close_button)
+        self.editor_find_bar.hide()
+        efl.addWidget(self.editor_find_bar)
 
         self.editor.setParent(self.editor_frame)
         self.editor.installEventFilter(self)
@@ -972,10 +2114,13 @@ class CharacterCodeTab(_BuiltinTab):
         self.status_label.setObjectName("editorStatusLabel")
         self.reset_button.setParent(right_card)
         self.save_button.setParent(right_card)
-        from PySide6.QtGui import QKeySequence, QShortcut
+        self.save_button.set_hint("Ctrl+S")
         self._save_shortcut = QShortcut(QKeySequence.StandardKey.Save, self)
         self._save_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self._save_shortcut.activated.connect(self.save_button.click)
+        self._find_shortcut = QShortcut(QKeySequence.StandardKey.Find, self)
+        self._find_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._find_shortcut.activated.connect(self._open_find_bar)
         bottom.addWidget(self.status_label, 1)
         bottom.addWidget(self.reset_button)
         bottom.addWidget(self.save_button)
@@ -1046,24 +2191,9 @@ QWidget#codeEditorHeader {{
     border-top-left-radius: 10px;
     border-top-right-radius: 10px;
 }}
-QLabel#codeStatePill {{
-    font-size: 11.5px; font-weight: 600; border-radius: 6px; padding: 2px 8px;
-    background: {tokens['control']}; color: {tokens['text_secondary']}; border: 1px solid {tokens['border']};
-}}
-QLabel#codeStatePill[state="import"] {{
-    background: {rgba(QColor('#479EF5' if dark else '#0F6CBD'), 0.14)};
-    color: {'#6CB4FA' if dark else '#0F6CBD'};
-    border-color: {rgba(QColor('#479EF5' if dark else '#0F6CBD'), 0.35)};
-}}
-QLabel#codeStatePill[state="builtin"] {{
-    background: {rgba(QColor('#F1707B' if dark else '#D13438'), 0.14)};
-    color: {'#F48790' if dark else '#C42B30'};
-    border-color: {rgba(QColor('#F1707B' if dark else '#D13438'), 0.35)};
-}}
-QLabel#codeStatePill[state="dirty"] {{
-    background: {rgba(QColor(tokens['warning']), 0.16)};
-    color: {tokens['warning']};
-    border-color: {rgba(QColor(tokens['warning']), 0.45)};
+QWidget#codeEditorFindBar {{
+    background: {tokens['surface_alt']};
+    border-bottom: 1px solid {tokens['separator']};
 }}
 QLabel#editorStatusLabel {{
     color: {tokens['text_secondary']};
@@ -1074,16 +2204,82 @@ QLabel#editorStatusLabel {{
             left_card.setStyleSheet(sidebar_qss)
         if right_card is not None:
             right_card.setStyleSheet(studio_qss)
+        self._update_switch_all_button()
+        self._update_code_mode_button()
+
+    @staticmethod
+    def _set_switch_icon(button, target_mode):
+        """统一语义色：导入=info 蓝，内置/未导入=中性灰（不再把内置标红）。"""
+        color = theme.color("info") if target_mode == _upstream.TEAM_CODE_MODE_IMPORT else theme.color("text_secondary")
+        button.setIcon(kit_icon("refresh", color))
+
+    def _is_right_compact(self) -> bool:
+        rc = getattr(self, "_right_card", None)
+        return rc is not None and rc.width() > 0 and rc.width() < 760
+
+    def _sync_right_responsive(self, *, force: bool = False):
+        if not getattr(self, "_ui_ready", False):
+            return
+        compact = self._is_right_compact()
+        if not force and compact == self._right_compact:
+            return
+        self._right_compact = compact
+        if hasattr(self, "team_info_button"):
+            self.team_info_button.setText("" if compact else self._team_info_label)
+        if hasattr(self, "ask_ai_button"):
+            self.ask_ai_button.setText("" if compact else self._ask_ai_label)
+        if hasattr(self, "copy_code_button"):
+            self.copy_code_button.setText("" if compact else self._copy_code_label)
+        self._update_preset_button()
+
+    def _update_team_info_button(self):
+        """保留按钮占位并用禁用态替代隐藏，防止右栏工具条横向跳动。"""
+        btn = getattr(self, "team_info_button", None)
+        if btn is None:
+            return
+        has_team = self.current_team is not None
+        state = getattr(self, "current_code_state", None)
+        enabled = has_team and state != _upstream.TEAM_CODE_MODE_BUILTIN
+        if enabled:
+            try:
+                enabled = bool(str(_upstream.read_team_manifest(self.current_team).get("description") or "").strip())
+            except Exception:
+                enabled = False
+        btn.setVisible(True)
+        btn.setEnabled(enabled)
+        if enabled:
+            btn.setToolTip(self._team_info_label)
+        elif not has_team:
+            btn.setToolTip("先选一支队伍")
+        elif state == _upstream.TEAM_CODE_MODE_BUILTIN:
+            btn.setToolTip("内置代码模式下无导入队伍说明")
+        else:
+            btn.setToolTip("当前队伍暂无作者说明")
 
     def _on_diff_theme_changed(self):
-        if self._diff_line_set and hasattr(self, "editor"):
+        if (self._diff_line_set or self._find_matches) and hasattr(self, "editor"):
             self._sync_visible_diff_selections()
 
     def eventFilter(self, watched, event):
         editor = getattr(self, "editor", None)
-        if (editor is not None and event.type() == QEvent.Type.Resize and self._diff_line_set
+        if (editor is not None and event.type() == QEvent.Type.Resize
+                and (self._diff_line_set or self._find_matches)
                 and watched is editor.viewport()):
             QTimer.singleShot(0, self._sync_visible_diff_selections)
+        if watched is getattr(self, "_right_card", None) and event.type() in (
+            QEvent.Type.Resize, QEvent.Type.Show
+        ):
+            self._sync_right_responsive()
+        if hasattr(self, "find_input") and watched is self.find_input.line_edit:
+            if event.type() == QEvent.Type.KeyPress:
+                key = event.key()
+                if key == Qt.Key.Key_Escape:
+                    self._close_find_bar()
+                    return True
+                if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                    step = -1 if (event.modifiers() & Qt.KeyboardModifier.ShiftModifier) else 1
+                    self._step_find_match(step)
+                    return True
         if watched is editor and hasattr(self, "editor_frame"):
             if event.type() == QEvent.Type.FocusIn:
                 set_style_property(self.editor_frame, "focused", True)
@@ -1091,25 +2287,101 @@ QLabel#editorStatusLabel {{
                 set_style_property(self.editor_frame, "focused", False)
         return super().eventFilter(watched, event)
 
+    def _on_team_filter_changed(self, key: str):
+        self._team_filter_mode = key or "all"
+        self._filter_team_list(self.team_search.text() if hasattr(self, "team_search") else "")
+
+    def _reset_team_filters(self):
+        if hasattr(self, "team_search"):
+            self.team_search.clear()
+        if hasattr(self, "team_filter_tabs"):
+            self.team_filter_tabs.set_current("all")
+        else:
+            self._on_team_filter_changed("all")
+
+    def _refresh_team_item_badges(self):
+        for row in range(self.team_list.count()):
+            item = self.team_list.item(row)
+            if item is None:
+                continue
+            team = item.data(Qt.ItemDataRole.UserRole)
+            if not team:
+                continue
+            self._apply_team_item_meta(item, team)
+        self.team_list.viewport().update()
+
+    def _apply_team_item_meta(self, item, team):
+        state = item.data(_upstream.TEAM_CODE_STATE_ROLE)
+        try:
+            drifted = bool(_upstream.drifted_team_members(team))
+        except Exception:
+            drifted = False
+        try:
+            preset_count = len(team_presets.list_presets(team))
+        except Exception:
+            preset_count = 0
+        item.setData(_TEAM_DRIFTED_ROLE, drifted)
+        item.setData(_TEAM_PRESET_COUNT_ROLE, preset_count)
+        if state == _upstream.TEAM_CODE_MODE_IMPORT:
+            parts = ["导入代码生效中"]
+        elif state == _upstream.TEAM_CODE_MODE_BUILTIN:
+            parts = ["内置代码生效中"]
+        else:
+            parts = ["未导入（内置）"]
+        if drifted:
+            parts.append("代码已漂移")
+        if preset_count:
+            parts.append(f"{preset_count} 套预设")
+        item.setToolTip(" · ".join(parts))
+
     def _filter_team_list(self, text):
-        q = text.strip().casefold()
+        q = (text or "").strip().casefold()
+        mode = getattr(self, "_team_filter_mode", "all")
         visible_count = 0
         hidden_flags = []
-        for row in range(self.team_list.count()):
+        total = self.team_list.count()
+        for row in range(total):
             item = self.team_list.item(row)
             team = item.data(Qt.ItemDataRole.UserRole) or ()
             haystack = " ".join([item.text()] + [str(n) for n in team]).casefold()
-            matched = not q or all(tok in haystack for tok in q.split())
+            text_ok = not q or all(tok in haystack for tok in q.split())
+            if mode == "import":
+                mode_ok = item.data(_upstream.TEAM_CODE_STATE_ROLE) == _upstream.TEAM_CODE_MODE_IMPORT
+            elif mode == "drifted":
+                mode_ok = bool(item.data(_TEAM_DRIFTED_ROLE))
+            else:
+                mode_ok = True
+            matched = text_ok and mode_ok
             is_hidden = not matched
             if item.isHidden() != is_hidden:
                 item.setHidden(is_hidden)
             hidden_flags.append(is_hidden)
             if matched:
                 visible_count += 1
+        filtered = bool(q or mode != "all")
         if hasattr(self, "team_count_chip"):
-            total = self.team_list.count()
-            self.team_count_chip.setText(f"{visible_count}/{total}" if q else f"{total} 支")
-        sig = (q, tuple(hidden_flags))
+            self.team_count_chip.setText(f"{visible_count}/{total}" if filtered else f"{total} 支")
+        if hasattr(self, "team_empty_hint"):
+            empty = visible_count == 0
+            self.team_list.setVisible(not empty)
+            self.team_empty_hint.setVisible(empty)
+            if empty:
+                if total == 0:
+                    self.team_empty_label.setText("暂无自定义队伍")
+                    self.team_empty_reset.hide()
+                elif q:
+                    self.team_empty_label.setText(f"没有符合「{text.strip()}」的队伍")
+                    self.team_empty_reset.show()
+                elif mode == "drifted":
+                    self.team_empty_label.setText("当前没有代码漂移的队伍")
+                    self.team_empty_reset.show()
+                elif mode == "import":
+                    self.team_empty_label.setText("当前没有已导入代码的队伍")
+                    self.team_empty_reset.show()
+                else:
+                    self.team_empty_label.setText("没有匹配的队伍")
+                    self.team_empty_reset.show()
+        sig = (q, mode, tuple(hidden_flags))
         if sig != self._last_filter_sig:
             self._last_filter_sig = sig
             if self._team_indicator is not None:
@@ -1167,8 +2439,11 @@ QLabel#editorStatusLabel {{
         if hasattr(self, "team_count_chip"):
             self._filter_team_list(self.team_search.text() if hasattr(self, "team_search") else "")
         cls = getattr(self, "current_char_cls", None)
+        has_team = self.current_team is not None and cls is not None
+        dirty = self._has_unsaved_changes() if has_team else False
+        state = getattr(self, "current_code_state", None)
         if hasattr(self, "editor_file_label"):
-            if cls is None or self.current_team is None:
+            if not has_team:
                 self.editor_file_label.setText("未选择角色")
                 self.editor_diff_label.setText("")
             else:
@@ -1177,24 +2452,35 @@ QLabel#editorStatusLabel {{
                     self.editor_diff_label.setText(f"与内置代码差异 {self._diff_count} 行")
                 else:
                     self.editor_diff_label.setText("与内置代码一致")
+        has_hunks = bool(self._diff_hunks) and has_team
+        if hasattr(self, "diff_prev_button"):
+            self.diff_prev_button.setEnabled(has_hunks)
+            self.diff_next_button.setEnabled(has_hunks)
+        if hasattr(self, "copy_code_button"):
+            self.copy_code_button.setEnabled(has_team and bool(self.editor.toPlainText()))
         if hasattr(self, "code_state_pill"):
             if self.current_team is None:
                 self.code_state_pill.setText("未选队伍")
-                set_style_property(self.code_state_pill, "state", "none")
-            elif self._has_unsaved_changes():
+                self.code_state_pill.set_tone("neutral")
+            elif dirty:
                 self.code_state_pill.setText("未保存更改")
-                set_style_property(self.code_state_pill, "state", "dirty")
+                self.code_state_pill.set_tone("warning")
+            elif state == _upstream.TEAM_CODE_MODE_IMPORT:
+                self.code_state_pill.setText("导入代码生效中")
+                self.code_state_pill.set_tone("info")
+            elif state == _upstream.TEAM_CODE_MODE_BUILTIN:
+                self.code_state_pill.setText("内置代码生效中")
+                self.code_state_pill.set_tone("neutral")
             else:
-                state = getattr(self, "current_code_state", None)
-                if state == _upstream.TEAM_CODE_MODE_IMPORT:
-                    self.code_state_pill.setText("导入代码生效中")
-                    set_style_property(self.code_state_pill, "state", "import")
-                elif state == _upstream.TEAM_CODE_MODE_BUILTIN:
-                    self.code_state_pill.setText("内置代码生效中")
-                    set_style_property(self.code_state_pill, "state", "builtin")
-                else:
-                    self.code_state_pill.setText("未导入（内置）")
-                    set_style_property(self.code_state_pill, "state", "none")
+                self.code_state_pill.setText("未导入（内置）")
+                self.code_state_pill.set_tone("neutral")
+        if hasattr(self, "save_button"):
+            self.save_button.set_hint("Ctrl+S")
+            self.save_button.setEnabled(dirty)
+            if has_team and state == _upstream.TEAM_CODE_MODE_BUILTIN:
+                self.save_button.setText("保存并切为导入")
+            else:
+                self.save_button.setText(self.tr("Save"))
 
     def _update_char_image(self):
         cls = getattr(self, "current_char_cls", None)
@@ -1231,39 +2517,184 @@ QLabel#editorStatusLabel {{
         self._highlight_changed_lines()
 
     def _on_editor_update_request(self, _rect, dy):
-        if dy and self._diff_line_set:
+        if dy and (self._diff_line_set or self._find_matches):
             self._sync_visible_diff_selections()
 
     def _sync_visible_diff_selections(self, *_args):
         diff_set = self._diff_line_set
-        if not diff_set:
+        find_matches = self._find_matches
+        if not diff_set and not find_matches:
             if self.editor.extraSelections():
                 self.editor.setExtraSelections([])
             return
-        highlight = QColor(245, 184, 61, 36 if theme.is_dark() else 55)
+        selections = []
         vp_h = self.editor.viewport().height()
         offset = self.editor.contentOffset()
-        block = self.editor.firstVisibleBlock()
-        selections = []
-        while block.isValid():
-            geom = self.editor.blockBoundingGeometry(block).translated(offset)
-            if geom.top() > vp_h + 24:
-                break
-            if block.isVisible() and geom.bottom() >= -24 and block.blockNumber() in diff_set:
+        if diff_set:
+            highlight = QColor(245, 184, 61, 36 if theme.is_dark() else 55)
+            block = self.editor.firstVisibleBlock()
+            while block.isValid():
+                geom = self.editor.blockBoundingGeometry(block).translated(offset)
+                if geom.top() > vp_h + 24:
+                    break
+                if block.isVisible() and geom.bottom() >= -24 and block.blockNumber() in diff_set:
+                    sel = QTextEdit.ExtraSelection()
+                    sel.cursor = _upstream.QTextCursor(block)
+                    sel.format.setBackground(highlight)
+                    sel.format.setProperty(_upstream.QTextFormat.FullWidthSelection, True)
+                    selections.append(sel)
+                block = block.next()
+        if find_matches:
+            accent = theme.accent()
+            match_bg = QColor(accent)
+            match_bg.setAlpha(68 if theme.is_dark() else 46)
+            active_bg = QColor(accent)
+            active_bg.setAlpha(155 if theme.is_dark() else 120)
+            active_fg = QColor("#FFFFFF") if theme.is_dark() else theme.color("text")
+            doc = self.editor.document()
+            first_block = self.editor.firstVisibleBlock()
+            vis_start = first_block.position()
+            vis_end = vis_start
+            blk = first_block
+            while blk.isValid():
+                geom = self.editor.blockBoundingGeometry(blk).translated(offset)
+                if geom.top() > vp_h + 24:
+                    break
+                vis_end = blk.position() + blk.length()
+                blk = blk.next()
+            for idx, (start, end) in enumerate(find_matches):
+                if end < vis_start and idx != self._find_index:
+                    continue
+                if start > vis_end and idx != self._find_index:
+                    break
+                cursor = _upstream.QTextCursor(doc)
+                cursor.setPosition(start)
+                cursor.setPosition(end, _upstream.QTextCursor.MoveMode.KeepAnchor)
                 sel = QTextEdit.ExtraSelection()
-                sel.cursor = _upstream.QTextCursor(block)
-                sel.format.setBackground(highlight)
-                sel.format.setProperty(_upstream.QTextFormat.FullWidthSelection, True)
+                sel.cursor = cursor
+                if idx == self._find_index:
+                    sel.format.setBackground(active_bg)
+                    sel.format.setForeground(active_fg)
+                else:
+                    sel.format.setBackground(match_bg)
                 selections.append(sel)
-            block = block.next()
         self.editor.setExtraSelections(selections)
 
     def _apply_diff_lines(self, changed_lines):
         # Viewport-only ExtraSelections: ~40 visible blocks (<0.5ms) even on 3,000+ line diffs.
         self._diff_line_set = changed_lines if isinstance(changed_lines, frozenset) else frozenset(changed_lines)
         self._diff_count = len(self._diff_line_set)
+        self._diff_hunks = _compute_diff_hunks(self._diff_line_set)
         self._sync_visible_diff_selections()
         self._sync_studio_chrome()
+
+    def _jump_diff(self, direction: int):
+        hunks = self._diff_hunks
+        if not hunks:
+            return
+        cur_line = self.editor.textCursor().blockNumber()
+        if direction > 0:
+            target = next((ln for ln in hunks if ln > cur_line), hunks[0])
+        else:
+            target = next((ln for ln in reversed(hunks) if ln < cur_line), hunks[-1])
+        block = self.editor.document().findBlockByNumber(target)
+        if not block.isValid():
+            return
+        cursor = _upstream.QTextCursor(block)
+        self.editor.setTextCursor(cursor)
+        self.editor.centerCursor()
+        self.editor.setFocus()
+
+    def _copy_editor_code(self):
+        text = self.editor.toPlainText()
+        if not text:
+            return
+        QApplication.clipboard().setText(text)
+        show_toast(self.window(), "已复制当前代码", title="角色代码", tone="success", duration=1600)
+
+    def _open_find_bar(self):
+        if not hasattr(self, "editor_find_bar"):
+            return
+        selected = self.editor.textCursor().selectedText()
+        if selected and "\u2029" not in selected and "\n" not in selected:
+            self.find_input.setText(selected)
+        self.editor_find_bar.show()
+        self.find_input.line_edit.setFocus()
+        self.find_input.line_edit.selectAll()
+        self._run_find(self.find_input.text(), jump=False)
+
+    def _close_find_bar(self):
+        if not hasattr(self, "editor_find_bar"):
+            return
+        self.editor_find_bar.hide()
+        self._find_matches = []
+        self._find_index = -1
+        self.find_count_label.setText("")
+        self.find_prev_button.setEnabled(False)
+        self.find_next_button.setEnabled(False)
+        self._sync_visible_diff_selections()
+        self.editor.setFocus()
+
+    def _on_find_query_changed(self, query: str):
+        self._run_find(query, jump=True)
+
+    def _run_find(self, query: str, *, jump: bool = False):
+        if not hasattr(self, "editor_find_bar") or not self.editor_find_bar.isVisible():
+            return
+        needle = (query or "").casefold()
+        if not needle:
+            self._find_matches = []
+            self._find_index = -1
+            self.find_count_label.setText("")
+            self.find_prev_button.setEnabled(False)
+            self.find_next_button.setEnabled(False)
+            self._sync_visible_diff_selections()
+            return
+        haystack = self.editor.toPlainText().casefold()
+        matches: list[tuple[int, int]] = []
+        start = 0
+        nlen = len(needle)
+        while len(matches) < 2000:
+            pos = haystack.find(needle, start)
+            if pos < 0:
+                break
+            matches.append((pos, pos + nlen))
+            start = pos + max(1, nlen)
+        self._find_matches = matches
+        has = bool(matches)
+        self.find_prev_button.setEnabled(has)
+        self.find_next_button.setEnabled(has)
+        if not has:
+            self._find_index = -1
+            self.find_count_label.setText("0 项")
+            self._sync_visible_diff_selections()
+            return
+        cur_pos = self.editor.textCursor().selectionStart()
+        idx = next((i for i, (s, _e) in enumerate(matches) if s >= cur_pos), 0)
+        self._find_index = idx
+        suffix = "+" if len(matches) >= 2000 else ""
+        self.find_count_label.setText(f"{idx + 1}/{len(matches)}{suffix}")
+        if jump:
+            self._reveal_find_match(idx)
+        self._sync_visible_diff_selections()
+
+    def _step_find_match(self, step: int):
+        matches = self._find_matches
+        if not matches:
+            return
+        self._find_index = (self._find_index + step) % len(matches)
+        suffix = "+" if len(matches) >= 2000 else ""
+        self.find_count_label.setText(f"{self._find_index + 1}/{len(matches)}{suffix}")
+        self._reveal_find_match(self._find_index)
+        self._sync_visible_diff_selections()
+
+    def _reveal_find_match(self, idx: int):
+        start, end = self._find_matches[idx]
+        cursor = _upstream.QTextCursor(self.editor.document())
+        cursor.setPosition(start)
+        cursor.setPosition(end, _upstream.QTextCursor.MoveMode.KeepAnchor)
+        self.editor.setTextCursor(cursor)
+        self.editor.centerCursor()
 
     def _compute_diff_lines(self, cls, current_text):
         key = (cls.__name__, hash(current_text), len(current_text))
@@ -1273,34 +2704,49 @@ QLabel#editorStatusLabel {{
             return cached
         builtin_lines = self._builtin_code_cache.get(cls.__name__)
         if builtin_lines is None:
-            builtin_lines = _upstream.read_builtin_char_code(cls).splitlines()
+            raw_text = _upstream.read_builtin_char_code(cls)
+            self._builtin_code_text_cache[cls.__name__] = raw_text
+            builtin_lines = raw_text.splitlines()
             self._builtin_code_cache[cls.__name__] = builtin_lines
-        current_lines = current_text.splitlines()
-        changed = set()
-        for tag, _i1, _i2, j1, j2 in _upstream.difflib.SequenceMatcher(
-            None, builtin_lines, current_lines
-        ).get_opcodes():
-            if tag != "equal":
-                changed.update(range(j1, max(j2, j1 + 1)))
-        lines = frozenset(changed)
-        self._diff_cache[key] = lines
-        while len(self._diff_cache) > _DIFF_CACHE_MAX:
-            self._diff_cache.popitem(last=False)
+        lines = _compute_diff_lines_static(builtin_lines, current_text)
+        self._store_diff_cache(key, lines)
         return lines
 
+    def _store_diff_cache(self, key: tuple, lines: frozenset[int]):
+        self._diff_cache[key] = lines
+        self._diff_cache.move_to_end(key)
+        while len(self._diff_cache) > _DIFF_CACHE_MAX:
+            self._diff_cache.popitem(last=False)
+
+    def _on_diff_ready(self, gen: int, cache_key: tuple, lines: object, builtin_raw: object):
+        cls_name = cache_key[0]
+        if isinstance(builtin_raw, str):
+            self._builtin_code_text_cache[cls_name] = builtin_raw
+            self._builtin_code_cache[cls_name] = builtin_raw.splitlines()
+        if isinstance(lines, frozenset):
+            self._store_diff_cache(cache_key, lines)
+        if gen != self._diff_gen:
+            return
+        self._apply_diff_lines(lines if isinstance(lines, frozenset) else frozenset())
+
     def _highlight_changed_lines(self):
+        if not self._ui_ready:
+            return
         cls = getattr(self, "current_char_cls", None)
         if cls is None:
+            self._diff_gen += 1
             if self._diff_timer is not None:
                 self._diff_timer.stop()
             self._diff_line_set = frozenset()
-            self.editor.setExtraSelections([])
+            self._diff_hunks = []
             self._diff_count = 0
+            self._sync_visible_diff_selections()
             self._sync_studio_chrome()
             return
         current_text = self.editor.toPlainText()
         cache_key = (cls.__name__, hash(current_text), len(current_text))
         if cache_key in self._diff_cache:
+            self._diff_gen += 1
             cached = self._diff_cache[cache_key]
             self._diff_cache.move_to_end(cache_key)
             if self._diff_timer is not None:
@@ -1312,8 +2758,33 @@ QLabel#editorStatusLabel {{
             return
         if self._diff_timer is not None:
             self._diff_timer.stop()
-        lines = self._compute_diff_lines(cls, current_text)
-        self._apply_diff_lines(lines)
+        self._diff_gen += 1
+        gen = self._diff_gen
+        builtin_lines = self._builtin_code_cache.get(cls.__name__)
+
+        def worker():
+            raw_text = None
+            base_lines = builtin_lines
+            if base_lines is None:
+                try:
+                    raw_text = _upstream.read_builtin_char_code(cls)
+                    base_lines = raw_text.splitlines()
+                except Exception:
+                    raw_text = ""
+                    base_lines = []
+            lines = _compute_diff_lines_static(base_lines, current_text)
+            try:
+                self._diff_ready.emit(gen, cache_key, lines, raw_text)
+            except RuntimeError:
+                pass
+
+        threading.Thread(target=worker, name="char_code_diff", daemon=True).start()
+
+    def _load_editor_code(self):
+        super()._load_editor_code()
+        if getattr(self, "editor_find_bar", None) is not None and self.editor_find_bar.isVisible():
+            self._run_find(self.find_input.text(), jump=False)
+        self._sync_studio_chrome()
 
     def _editor_text_changed(self):
         prev_defer = self._defer_diff
@@ -1327,6 +2798,25 @@ QLabel#editorStatusLabel {{
     def _update_code_mode_button(self):
         super()._update_code_mode_button()
         self._sync_studio_chrome()
+
+    def _update_reset_enabled(self):
+        if self.current_team is None or self.current_char_cls is None:
+            return
+        enabled = True
+        if self.current_code_state == _upstream.TEAM_CODE_STATE_NONE:
+            cls = self.current_char_cls
+            name = cls.__name__
+            cached_text = self._builtin_code_text_cache.get(name)
+            if cached_text is None:
+                cached_lines = self._builtin_code_cache.get(name)
+                if cached_lines is not None:
+                    self.reset_button.setEnabled(self.editor.toPlainText().splitlines() != cached_lines)
+                    return
+                cached_text = _upstream.read_builtin_char_code(cls)
+                self._builtin_code_text_cache[name] = cached_text
+                self._builtin_code_cache[name] = cached_text.splitlines()
+            enabled = self.editor.toPlainText() != cached_text
+        self.reset_button.setEnabled(enabled)
 
     def _run_code_crossfade(self, action):
         overlay = getattr(self, "_code_overlay", None)
@@ -1354,6 +2844,8 @@ QLabel#editorStatusLabel {{
             self._in_code_transition = False
         next_state = (getattr(self, "current_team", None), getattr(self, "current_char_cls", None))
         if prev_state == next_state or out_pix is None:
+            if not overlay.isVisible() and overlay.is_animating():
+                overlay.clear()
             return
         if self.editor_frame.layout() is not None:
             self.editor_frame.layout().activate()
@@ -1402,16 +2894,30 @@ QLabel#editorStatusLabel {{
         except Exception:
             items, active = [], None
         button.setEnabled(True)
-        button.setText(f"预设 ({len(items)})" if items else "预设")
-        current = next((item.get("label") for item in items if item.get("id") == active), None)
-        button.setToolTip(f"当前预设：{current}" if current
-                          else "点这里保存/切换这支队伍的多套代码（不影响导入）")
+        current = next((str(item.get("label") or "").strip() for item in items if item.get("id") == active), None)
+        if current:
+            short_label = re.sub(r"\s*\(\d{2}-\d{2}\s+\d{2}:\d{2}\)\s*$", "", current).strip() or current
+            max_px = 76 if self._is_right_compact() else 124
+            elided = QFontMetrics(button.font()).elidedText(short_label, Qt.TextElideMode.ElideRight, max_px)
+            button.setText(elided)
+            button.setToolTip(f"当前预设：{current}")
+        elif items:
+            button.setText(f"预设 ({len(items)})")
+            button.setToolTip("点这里保存/切换这支队伍的多套代码（不影响导入）")
+        else:
+            button.setText("预设")
+            button.setToolTip("点这里保存/切换这支队伍的多套代码（不影响导入）")
+        if hasattr(self, "team_list"):
+            for row in range(self.team_list.count()):
+                item = self.team_list.item(row)
+                if item is not None and item.data(Qt.ItemDataRole.UserRole) == list(team):
+                    self._apply_team_item_meta(item, team)
+                    self.team_list.viewport().update()
+                    break
 
     def _open_preset_menu(self):
         team = getattr(self, "current_team", None)
         if team is None:
-            return
-        if not self._guard_unsaved_changes():
             return
         try:
             team_presets.ensure_preset(team)
@@ -1422,8 +2928,9 @@ QLabel#editorStatusLabel {{
             return
         menu = QMenu(self)
         for item in items:
-            mark = "✓ " if item.get("id") == active else "　"
-            action = menu.addAction(f"{mark}{item.get('label') or item.get('id')}")
+            action = menu.addAction(str(item.get("label") or item.get("id")))
+            action.setCheckable(True)
+            action.setChecked(item.get("id") == active)
             action.triggered.connect(
                 lambda _checked=False, preset_id=item.get("id"): self._apply_preset(preset_id))
         menu.addSeparator()
@@ -1434,7 +2941,7 @@ QLabel#editorStatusLabel {{
         if items:
             delete_menu = menu.addMenu("删除预设")
             for item in items:
-                action = delete_menu.addAction(item.get("label") or item.get("id"))
+                action = delete_menu.addAction(str(item.get("label") or item.get("id")))
                 action.triggered.connect(
                     lambda _checked=False, preset_id=item.get("id"): self._delete_preset(preset_id))
         menu.exec(self.preset_button.mapToGlobal(self.preset_button.rect().bottomLeft()))
@@ -1442,6 +2949,8 @@ QLabel#editorStatusLabel {{
     def _apply_preset(self, preset_id):
         team = getattr(self, "current_team", None)
         if team is None or not preset_id:
+            return
+        if not self._guard_unsaved_changes():
             return
         try:
             meta = team_presets.switch_preset(team, preset_id)
@@ -1487,8 +2996,17 @@ QLabel#editorStatusLabel {{
         if label is None:      # 取消
             return
         try:
-            meta = team_presets.save_preset(team, label=label,
-                                            source="manual", dedupe=True)
+            unsaved = self._has_unsaved_changes()
+            cls = getattr(self, "current_char_cls", None)
+            if unsaved and cls is not None:
+                meta = team_presets.save_preset(team, label=label,
+                                                source="manual", dedupe=False)
+                folder = team_presets._preset_dir(team, meta["id"])
+                char_name = _upstream.get_english_char_name(cls) if hasattr(_upstream, "get_english_char_name") else cls.__name__
+                (folder / f"{char_name}.py").write_text(self.editor.toPlainText(), encoding="utf-8")
+            else:
+                meta = team_presets.save_preset(team, label=label,
+                                                source="manual", dedupe=True)
             self._update_preset_button()
             show_toast(self.window(), f"已保存预设：{meta.get('label')}", title="代码预设")
         except Exception as error:
@@ -1497,6 +3015,8 @@ QLabel#editorStatusLabel {{
     def _reload_current_team(self):
         team = getattr(self, "current_team", None)
         if team is None:
+            return
+        if not self._guard_unsaved_changes():
             return
         try:
             from src.char import CustomCharLoader as loader
@@ -1515,6 +3035,19 @@ QLabel#editorStatusLabel {{
         if team is None or not preset_id:
             return
         try:
+            items = team_presets.list_presets(team)
+            label = next((str(item.get("label") or preset_id) for item in items if item.get("id") == preset_id), str(preset_id))
+        except Exception:
+            label = str(preset_id)
+        if not confirm(
+            self.window(),
+            "删除预设",
+            f"确定要删除预设「{label}」吗？删除后无法恢复。",
+            ok_text="删除",
+            danger=True,
+        ):
+            return
+        try:
             team_presets.delete_preset(team, preset_id)
             self._update_preset_button()
             show_toast(self.window(), "预设已删除", title="代码预设")
@@ -1525,11 +3058,24 @@ QLabel#editorStatusLabel {{
 
     def _refresh_team_list(self, selected_team=None):
         super()._refresh_team_list(selected_team)
+        self._refresh_team_item_badges()
         self._rebuild_member_tabs()
         self._update_preset_button()
         self._sync_studio_chrome()
         if self._team_indicator is not None:
             self._team_indicator.sync(animate=False)
+
+    def _refresh_team_state_marker(self):
+        super()._refresh_team_state_marker()
+        team = getattr(self, "current_team", None)
+        if team is not None and hasattr(self, "team_list"):
+            for row in range(self.team_list.count()):
+                item = self.team_list.item(row)
+                if item is not None and item.data(Qt.ItemDataRole.UserRole) == list(team):
+                    self._apply_team_item_meta(item, team)
+                    self.team_list.viewport().update()
+                    break
+        self._sync_studio_chrome()
 
     def _team_selected(self, row):
         def _do():
@@ -1539,6 +3085,53 @@ QLabel#editorStatusLabel {{
             self._sync_studio_chrome()
         self._run_code_crossfade(_do)
 
+    def _on_workshop_index_ready(self, result):
+        self._workshop_loading = False
+        self.workshop_button.setEnabled(True)
+        kind, payload = result
+        if kind != "ok":
+            _upstream.show_info_bar(self.window(), payload, title=self.tr("Workshop Error"), error=True)
+            return
+        dialog = _upstream.WorkshopDialog(
+            payload,
+            parent=self.window(),
+            current_team=getattr(self, "current_team", None),
+        )
+        dialog.import_requested.connect(lambda code: self._import_workshop_code(code, dialog))
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
+    def _import_workshop_code(self, code, parent):
+        if self._workshop_downloading:
+            target = parent if (parent is not None and shiboken6.isValid(parent)) else self.window()
+            show_toast(target, "正在下载配置，请稍候…", title=self.tr("Workshop"),
+                       tone="warning", duration=1800)
+            return
+        if parent is not None and shiboken6.isValid(parent) and hasattr(parent, "set_downloading"):
+            parent.set_downloading(code, True)
+        self._last_import_ok = False
+        try:
+            super()._import_workshop_code(code, parent)
+        finally:
+            if not self._workshop_downloading and parent is not None and shiboken6.isValid(parent):
+                if hasattr(parent, "set_downloading"):
+                    parent.set_downloading(None, False)
+                if self._last_import_ok and hasattr(parent, "mark_imported"):
+                    parent.mark_imported(code)
+
+    def _on_workshop_archive_ready(self, result, parent, code):
+        self._last_import_ok = False
+        try:
+            super()._on_workshop_archive_ready(result, parent, code)
+        finally:
+            if parent is not None and shiboken6.isValid(parent):
+                if hasattr(parent, "set_downloading"):
+                    parent.set_downloading(None, False)
+                if self._last_import_ok and hasattr(parent, "mark_imported"):
+                    parent.mark_imported(code)
+
     def _preview_and_import_archive(self, archive_path, expected_team=None):
         """导入成功后额外存一套预设：导入方式（zip/工坊）保持原样。"""
         info = None
@@ -1547,6 +3140,7 @@ QLabel#editorStatusLabel {{
         except Exception:
             info = None
         imported = super()._preview_and_import_archive(archive_path, expected_team=expected_team)
+        self._last_import_ok = bool(imported)
         if imported and info:
             try:
                 meta = team_presets.save_preset(info["team"], source="import",

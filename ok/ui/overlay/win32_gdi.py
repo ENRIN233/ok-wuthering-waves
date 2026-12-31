@@ -11,6 +11,7 @@ import ctypes
 import os
 import threading
 import time
+from collections import OrderedDict
 from contextlib import contextmanager
 from ctypes import wintypes
 from dataclasses import dataclass
@@ -25,6 +26,9 @@ _UNSET = object()
 _POST_MESSAGE_MAX_RETRIES = 3
 _POST_MESSAGE_RETRY_DELAY = 0.05
 _POST_WARN_INTERVAL = 1.0
+_PEN_CACHE_MAX = 64
+_FONT_CACHE_MAX = 16
+_COPIED_FLASH_SECONDS = 0.9
 
 
 @dataclass(frozen=True)
@@ -43,6 +47,7 @@ class _RenderSnapshot:
     mouse_position: tuple[int, int]
     click_points: tuple[tuple[int, int], ...]
     custom_painters: tuple[tuple[str, object], ...]
+    copied_flash: bool = False
 
 
 @dataclass
@@ -188,6 +193,10 @@ if os.name == "nt":
     user32.GetDC.restype = ctypes.c_void_p
     user32.ReleaseDC.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
     user32.ReleaseDC.restype = ctypes.c_int
+    _get_dpi_for_window = getattr(user32, "GetDpiForWindow", None)
+    if _get_dpi_for_window is not None:
+        _get_dpi_for_window.argtypes = [ctypes.c_void_p]
+        _get_dpi_for_window.restype = wintypes.UINT
     user32.UpdateLayeredWindow.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(POINT),
                                            ctypes.POINTER(SIZE), ctypes.c_void_p, ctypes.POINTER(POINT),
                                            wintypes.DWORD, ctypes.POINTER(BLENDFUNCTION), wintypes.DWORD]
@@ -248,6 +257,16 @@ if os.name == "nt":
     _window_class_name = "ok-script.Win32GdiOverlay"
 
 
+def _window_dpi_scale(hwnd):
+    if os.name != "nt" or not hwnd or _get_dpi_for_window is None:
+        return 1.0
+    try:
+        dpi = _get_dpi_for_window(hwnd)
+        return max(1.0, dpi / 96.0) if dpi else 1.0
+    except Exception:
+        return 1.0
+
+
 def _rgb(red, green, blue):
     return red | (green << 8) | (blue << 16)
 
@@ -267,9 +286,10 @@ def _append_rect_outline(dirty_rects, left, top, right, bottom, pad):
 class GdiCanvas:
     """Draw overlay primitives and track the areas that need alpha."""
 
-    def __init__(self, hdc, ratio):
+    def __init__(self, hdc, ratio, *, pen_cache=None):
         self._hdc = hdc
         self.ratio = ratio
+        self._pen_cache = pen_cache
         self._dirty_rects = []
         self._requires_full_alpha = False
 
@@ -281,7 +301,23 @@ class GdiCanvas:
 
     @contextmanager
     def _stroke(self, color, pen_width, style):
-        pen = gdi32.CreatePen(style, pen_width, _rgb(*color))
+        color_ref = _rgb(*color)
+        pen = None
+        if self._pen_cache is not None:
+            key = (style, pen_width, color_ref)
+            pen = self._pen_cache.get(key)
+            if pen is None:
+                pen = gdi32.CreatePen(style, pen_width, color_ref)
+                if pen:
+                    while len(self._pen_cache) >= _PEN_CACHE_MAX:
+                        _, old_pen = self._pen_cache.popitem(last=False)
+                        if old_pen:
+                            gdi32.DeleteObject(old_pen)
+                    self._pen_cache[key] = pen
+            elif hasattr(self._pen_cache, "move_to_end"):
+                self._pen_cache.move_to_end(key)
+        else:
+            pen = gdi32.CreatePen(style, pen_width, color_ref)
         old_pen = gdi32.SelectObject(self._hdc, pen)
         old_brush = gdi32.SelectObject(self._hdc, gdi32.GetStockObject(5))  # NULL_BRUSH
         try:
@@ -289,7 +325,8 @@ class GdiCanvas:
         finally:
             gdi32.SelectObject(self._hdc, old_pen)
             gdi32.SelectObject(self._hdc, old_brush)
-            gdi32.DeleteObject(pen)
+            if self._pen_cache is None and pen:
+                gdi32.DeleteObject(pen)
 
     def rectangle(self, x, y, width, height, color=(255, 0, 0), line_width=2):
         if os.name != "nt":
@@ -339,7 +376,7 @@ class GdiCanvas:
             bounds = wintypes.RECT()
             result = gdi32.GetBoundsRect(self._hdc, ctypes.byref(bounds), DCB_RESET)
             if result == DCB_SET:
-                self._dirty_rects.append((bounds.left, bounds.top, bounds.right, bounds.bottom))
+                self._dirty_rects.append((bounds.left - 1, bounds.top - 1, bounds.right + 2, bounds.bottom + 2))
             elif result != DCB_RESET:
                 self._requires_full_alpha = True
         finally:
@@ -359,6 +396,11 @@ class Win32GdiOverlay:
         self._hwnd = 0
         self._window_thread_id = 0
         self._surface = None
+        self._prev_dirty_rects = None
+        self._pen_cache = OrderedDict()
+        self._font_cache = OrderedDict()
+        self._dpi_scale = 1.0
+        self._last_clear_mode = "full"
         self._source_key = None
         self._render_posted = False
         self._post_retry_count = 0
@@ -384,6 +426,7 @@ class Win32GdiOverlay:
         self._right_down = False
         self._accumulated_coords = []
         self._click_points = []
+        self._copied_until = 0.0
         self._input_changed = threading.Condition(self._lock)
         self._input_thread = None
         self._expiry_lock = threading.RLock()
@@ -471,6 +514,8 @@ class Win32GdiOverlay:
             if source_switched:
                 self._source_key = source_key
             self._source_visible, self._x, self._y, self._width, self._height = state
+            if self._source_visible and self._boxes_enabled:
+                self._input_changed.notify()
             if source_switched or not self._source_visible:
                 self.blur_images = []
                 self._reset_coordinate_capture()
@@ -498,6 +543,7 @@ class Win32GdiOverlay:
                 f"source_visible={self._source_visible}, hwnd={self._hwnd}")
         if not enabled:
             self._cancel_expiry("boxes")
+            self._cancel_expiry("copied-flash")
         self._schedule_render()
 
     def request_show(self, duration=4.0):
@@ -697,6 +743,14 @@ class Win32GdiOverlay:
         self._pointer_inside = False
         self._accumulated_coords = []
         self._click_points = []
+        self._copied_until = 0.0
+
+    def _expire_copied_flash(self):
+        with self._lock:
+            if time.monotonic() < self._copied_until:
+                return
+            self._copied_until = 0.0
+        self._schedule_render()
 
     def _poll_input(self):
         """Poll global input because the overlay remains click-through."""
@@ -712,10 +766,15 @@ class Win32GdiOverlay:
         )
 
     def _input_loop(self):
-        """Poll independently so layered-window painting cannot miss clicks."""
+        """Poll independently so layered-window painting cannot miss clicks.
+
+        Wait until both boxes are enabled and the source game window is visible
+        so background windows cause zero input polling.
+        """
         while True:
             with self._input_changed:
-                self._input_changed.wait_for(lambda: self._closed or self._boxes_enabled)
+                self._input_changed.wait_for(
+                    lambda: self._closed or (self._boxes_enabled and self._source_visible))
                 if self._closed:
                     return
             try:
@@ -733,6 +792,7 @@ class Win32GdiOverlay:
         verified without creating a native desktop window.
         """
         clipboard_text = None
+        now = time.monotonic()
         with self._lock:
             if not self._boxes_enabled:
                 alt_down = False
@@ -741,6 +801,7 @@ class Win32GdiOverlay:
                 self._is_alt_down and self._pointer_inside,
                 self._mouse_position if (self._is_alt_down and self._pointer_inside) else None,
                 tuple(self._click_points),
+                self._copied_until > now,
             )
             relative = (int(cursor_x) - self._x, int(cursor_y) - self._y)
             inside = (self._source_visible and 0 <= relative[0] < self._width
@@ -765,6 +826,7 @@ class Win32GdiOverlay:
                     self._accumulated_coords.append(coordinate)
                     self._click_points.append(relative)
                 clipboard_text = ", ".join(self._accumulated_coords)
+                self._copied_until = now + _COPIED_FLASH_SECONDS
 
             self._is_alt_down = bool(alt_down)
             self._right_down = bool(right_down)
@@ -773,10 +835,12 @@ class Win32GdiOverlay:
                 self._is_alt_down and self._pointer_inside,
                 self._mouse_position if (self._is_alt_down and self._pointer_inside) else None,
                 tuple(self._click_points),
+                self._copied_until > now,
             )
 
         if clipboard_text is not None:
             self._copy_to_clipboard(clipboard_text)
+            self._schedule_expiry("copied-flash", _COPIED_FLASH_SECONDS, self._expire_copied_flash)
         if current_visual != previous_visual:
             self._schedule_render()
 
@@ -917,6 +981,7 @@ class Win32GdiOverlay:
             mouse_position=self._mouse_position,
             click_points=tuple(self._click_points),
             custom_painters=tuple(self.custom_painters.items()),
+            copied_flash=self._copied_until > time.monotonic(),
         )
 
     def _hide_native_window(self, hwnd):
@@ -954,6 +1019,7 @@ class Win32GdiOverlay:
                     f"CreateWindowExW failed for overlay after {elapsed_ms:.1f}ms: error={last_error}")
                 return
             created_hwnd = int(hwnd)
+            self._dpi_scale = _window_dpi_scale(created_hwnd)
             thread_id = kernel32.GetCurrentThreadId()
             with self._lock:
                 if self._closed:
@@ -986,6 +1052,7 @@ class Win32GdiOverlay:
             logger.error(f"Win32 overlay startup failed: {error}")
         finally:
             self._release_surface()
+            self._release_gdi_cache()
             if created_hwnd and user32.IsWindow(created_hwnd):
                 user32.DestroyWindow(created_hwnd)
             if created_hwnd:
@@ -1078,10 +1145,70 @@ class Win32GdiOverlay:
         if surface is None:
             return
         self._surface = None
+        self._prev_dirty_rects = None
         # Deleting the DC also drops references from any unrestored SaveDC state.
         gdi32.DeleteDC(surface.memory_dc)
         gdi32.DeleteObject(surface.bitmap)
         user32.ReleaseDC(None, surface.screen_dc)
+
+    def _release_gdi_cache(self):
+        pen_cache, self._pen_cache = self._pen_cache, OrderedDict()
+        font_cache, self._font_cache = self._font_cache, OrderedDict()
+        if os.name != "nt":
+            return
+        for handle in pen_cache.values():
+            if handle:
+                gdi32.DeleteObject(handle)
+        for handle in font_cache.values():
+            if handle:
+                gdi32.DeleteObject(handle)
+
+    def _get_font(self, base_px, *, weight=600, face="Segoe UI", dpi_scale=None):
+        scale = self._dpi_scale if dpi_scale is None else dpi_scale
+        height_px = -max(12, round(base_px * max(1.0, float(scale))))
+        key = (height_px, int(weight), str(face))
+        font = self._font_cache.get(key)
+        if font is not None:
+            self._font_cache.move_to_end(key)
+            return font
+        if os.name != "nt":
+            return None
+        font = gdi32.CreateFontW(height_px, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, face)
+        if font:
+            while len(self._font_cache) >= _FONT_CACHE_MAX:
+                _, old_font = self._font_cache.popitem(last=False)
+                if old_font:
+                    gdi32.DeleteObject(old_font)
+            self._font_cache[key] = font
+        return font
+
+    @staticmethod
+    def _clear_surface_rects(surface, dirty_rects):
+        """Clear only previous dirty rects (full memset on first frame/resize/fallback)."""
+        if dirty_rects is None:
+            ctypes.memset(surface.bits_addr, 0, surface.byte_size)
+            return "full"
+        if not dirty_rects:
+            return "none"
+        width, height = surface.width, surface.height
+        clamped = []
+        area = 0
+        for left, top, right, bottom in dirty_rects:
+            l = max(0, int(left))
+            t = max(0, int(top))
+            r = min(width, int(right))
+            b = min(height, int(bottom))
+            if r > l and b > t:
+                clamped.append((l, t, r, b))
+                area += (r - l) * (b - t)
+        if not clamped:
+            return "none"
+        if area >= width * height * 0.65:
+            ctypes.memset(surface.bits_addr, 0, surface.byte_size)
+            return "full"
+        for l, t, r, b in clamped:
+            surface.pixels_u32[t:b, l:r] = 0
+        return "dirty"
 
     def _ensure_surface(self, width, height):
         surface = self._surface
@@ -1137,6 +1264,7 @@ class Win32GdiOverlay:
             pixels_u32=pixels_u32,
         )
         self._surface = surface
+        self._prev_dirty_rects = None
         return surface
 
     @staticmethod
@@ -1174,23 +1302,29 @@ class Win32GdiOverlay:
 
     def _paint_layered_window(self, hwnd, snapshot):
         width, height = snapshot.width, snapshot.height
+        new_surface = self._surface is None or self._surface.width != width or self._surface.height != height
         surface = self._ensure_surface(width, height)
-        ctypes.memset(surface.bits_addr, 0, surface.byte_size)
-        painted_blur = self._paint_blur_pixels(surface.pixels, snapshot)
+        if new_surface:
+            self._dpi_scale = _window_dpi_scale(hwnd)
+        self._last_clear_mode = self._clear_surface_rects(surface, self._prev_dirty_rects)
+        extra_dirty_rects = []
+        painted_blur = self._paint_blur_pixels(surface.pixels, snapshot, extra_dirty_rects)
         gdi32.SetBkMode(surface.memory_dc, TRANSPARENT)
-        canvas = GdiCanvas(surface.memory_dc, 1.0)
+        canvas = GdiCanvas(surface.memory_dc, 1.0, pen_cache=self._pen_cache)
         self._paint_border(canvas, snapshot)
-        self._paint_boxes(canvas, snapshot)
-        self._paint_coordinate_overlay(canvas, surface.pixels, snapshot)
+        self._paint_boxes(canvas, surface.pixels, snapshot, extra_dirty_rects)
+        self._paint_coordinate_overlay(canvas, surface.pixels, snapshot, extra_dirty_rects)
         self._paint_custom(canvas, snapshot, required=not (painted_blur or canvas._dirty_rects))
         gdi32.GdiFlush()
         # GDI leaves alpha untouched. Every coloured pixel becomes opaque;
         # untouched pixels stay transparent in the layered window.
         if canvas._requires_full_alpha:
+            self._prev_dirty_rects = None
             self._promote_alpha_full(surface.pixels_u32)
         else:
             for rect in canvas._dirty_rects:
                 self._promote_alpha_rect(surface.pixels_u32, *rect)
+            self._prev_dirty_rects = list(canvas._dirty_rects) + extra_dirty_rects
         aborted, _ = self._abort_if_stale_or_hidden(hwnd, snapshot)
         if aborted:
             return False
@@ -1224,7 +1358,7 @@ class Win32GdiOverlay:
                 raise ctypes.WinError(last_error)
         return True
 
-    def _paint_blur_pixels(self, pixels, snapshot):
+    def _paint_blur_pixels(self, pixels, snapshot, dirty_rects=None):
         if not snapshot.blur_images:
             return False
         try:
@@ -1245,10 +1379,12 @@ class Win32GdiOverlay:
                 continue
             pixels[top:bottom, left:right, :3] = image[:bottom - top, :right - left, :3]
             pixels[top:bottom, left:right, 3] = 255
+            if dirty_rects is not None:
+                dirty_rects.append((left, top, right, bottom))
             painted = True
         return painted
 
-    def _paint_boxes(self, canvas, snapshot):
+    def _paint_boxes(self, canvas, pixels, snapshot, dirty_rects=None):
         if not (snapshot.boxes_enabled and snapshot.boxes_active):
             return
         screenshot = getattr(og.ok, "screenshot", None)
@@ -1257,26 +1393,44 @@ class Win32GdiOverlay:
         # Task events can update the live dictionary while GDI is drawing.
         ui_dict = screenshot.ui_dict.copy()
         pen_width = 2
-        for key, (boxes, _timestamp, color) in ui_dict.items():
-            rgb = tuple(color)[:3]
-            with canvas._stroke(rgb, pen_width, PS_SOLID):
-                for box in boxes:
-                    left, top = round(box.x), round(box.y)
-                    right, bottom = round(box.x + box.width), round(box.y + box.height)
-                    canvas._draw_rectangle(left, top, right, bottom, pen_width)
-                    label = f"{box.name or key}_{round(box.confidence * 100)}"
-                    canvas.text(left, bottom + 3, label, color=rgb)
+        hdc = canvas._hdc
+        font = self._get_font(14, weight=600, face="Segoe UI", dpi_scale=self._dpi_scale)
+        old_font = gdi32.SelectObject(hdc, font) if font else None
+        try:
+            for key, (boxes, _timestamp, color) in ui_dict.items():
+                rgb = tuple(color)[:3]
+                with canvas._stroke(rgb, pen_width, PS_SOLID):
+                    for box in boxes:
+                        left, top = round(box.x), round(box.y)
+                        right, bottom = round(box.x + box.width), round(box.y + box.height)
+                        canvas._draw_rectangle(left, top, right, bottom, pen_width)
+                        label = f"{box.name or key}_{round(box.confidence * 100)}"
+                        tw, th = self._text_extent(hdc, label, fallback_width=8, fallback_height=16)
+                        pad_l, pad_t, pad_r, pad_b = left - 2, bottom + 2, left + tw + 4, bottom + th + 4
+                        self._paint_dark_panel(pixels, pad_l, pad_t, pad_r, pad_b, alpha=190)
+                        if dirty_rects is not None:
+                            dirty_rects.append((pad_l, pad_t, pad_r, pad_b))
+                        # 1px dark shadow + crisp colored label
+                        canvas.text(left + 1, bottom + 4, label, color=(12, 14, 18))
+                        canvas.text(left, bottom + 3, label, color=rgb)
+        finally:
+            if old_font is not None:
+                gdi32.SelectObject(hdc, old_font)
 
     def _paint_border(self, canvas, snapshot):
-        """Match the Qt overlay's visible enabled-state frame.
-
-        A layered window with only transparent pixels is technically shown but
-        cannot be seen.  The legacy QWidget drew its border whenever overlay
-        boxes were enabled, even before the first feature was detected.
-        """
+        """Draw understated four-corner L-shaped locating brackets."""
         if not snapshot.boxes_enabled:
             return
-        canvas.rectangle(0, 0, max(1, snapshot.width - 1), max(1, snapshot.height - 1), color=(239, 160, 239))
+        width, height = max(1, snapshot.width - 1), max(1, snapshot.height - 1)
+        arm = min(max(14, min(32, min(width, height) // 36)), width, height)
+        segments = (
+            (0, 0, arm, 0), (0, 0, 0, arm),
+            (width - arm, 0, width, 0), (width, 0, width, arm),
+            (0, height, arm, height), (0, height - arm, 0, height),
+            (width - arm, height, width, height), (width, height - arm, width, height),
+        )
+        canvas._draw_lines(segments, (16, 18, 24), 3, PS_SOLID)
+        canvas._draw_lines(segments, (215, 222, 232), 1, PS_SOLID)
 
     @staticmethod
     def _paint_dark_panel(pixels, left, top, right, bottom, alpha=180):
@@ -1302,14 +1456,17 @@ class Win32GdiOverlay:
             return max(1, size.cx), max(1, size.cy)
         return max(1, len(text) * fallback_width), fallback_height
 
-    def _paint_coordinate_overlay(self, canvas, pixels, snapshot):
+    def _paint_coordinate_overlay(self, canvas, pixels, snapshot, dirty_rects=None):
         if not (snapshot.is_alt_down and snapshot.pointer_inside):
             return
         mouse_x, mouse_y = snapshot.mouse_position
-        canvas._draw_lines((
+        crosshair = (
             (0, mouse_y, snapshot.width, mouse_y),
             (mouse_x, 0, mouse_x, snapshot.height),
-        ), (0, 255, 0), 1, PS_DASH)
+        )
+        # 1px dark backing on both sides so green dashed crosshair reads on bright scenes
+        canvas._draw_lines(crosshair, (16, 18, 24), 3, PS_SOLID)
+        canvas._draw_lines(crosshair, (0, 255, 0), 1, PS_DASH)
 
         if len(snapshot.click_points) == 1:
             x, y = snapshot.click_points[0]
@@ -1335,14 +1492,16 @@ class Win32GdiOverlay:
         device_y = int(y_percent * device_height)
         text = (f"{device_x}, {device_y}, {x_percent:.3f}, {y_percent:.3f} "
                 f"(Alt+right click to copy)")
+        badge = "  已复制" if snapshot.copied_flash else ""
         hdc = canvas._hdc
-        font = gdi32.CreateFontW(-24, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI")
-        old_font = gdi32.SelectObject(hdc, font)
+        font = self._get_font(18, weight=600, face="Segoe UI", dpi_scale=self._dpi_scale)
+        old_font = gdi32.SelectObject(hdc, font) if font else None
         try:
-            text_width, text_height = self._text_extent(hdc, text, fallback_width=13, fallback_height=28)
+            text_width, text_height = self._text_extent(hdc, text, fallback_width=11, fallback_height=24)
+            badge_width = self._text_extent(hdc, badge, fallback_width=12, fallback_height=24)[0] if badge else 0
             panel_top = 10
             panel_bottom = min(snapshot.height, 16 + text_height + 6)
-            panel_width = text_width + 16
+            panel_width = text_width + badge_width + 18
             left_corner = 8
             right_corner = max(left_corner, snapshot.width - left_corner - panel_width)
             panel_left = right_corner if self._coordinate_panel_on_right else left_corner
@@ -1355,11 +1514,18 @@ class Win32GdiOverlay:
                 self._coordinate_panel_on_right = not self._coordinate_panel_on_right
                 panel_left = alternate_left
 
-            self._paint_dark_panel(pixels, panel_left, panel_top, panel_left + panel_width, panel_bottom)
-            canvas.text(panel_left + 8, 16, text, color=(255, 85, 85))
+            panel_right = panel_left + panel_width
+            self._paint_dark_panel(pixels, panel_left, panel_top, panel_right, panel_bottom, alpha=205)
+            if dirty_rects is not None:
+                dirty_rects.append((panel_left, panel_top, panel_right, panel_bottom))
+            canvas.rectangle(panel_left, panel_top, panel_width, panel_bottom - panel_top,
+                             color=(90, 98, 112), line_width=1)
+            canvas.text(panel_left + 9, 16, text, color=(240, 244, 250))
+            if badge:
+                canvas.text(panel_left + 9 + text_width, 16, badge, color=(110, 231, 183))
         finally:
-            gdi32.SelectObject(hdc, old_font)
-            gdi32.DeleteObject(font)
+            if old_font is not None:
+                gdi32.SelectObject(hdc, old_font)
 
     def _paint_custom(self, canvas, snapshot, *, required):
         if not snapshot.custom_painters:

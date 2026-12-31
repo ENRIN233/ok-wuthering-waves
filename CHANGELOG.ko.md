@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.5-beta.1 (2026-12-31)
+- 4단계 Apple Design 전체 UI 감사·개편 베타(79개 파일, 배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): 1단계에서 P0 버그·`theme.changed` 누수·핫패스 제거(`OtherTab`, `Gacha*` 캐시/250ms 디바운스, `Base.small()` LRU, `MapRoutePicture` 부분 갱신, `EndgameTab` 호환/AA/레거시 정리, `character_code` 프리셋/워크숍 150ms 디바운스 델리게이트, `BackupTab` 델리게이트, `RecorderTab` 단축키/대비/동적 재생헤드, `MirrorChyan`/`PluginTab`/`TemplateTab`/`ModifyListDialog`/`StartLoadingDialog`/`LogPage`/`ScheduleTaskTab`/`MarkUpWindow`/`ConnectionPopover`); 2단계에서 `ok/ui/qt/kit/` 디자인 시스템 업그레이드(양방향 AA `accent_text`/`primary_bg`, Windows 접근성 신호, `theme.install()` 중복 억제, 동심 라운드, `more`/`save`/`archive` 아이콘, `snap_hairline`/모서리 패치, `60↔165Hz` 갱신 및 장식 스로틀, `Toast` 큐/페이드, `ComboBox` 그림자, 통합 `info` 톤, 공용 컴포넌트 4종); 3단계에서 단일 헤더/`RunBar`/`TasksPage`/`SettingsPage`/`AboutTab`/`PluginTab`/`DiagnosisPage`/다계정/`GuideTargetPicker`/가챠/지도/`KeyBar`/`MapOverlay`/`win32_gdi.py`/캐릭터 코드 재설계; 4단계에서 `EndgameTab` 지연 셸(콜드 **`593.30ms → 8.69ms`**, 68배 향상)·키보드/우클릭/실행 강조, `AxisRecorderTab` 3열 Pro 워크벤치, 워크숍 `>=880px` 우측 미리보기, 툴박스 권한 탭 및 안전 복원 기능을 추가했습니다.
+
 ## 4.0.4-beta.2 (2026-12-30)
 - `EndgameTab` 안 A 리디자인 및 툴바 수직 중앙 정렬 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `src/gui/EndgameTab.py`에서 `TabStrip('pill')`을 상단 글래스 콕핏에 통합하고 시작/중지 버튼을 단일화하며 접이식 캐릭터 드로어 도입(접힘 `gap=0`, 첫 펼침 `1254×715`); 6열 `setCellWidget()` 표를 `PlanRowDelegate`+`OptionPopover` 기반 무테 4열 2행 리스트로 교체(`cellWidget=0`, `FLASHES=0`, `860px` 가로 스크롤 없음); `_CenteredFlowLayout`으로 체크박스 및 새로고침 버튼을 드롭다운과 수직 중앙 정렬(오차 `≤ 1px`); 하단 중복 시작 버튼을 제거하고 고급/디버그 옵션을 접이식 서랍으로 이동(매트릭스 높이 `-564px`, 폐허 `-306px`); `260ms smoothstep` SIMD 크로스페이드 유지(`mean=0.0000`, `24/24` 전환 드리프트 제로), `_settle_scroll_layout()` 중앙값 **`2.98ms`**.
 

@@ -68,6 +68,7 @@ def game_starting_or_started(auto_start_enabled=False, start_task_requested=Fals
 
 # Background startup work waits this long after the window is first shown.
 POST_SHOW_STARTUP_DELAY_MS = 500
+AUTO_COMPACT_BREAKPOINT = 1040
 
 
 def fit_window_size(width, height, min_width, min_height, available_width, available_height):
@@ -106,6 +107,9 @@ class MainWindow(KitWindow):
         self._pages = {}
         self._pending_lazy_page = None
         self._warmup_queue = []
+        self._auto_compacted = False
+        self._manual_nav_override_narrow = False
+        self._applying_auto_compact = False
         communicate.restart_admin.connect(self.restart_admin)
         if config.get('show_update_copyright'):
             communicate.copyright.connect(self.show_update_copyright)
@@ -201,8 +205,11 @@ class MainWindow(KitWindow):
         # 添加计划任务Tab（不要求任务 visible，未显示在 GUI 的任务也可计划调度）
         any_support_schedule = any(task.support_schedule_task for task in self.executor.onetime_tasks)
         if any_support_schedule:
-            from ok.ui.qt.tasks.ScheduleTaskTab import ScheduleTaskTab
-            self.schedule_tab = ScheduleTaskTab(config=self.config)
+            def schedule_tab():
+                from ok.ui.qt.tasks.ScheduleTaskTab import ScheduleTaskTab
+                return ScheduleTaskTab(config=self.config)
+            self.schedule_tab = LazyPage(schedule_tab)
+            self.schedule_tab.setObjectName("ScheduleTaskTab")
             self.add_page(self.schedule_tab, "calendar", self.tr('Schedule'), SECTION_RUN)
 
         from ok.ui.qt.shell.log_page import LogPage
@@ -313,6 +320,8 @@ class MainWindow(KitWindow):
         self.navigation.set_current(key)
         if self.navigation.has_item(key):
             self.title_bar.set_page_title(self.navigation.item(key).text())
+            if hasattr(self, 'run_bar') and self.run_bar is not None:
+                self.run_bar.update_responsive_layout()
         if isinstance(widget, LazyPage) and not widget.is_built():
             if self.isVisible():
                 # Update sidebar selection immediately, then build and slide ONCE
@@ -490,23 +499,24 @@ class MainWindow(KitWindow):
         QTimer.singleShot(250, self._apply_system_theme_change)
 
     def nativeEvent(self, event_type, message):
-        try:
-            import ctypes
-            from ctypes import wintypes
+        if event_type == b"windows_generic_MSG" and message:
+            try:
+                import ctypes
+                from ctypes import wintypes
 
-            native_message = wintypes.MSG.from_address(int(message))
-            if native_message.message == 0x0320:  # WM_DWMCOLORIZATIONCOLORCHANGED
-                logger.info('System colorization colors changed')
-                self._schedule_system_theme_change()
-            elif (
-                native_message.message == 0x001A  # WM_SETTINGCHANGE
-                and native_message.lParam
-                and ctypes.wstring_at(native_message.lParam) == "ImmersiveColorSet"
-            ):
-                logger.info('System theme changed')
-                self._schedule_system_theme_change()
-        except (OSError, TypeError, ValueError) as e:
-            logger.error('Failed to process Windows theme change', e)
+                native_message = wintypes.MSG.from_address(int(message))
+                if native_message.message == 0x0320:  # WM_DWMCOLORIZATIONCOLORCHANGED
+                    logger.info('System colorization colors changed')
+                    self._schedule_system_theme_change()
+                elif (
+                    native_message.message == 0x001A  # WM_SETTINGCHANGE
+                    and native_message.lParam
+                    and ctypes.wstring_at(native_message.lParam) == "ImmersiveColorSet"
+                ):
+                    logger.info('System theme changed')
+                    self._schedule_system_theme_change()
+            except (OSError, TypeError, ValueError) as e:
+                logger.error('Failed to process Windows theme change', e)
 
         return super().nativeEvent(event_type, message)
 
@@ -541,16 +551,11 @@ class MainWindow(KitWindow):
 
     def on_tray_icon_activated(self, reason):
         """Handles clicks on the system tray icon."""
-        if reason == QSystemTrayIcon.ActivationReason.Trigger:
-            logger.info('main window on_tray_icon_activated QSystemTrayIcon.ActivationReason.Trigger')
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+            logger.info(f'main window on_tray_icon_activated {reason} self.isVisible():{self.isVisible()}')
+            self.bring_to_front()
         elif reason == QSystemTrayIcon.ActivationReason.MiddleClick:
             logger.info('main window on_tray_icon_activated QSystemTrayIcon.ActivationReason.MiddleClick')
-        elif reason == QSystemTrayIcon.ActivationReason.DoubleClick:
-            logger.info(
-                f'main window on_tray_icon_activated QSystemTrayIcon.ActivationReason.DoubleClick self.isVisible():{self.isVisible()}')
-            self.showNormal()
-            self.raise_()
-            self.activateWindow()
 
     def bring_to_front(self):
         if self.isMinimized():
@@ -632,6 +637,9 @@ class MainWindow(KitWindow):
             self._check_okscript_args()
         super().showEvent(event)
         if first_show:
+            self._update_responsive_navigation(animate=False)
+            if hasattr(self, 'run_bar') and self.run_bar is not None:
+                self.run_bar.update_responsive_layout()
             QTimer.singleShot(0, self.bring_to_front)
             QTimer.singleShot(250, self.show_startup_version_change_notice)
             # These start worker threads that hold the GIL; started here they delay the
@@ -723,13 +731,54 @@ class MainWindow(KitWindow):
         self.apply_navigation_state()
 
     def apply_navigation_state(self):
-        self.navigation.set_compact(not self.ok_config.get('navigation_expanded', True), animate=False)
+        self._applying_auto_compact = True
+        try:
+            self.navigation.set_compact(not self.ok_config.get('navigation_expanded', True), animate=False)
+        finally:
+            self._applying_auto_compact = False
+        self._auto_compacted = False
+        self._manual_nav_override_narrow = False
+        self._update_responsive_navigation(animate=False)
 
     def _save_navigation_state(self, compact):
+        if getattr(self, '_applying_auto_compact', False):
+            return
         self.ok_config['navigation_expanded'] = not compact
+        if self.width() < AUTO_COMPACT_BREAKPOINT:
+            self._manual_nav_override_narrow = not compact
+            self._auto_compacted = False
+        else:
+            self._manual_nav_override_narrow = False
+            self._auto_compacted = False
+
+    def _update_responsive_navigation(self, animate: bool = True):
+        nav = getattr(self, 'navigation', None)
+        if nav is None or self.width() <= 0:
+            return
+        if self.width() < AUTO_COMPACT_BREAKPOINT:
+            if not nav.is_compact() and not self._manual_nav_override_narrow:
+                self._auto_compacted = True
+                self._applying_auto_compact = True
+                try:
+                    nav.set_compact(True, animate=animate)
+                finally:
+                    self._applying_auto_compact = False
+        else:
+            self._manual_nav_override_narrow = False
+            if self._auto_compacted:
+                self._auto_compacted = False
+                if self.ok_config.get('navigation_expanded', True) and nav.is_compact():
+                    self._applying_auto_compact = True
+                    try:
+                        nav.set_compact(False, animate=animate)
+                    finally:
+                        self._applying_auto_compact = False
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._update_responsive_navigation(animate=self.isVisible())
+        if hasattr(self, 'run_bar') and self.run_bar is not None:
+            self.run_bar.update_responsive_layout()
         self._post_geometry_update()
 
     def moveEvent(self, event):

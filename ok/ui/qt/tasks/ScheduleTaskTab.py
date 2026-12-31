@@ -14,15 +14,15 @@ import re
 import threading
 from typing import Optional, List, Callable
 
-from PySide6.QtCore import QCoreApplication, QSize, Qt, QTime, QTimer, Signal
-from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QSizePolicy,
-                               QTimeEdit, QVBoxLayout, QWidget)
+import shiboken6
+from PySide6.QtCore import QCoreApplication, QEvent, QSize, Qt, Signal
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from ok import Logger, og
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.cards import Card
 from ok.ui.qt.kit.dialogs import Dialog, confirm
-from ok.ui.qt.kit.feedback import Pill, show_toast
+from ok.ui.qt.kit.feedback import Pill, ProgressRing, show_toast
 from ok.ui.qt.kit.icons import icon
 from ok.ui.qt.kit.inputs import ComboBox, NumberBox
 from ok.ui.qt.kit.labels import Label
@@ -39,7 +39,7 @@ from ok.util.windows_schedule import (
 
 logger = Logger.get_logger(__name__)
 
-PAGE_MARGINS = (28, 18, 28, 20)
+PAGE_MARGINS = (20, 14, 20, 16)
 TRIGGER_TYPES = [TriggerType.DAILY, TriggerType.WEEKLY, TriggerType.MONTHLY, TriggerType.ONCE, TriggerType.CUSTOM]
 CUSTOM_INDEX = TRIGGER_TYPES.index(TriggerType.CUSTOM)
 
@@ -135,9 +135,9 @@ class ScheduleRow(QFrame):
         self.tile.setAlignment(Qt.AlignCenter)
         self.tile.setPixmap(icon("calendar").pixmap(QSize(18, 18), self.devicePixelRatioF()))
         def _refresh_tile(tile=self.tile, row=self):
-            import shiboken6
             if shiboken6.isValid(row) and shiboken6.isValid(tile):
                 tile.setPixmap(icon("calendar").pixmap(QSize(18, 18), row.devicePixelRatioF()))
+        self._refresh_tile = _refresh_tile
         theme.changed.connect(_refresh_tile)
         self.name_label = Label("", "strong", self)
         self.status_pill = Pill("", "neutral", self)
@@ -172,6 +172,11 @@ class ScheduleRow(QFrame):
         layout.addWidget(self.view_button)
         layout.addWidget(self.delete_button)
         self.update_task(task_info)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.DevicePixelRatioChange:
+            self._refresh_tile()
 
     def _toggled(self, checked):
         if self._on_toggle is not None:
@@ -562,21 +567,25 @@ class ScheduleTaskTab(QWidget):
         return self.tr("Task Schedule")
 
     def init_ui(self):
+        self.refresh_ring = ProgressRing(16, parent=self)
+        self.refresh_ring.hide()
+        self.refresh_status_label = Label(self.tr("Refreshing..."), "caption", self)
+        self.refresh_status_label.hide()
         self.refresh_btn = Button(self.tr("Refresh"), "refresh", "subtle")
         self.refresh_btn.clicked.connect(self.on_refresh)
         self.create_btn = Button(self.tr("Create Task"), "plus", "primary")
         self.create_btn.clicked.connect(self.on_create_task)
 
-        title = QVBoxLayout()
-        title.setSpacing(4)
-        title.addWidget(Label(QCoreApplication.translate("MainWindow", "Schedule"), "display", self))
-        title.addWidget(Label(self.tr("Windows Task Scheduler starts the app and runs these tasks, "
-                                      "even when the app is closed."), "secondary", self))
+        # Page title lives exclusively in TitleBar.page_title_label.
+        subtitle = Label(self.tr("Windows Task Scheduler starts the app and runs these tasks, "
+                                 "even when the app is closed."), "secondary", self, word_wrap=True)
         header = QHBoxLayout()
         header.setSpacing(8)
-        header.addLayout(title, 1)
-        header.addWidget(self.refresh_btn, 0, Qt.AlignTop)
-        header.addWidget(self.create_btn, 0, Qt.AlignTop)
+        header.addWidget(subtitle, 1)
+        header.addWidget(self.refresh_ring, 0, Qt.AlignVCenter)
+        header.addWidget(self.refresh_status_label, 0, Qt.AlignVCenter)
+        header.addWidget(self.refresh_btn, 0, Qt.AlignVCenter)
+        header.addWidget(self.create_btn, 0, Qt.AlignVCenter)
 
         self.groups_widget = QWidget()
         self.groups_widget.setObjectName("scrollContents")
@@ -595,7 +604,7 @@ class ScheduleTaskTab(QWidget):
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(*PAGE_MARGINS)
-        layout.setSpacing(18)
+        layout.setSpacing(14)
         layout.addLayout(header)
         layout.addWidget(self.scroll, 1)
         layout.addWidget(self.empty_widget, 1)
@@ -606,10 +615,11 @@ class ScheduleTaskTab(QWidget):
         layout = QVBoxLayout(widget)
         layout.setAlignment(Qt.AlignCenter)
         layout.setSpacing(8)
-        glyph = QLabel(widget)
-        glyph.setAlignment(Qt.AlignCenter)
-        glyph.setPixmap(icon("calendar").pixmap(QSize(40, 40), self.devicePixelRatioF()))
-        layout.addWidget(glyph)
+        self._empty_glyph = QLabel(widget)
+        self._empty_glyph.setAlignment(Qt.AlignCenter)
+        self._refresh_empty_glyph()
+        theme.changed.connect(self._refresh_empty_glyph)
+        layout.addWidget(self._empty_glyph)
         title = Label(self.tr("No scheduled tasks"), "subtitle", widget)
         title.setAlignment(Qt.AlignCenter)
         layout.addWidget(title)
@@ -617,11 +627,21 @@ class ScheduleTaskTab(QWidget):
         hint.setAlignment(Qt.AlignCenter)
         layout.addWidget(hint)
         layout.addSpacing(8)
-        create = Button(self.tr("Create Task"), "plus", "primary", parent=widget)
-        create.clicked.connect(self.on_create_task)
-        layout.addWidget(create, 0, Qt.AlignCenter)
+        self.empty_create_btn = Button(self.tr("Create Task"), "plus", "primary", parent=widget)
+        self.empty_create_btn.clicked.connect(self.on_create_task)
+        layout.addWidget(self.empty_create_btn, 0, Qt.AlignCenter)
         widget.hide()
         return widget
+
+    def _refresh_empty_glyph(self):
+        glyph = getattr(self, "_empty_glyph", None)
+        if shiboken6.isValid(self) and glyph is not None and shiboken6.isValid(glyph):
+            glyph.setPixmap(icon("calendar").pixmap(QSize(40, 40), self.devicePixelRatioF()))
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.DevicePixelRatioChange:
+            self._refresh_empty_glyph()
 
     def setup_manager(self):
         self.schedule_manager = WindowsScheduleManager(config=self.config)
@@ -670,6 +690,9 @@ class ScheduleTaskTab(QWidget):
                                    on_toggle=self.on_task_toggled)
             elif row.shown != row.signature(task_info):
                 row.update_task(task_info)
+            if self.refreshing:
+                for control in (row.enabled_switch, row.view_button, row.delete_button):
+                    control.setEnabled(False)
 
     def _own_app_name(self) -> str:
         if self.schedule_manager:
@@ -687,10 +710,23 @@ class ScheduleTaskTab(QWidget):
 
     # --- refresh -----------------------------------------------------------------------
 
+    def _set_refreshing_ui(self, refreshing: bool):
+        self.refresh_ring.setVisible(refreshing)
+        self.refresh_status_label.setVisible(refreshing)
+        self.refresh_btn.setEnabled(not refreshing)
+        self.create_btn.setEnabled(not refreshing)
+        if hasattr(self, "empty_create_btn"):
+            self.empty_create_btn.setEnabled(not refreshing)
+        for group in self.groups.values():
+            for row in group.rows.values():
+                can_edit = (not refreshing) and (not row.task_info.read_only)
+                for control in (row.enabled_switch, row.view_button, row.delete_button):
+                    control.setEnabled(can_edit)
+
     def on_tasks_loaded(self, tasks: List[ScheduleTaskInfo]):
         """后台刷新完成后在主线程更新 UI"""
         self.refreshing = False
-        self.setEnabled(True)
+        self._set_refreshing_ui(False)
         self.render_tasks(tasks)
         logger.info(f"Loaded {len(tasks)} tasks")
         if self._notify_refresh:
@@ -698,7 +734,7 @@ class ScheduleTaskTab(QWidget):
 
     def on_refresh_failed(self, error_message: str):
         self.refreshing = False
-        self.setEnabled(True)
+        self._set_refreshing_ui(False)
         self.show_error(self.tr("Refresh failed") + f": {error_message}")
 
     def on_refresh(self, checked=False, *, notify=True):
@@ -708,8 +744,8 @@ class ScheduleTaskTab(QWidget):
 
         self.refreshing = True
         self._notify_refresh = notify
-        # Prevent scheduler mutations from waiting on the worker's lock in Qt.
-        self.setEnabled(False)
+        # Disable only write controls so scrolling/reading stay responsive while refreshing.
+        self._set_refreshing_ui(True)
 
         def refresh():
             try:
@@ -769,17 +805,25 @@ class ScheduleTaskTab(QWidget):
                          interval_hours: int = 0):
         try:
             current = self.schedule_manager.cache.get(task_name)
-            enabled = current.enabled if current else True
-            # 优先沿用缓存的稳定标识；旧任务没有则按索引反查任务实例
-            task_identifier = getattr(current, "task_identifier", None) if current else None
-            task_identifier = task_identifier or self._task_identifier(task_index)
-
-            if not self.schedule_manager.delete_task(task_name):
-                self.show_error(self.tr("Failed to modify task: cannot delete old task"))
+            if not current:
+                self.show_error(self.tr("Task not found in cache"))
+                return
+            if current.read_only:
+                self.show_error(self.tr("Failed to modify task: task is read-only"))
+                return
+            if not (isinstance(task_index, int) and task_index >= 1
+                    and 0 <= start_hour <= 23 and 0 <= start_minute <= 59 and timeout_hours >= 0):
+                self.show_error(self.tr("Failed to modify task: invalid parameters"))
                 return
 
+            enabled = current.enabled
+            old_path = current.path or task_name
+            # 优先沿用缓存的稳定标识；旧任务没有则按索引反查任务实例
+            task_identifier = getattr(current, "task_identifier", None) or self._task_identifier(task_index)
+            before_paths = {item.path for item in self.schedule_manager.cache.get_all() if item.path}
+
             success = self.schedule_manager.create_task(
-                task_name=current.name if current else task_name,
+                task_name=current.name or task_name,
                 task_index=task_index,
                 trigger_type=trigger_type,
                 timeout_hours=timeout_hours,
@@ -791,11 +835,27 @@ class ScheduleTaskTab(QWidget):
                 interval_hours=interval_hours,
                 task_identifier=task_identifier,
             )
-            if success:
-                self.load_tasks()
-                self.show_success(self.tr("Task modified successfully"))
-            else:
+            if not success:
                 self.show_error(self.tr("Failed to modify task"))
+                return
+
+            new_task = next(
+                (item for item in self.schedule_manager.cache.get_all()
+                 if item.path and item.path not in before_paths and item.path != old_path),
+                None,
+            )
+            if not self.schedule_manager.delete_task(old_path):
+                # Roll back the newly created replacement so the original task stays intact.
+                if new_task is not None:
+                    self.schedule_manager.delete_task(new_task.path)
+                else:
+                    logger.warning(f"Created replacement for {old_path} but could not identify path for rollback")
+                self.schedule_manager.cache.add_or_update(current)
+                self.show_error(self.tr("Failed to modify task: cannot delete old task"))
+                return
+
+            self.load_tasks()
+            self.show_success(self.tr("Task modified successfully"))
         except Exception as e:
             logger.error(f"Failed to modify task: {e}")
             self.show_error(self.tr("Failed to modify task") + f": {e}")
@@ -855,15 +915,29 @@ class ScheduleTaskTab(QWidget):
             logger.error(f"Failed to delete task: {e}")
             self.show_error(self.tr("Failed to delete task") + f": {e}")
 
+    def _set_row_switch_checked(self, key: str, checked: bool):
+        group = self._find_group(key)
+        row = group.rows.get(key) if group is not None else None
+        if row is None:
+            return
+        row.enabled_switch.blockSignals(True)
+        row.enabled_switch.setChecked(checked)
+        row.enabled_switch.blockSignals(False)
+        row.enabled_switch.update()
+
     def on_task_toggled(self, task_name: str, enabled: bool):
         try:
-            if enabled:
-                self.schedule_manager.enable_task(task_name)
-                self.show_success(self.tr("Task enabled"))
+            success = bool(
+                self.schedule_manager.enable_task(task_name) if enabled
+                else self.schedule_manager.disable_task(task_name)
+            )
+            if success:
+                self.show_success(self.tr("Task enabled") if enabled else self.tr("Task disabled"))
             else:
-                self.schedule_manager.disable_task(task_name)
-                self.show_success(self.tr("Task disabled"))
+                self._set_row_switch_checked(task_name, not enabled)
+                self.show_error(self.tr("Failed to toggle task"))
         except Exception as e:
+            self._set_row_switch_checked(task_name, not enabled)
             logger.error(f"Failed to toggle task: {e}")
             self.show_error(self.tr("Failed to toggle task") + f": {e}")
 
@@ -873,7 +947,10 @@ class ScheduleTaskTab(QWidget):
     def show_error(self, message: str):
         show_toast(self, message, self.tr("Error"), tone="danger", duration=6000)
 
-    def closeEvent(self, event):
+    def dispose(self):
         if self.schedule_manager:
             self.schedule_manager.stop_background_sync()
+
+    def closeEvent(self, event):
+        self.dispose()
         super().closeEvent(event)

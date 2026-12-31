@@ -2,18 +2,21 @@
 
 路线怎么存、怎么换在 src/mapoverlay/trails.py; 导出和上传的窗口见 MapExport, 别人分享的在「路线工坊」, 见 MapWorkshop。
 """
+import shiboken6
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QPainter, QPen
-from PySide6.QtWidgets import QAbstractButton, QFileDialog, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtWidgets import QAbstractButton, QFileDialog, QFrame, QHBoxLayout, QVBoxLayout, QWidget
 
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.cards import Card
 from ok.ui.qt.kit.dialogs import Dialog
 from ok.ui.qt.kit.feedback import show_toast
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.spring import SPRING_MICRO, Spring, should_skip_motion
 from ok.ui.qt.kit.switch import Switch
 from ok.ui.qt.kit.theme import theme
 from src.gui.Background import Background
+from src.gui.GachaForecast import tnum_font
 from src.gui.MapExport import FILES, RouteExport, SetIcon
 from src.gui.MapWorkshop import RouteWorkshop
 from src.mapoverlay import ON, workshop
@@ -45,17 +48,56 @@ class Cell(QAbstractButton):
     def __init__(self, parent):
         super().__init__(parent)
         self.entry = (USE, ALL), ALL, '', 0
+        self._hover_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_motion_step, owner=self)
+        self._press_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_motion_step, owner=self)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         theme.changed.connect(self.update)
 
+    def _on_motion_step(self, _value):
+        if shiboken6.isValid(self):
+            self.update()
+
+    def _animate(self, spring, target):
+        if should_skip_motion(self):
+            spring.snap(target)
+        else:
+            spring.set_target(target)
+        self.update()
+
     def nextCheckState(self):
         """点了先不变, 等换好了再照着显示。"""
+
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        if self.isEnabled():
+            self._animate(self._hover_spring, 1.0)
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self._animate(self._hover_spring, 0.0)
+        self._animate(self._press_spring, 0.0)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._animate(self._press_spring, 1.0)
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        super().mouseMoveEvent(event)
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            self._animate(self._press_spring, 1.0 if self.hitButton(event.position().toPoint()) else 0.0)
+
+    def mouseReleaseEvent(self, event):
+        self._animate(self._press_spring, 0.0)
+        super().mouseReleaseEvent(event)
 
     def show_entry(self, entry, chosen):
         self.entry = entry
         _, set_id, origin, count = entry
+        tip = f'{name(set_id)} {points_text(origin, count)}' if count else name(set_id)
         self.setText(f'{name(set_id)} {points_text(origin, count)}')  # 只给读屏, 画的在下面
+        self.setToolTip(tip)
         self.setChecked(chosen)
         self.update()
 
@@ -63,23 +105,42 @@ class Cell(QAbstractButton):
         _, set_id, origin, count = self.entry
         painter = QPainter(self)
         painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        hover = max(0.0, min(1.0, self._hover_spring.value))
+        press = max(0.0, min(1.0, self._press_spring.value))
+        checked = self.isChecked()
         accent = theme.color('accent')
-        if self.isChecked() or self.underMouse() or self.hasFocus():
-            painter.setPen(QPen(accent if self.isChecked() else theme.color('border_strong'), 1.6))
-            accent.setAlpha(34 if self.isChecked() else 0)
-            painter.setBrush(accent)
-            painter.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 8, 8)
-        painter.setOpacity(1 if count or self.isChecked() else DIM)
+        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        if checked or hover > 0.01 or self.hasFocus():
+            if checked:
+                fill = QColor(accent)
+                fill.setAlpha(36 if theme.is_dark() else 24)
+                edge = QPen(accent, 1.6)
+            else:
+                base = theme.color('control_hover')
+                fill = QColor(base.red(), base.green(), base.blue(), round(max(hover * 190, 90 if self.hasFocus() else 0)))
+                b_col = theme.color('border_strong')
+                b_col.setAlpha(round(max(hover * 220, 200 if self.hasFocus() else 0)))
+                edge = QPen(b_col, 1.2)
+            painter.setPen(edge)
+            painter.setBrush(fill)
+            painter.drawRoundedRect(rect, 8, 8)
+        painter.translate(0.0, press * 1.0)
+        painter.setOpacity(1 if count or checked else DIM)
         draw_set(painter, set_id, QRectF((self.width() - ICON) / 2, 8, ICON, ICON), theme.color('text'))
         painter.setOpacity(1)
-        font = painter.font()
+        text_w = max(20, self.width() - 8)
+        font = QFont(painter.font())
         font.setPixelSize(11)
         painter.setFont(font)
-        painter.setPen(theme.color('text' if count or self.isChecked() else 'text_disabled'))
-        painter.drawText(QRectF(0, 47, self.width(), 16), Qt.AlignmentFlag.AlignCenter, name(set_id))
+        painter.setPen(theme.color('text' if count or checked else 'text_disabled'))
+        elided_name = painter.fontMetrics().elidedText(name(set_id), Qt.TextElideMode.ElideRight, text_w)
+        painter.drawText(QRectF(4, 47, text_w, 16), Qt.AlignmentFlag.AlignCenter, elided_name)
         if count:
+            pts_font = tnum_font(QFont(font))
+            painter.setFont(pts_font)
             painter.setPen(theme.color('accent'))
-            painter.drawText(QRectF(0, 64, self.width(), 16), Qt.AlignmentFlag.AlignCenter, points_text(origin, count))
+            elided_pts = painter.fontMetrics().elidedText(points_text(origin, count), Qt.TextElideMode.ElideRight, text_w)
+            painter.drawText(QRectF(4, 64, text_w, 16), Qt.AlignmentFlag.AlignCenter, elided_pts)
         painter.end()
 
 
@@ -124,7 +185,7 @@ class SetWall(QWidget):
 
 class TrailCard(Card):
     def __init__(self, parent=None):
-        super().__init__(parent, look='inset')
+        super().__init__(parent)
         self._host = None
         self._now = (USE, ALL), ALL, '', 0  # 正在走的那条, 见 entries
         self._trails, self._marks = [], 0  # 见 host.trails; 一共几个标记
@@ -164,13 +225,19 @@ class TrailCard(Card):
         self.reset_button = Button('恢复原样', icon='refresh')
         self.reset_button.clicked.connect(self._reset)
         foot = QHBoxLayout()
-        foot.setSpacing(10)
+        foot.setSpacing(8)
         for widget in (self.icon, self.title, self.detail):
             foot.addWidget(widget)
         foot.addStretch(1)
         foot.addWidget(self.fill_button)
         foot.addWidget(self.export_button)
         foot.addWidget(self.reset_button)
+        self._danger_sep = QFrame(self)
+        self._danger_sep.setObjectName('tabSeparator')
+        self._danger_sep.setFixedSize(1, 18)
+        foot.addSpacing(8)
+        foot.addWidget(self._danger_sep, 0, Qt.AlignmentFlag.AlignVCenter)
+        foot.addSpacing(8)
         foot.addWidget(self.remove_button)
         column.addLayout(foot)
 
@@ -204,7 +271,9 @@ class TrailCard(Card):
         self.fill_button.setVisible(set_id != ALL)
         self.fill_button.setEnabled(marks > 0)
         self.export_button.setEnabled(count > 0)
-        self.remove_button.setVisible(number != ALL and count > 0)
+        show_remove = number != ALL and count > 0
+        self.remove_button.setVisible(show_remove)
+        self._danger_sep.setVisible(show_remove)
         self.reset_button.setVisible('builtin' in row)
         self.reset_button.setEnabled(bool(row.get('edited')))
 
@@ -217,7 +286,7 @@ class TrailCard(Card):
         self.detail.setText(' · '.join(filter(None, (f"{mix['count']} 个点", where(mix['maps']),
                                                   '、'.join(names[:4]) + ' 等' * (len(names) > 4)))))
         self.detail.setToolTip('、'.join(names))
-        for button in (self.fill_button, self.export_button, self.remove_button, self.reset_button):
+        for button in (self.fill_button, self.export_button, self.remove_button, self.reset_button, self._danger_sep):
             button.setVisible(False)
 
     def _how_to_start(self):

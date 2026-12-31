@@ -1,7 +1,7 @@
 """Table widget with the kit theme, rounded headers and overlay scrolling."""
 
-from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSignalBlocker, Qt
-from PySide6.QtGui import QBrush, QColor, QCursor, QPainter, QPainterPath, QPolygonF
+from PySide6.QtCore import QEvent, QRect, QRectF, QSignalBlocker, Qt
+from PySide6.QtGui import QBrush, QColor, QCursor, QFont, QFontMetrics, QPainter, QPainterPath
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
@@ -62,6 +62,9 @@ class Table(QTableWidget):
         self._round_top = False
         self._round_bottom = False
         self._viewport_clip = None
+        self._last_visible_column: int | None = None
+        self._tabular_columns: set[int] = set()
+        self._header_bound = None
         self._scrollbar_overlay = _TableScrollBar(self)
         self._scrollbar_overlay.hide()
         self.setMouseTracking(True)
@@ -78,6 +81,73 @@ class Table(QTableWidget):
         self.setStyleSheet("QTableWidget { selection-background-color: transparent; }")
         install_scroll_edge(self)
 
+    @property
+    def tabular_columns(self) -> set[int]:
+        return set(self._tabular_columns)
+
+    @tabular_columns.setter
+    def tabular_columns(self, columns) -> None:
+        updated = set(columns) if columns is not None else set()
+        if updated != self._tabular_columns:
+            self._tabular_columns = updated
+            self.viewport().update()
+
+    def set_tabular_columns(self, columns) -> None:
+        self.tabular_columns = columns
+
+    @property
+    def last_visible_column(self) -> int:
+        if self._last_visible_column is None:
+            self._refresh_last_visible_column()
+        return self._last_visible_column
+
+    def setHorizontalHeader(self, header):
+        self._unbind_header_signals()
+        super().setHorizontalHeader(header)
+        self._bind_header_signals(header)
+        self._invalidate_last_visible_column()
+
+    def _bind_header_signals(self, header) -> None:
+        if header is None:
+            return
+        self._header_bound = header
+        header.sectionCountChanged.connect(self._invalidate_last_visible_column)
+        header.sectionMoved.connect(self._invalidate_last_visible_column)
+        header.sectionResized.connect(self._on_header_section_resized)
+
+    def _unbind_header_signals(self) -> None:
+        header = self._header_bound
+        self._header_bound = None
+        if header is None:
+            return
+        for sig, slot in (
+            (header.sectionCountChanged, self._invalidate_last_visible_column),
+            (header.sectionMoved, self._invalidate_last_visible_column),
+            (header.sectionResized, self._on_header_section_resized),
+        ):
+            try:
+                sig.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
+
+    def _on_header_section_resized(self, _logical: int, old_size: int, new_size: int) -> None:
+        if old_size == 0 or new_size == 0:
+            self._invalidate_last_visible_column()
+
+    def _invalidate_last_visible_column(self, *_args) -> None:
+        self._last_visible_column = None
+
+    def _refresh_last_visible_column(self) -> int:
+        header = self.horizontalHeader()
+        last = -1
+        for visual in range(header.count() - 1, -1, -1):
+            logical = header.logicalIndex(visual)
+            if not header.isSectionHidden(logical):
+                last = logical
+                break
+        self._last_visible_column = last
+        return last
+
     def viewportEvent(self, event):
         if event.type() in (QEvent.Type.Enter, QEvent.Type.MouseMove):
             self._set_hovered_row(self.rowAt(event.position().toPoint().y()))
@@ -93,6 +163,7 @@ class Table(QTableWidget):
         width = overlay.sizeHint().width()
         overlay.setGeometry(bounds.right() + 1 - width, bounds.top(), width, bounds.height())
         overlay.raise_()
+        self._invalidate_last_visible_column()
         self._update_viewport_clip()
 
     def _sync_scrollbar(self, *_):
@@ -142,12 +213,7 @@ class Table(QTableWidget):
         return max(0, cell.right() + 1 - (self.viewport().width() - overlay.width()))
 
     def _is_last_column(self, column: int) -> bool:
-        header = self.horizontalHeader()
-        for visual in range(header.count() - 1, -1, -1):
-            logical = header.logicalIndex(visual)
-            if not header.isSectionHidden(logical):
-                return logical == column
-        return False
+        return column == self.last_visible_column
 
     def scrollContentsBy(self, dx, dy):
         super().scrollContentsBy(dx, dy)
@@ -189,19 +255,17 @@ class Table(QTableWidget):
 
 
 class _TableScrollBar(QScrollBar):
-    """Use Qt's scroll controls with a compact thumb and a track on hover."""
+    """Overlay vertical scrollbar matching the global 10px arrowless capsule with hover expand."""
 
     def __init__(self, parent=None):
         super().__init__(Qt.Orientation.Vertical, parent)
-        # Keep the hit areas and slider geometry identical in both visual states.
         self.setStyleSheet("""
-            QScrollBar:vertical { background: transparent; width: 14px; margin: 14px 0; }
-            QScrollBar::handle:vertical { min-height: 24px; margin: 0; }
+            QScrollBar:vertical { background: transparent; width: 10px; margin: 2px 0; }
+            QScrollBar::handle:vertical { min-height: 32px; margin: 0; }
             QScrollBar::sub-line:vertical, QScrollBar::add-line:vertical {
-                subcontrol-origin: margin; width: 14px; height: 14px;
+                width: 0; height: 0; border: 0;
             }
-            QScrollBar::sub-line:vertical { subcontrol-position: top; }
-            QScrollBar::add-line:vertical { subcontrol-position: bottom; }
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }
         """)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, False)
         self._expand_p = 0.0
@@ -240,27 +304,10 @@ class _TableScrollBar(QScrollBar):
             track_col = theme.color("control" if theme.is_dark() else "control_hover")
             track_col.setAlphaF(track_col.alphaF() * e)
             painter.setBrush(track_col)
-            painter.drawRoundedRect(QRectF(self.rect()).adjusted(0, 1, 0, -1), 7, 7)
-            for button, direction, limit in (
-                (sub.SC_ScrollBarSubLine, -1, self.minimum()),
-                (sub.SC_ScrollBarAddLine, 1, self.maximum()),
-            ):
-                center = QRectF(style.subControlRect(control, option, button, self)).center()
-                x, y = center.x(), center.y()
-                arrow_col = theme.color("text_disabled" if self.value() == limit else "text_secondary")
-                arrow_col.setAlphaF(arrow_col.alphaF() * e)
-                painter.setBrush(arrow_col)
-                painter.drawPolygon(
-                    QPolygonF(
-                        [
-                            QPointF(x - 4, y - direction * 2.5),
-                            QPointF(x + 4, y - direction * 2.5),
-                            QPointF(x, y + direction * 2.5),
-                        ]
-                    )
-                )
-        width = 2.0 + 4.0 * e
-        center_rest = slider.right() - 4.0
+            track_rect = QRectF(self.rect()).adjusted(1, 2, -1, -2)
+            painter.drawRoundedRect(track_rect, track_rect.width() / 2.0, track_rect.width() / 2.0)
+        width = 3.0 + 3.0 * e
+        center_rest = slider.right() - 2.5
         center_exp = slider.center().x()
         center_x = center_rest + (center_exp - center_rest) * e
         slider = QRectF(center_x - width / 2.0, slider.top(), width, slider.height())
@@ -305,6 +352,12 @@ class _TableItemDelegate(QStyledItemDelegate):
         option.state &= ~(state.State_Selected | state.State_HasFocus | state.State_MouseOver)
         option.features &= ~features.Alternate
         option.backgroundBrush = QBrush()
+        tabular = table._tabular_columns
+        if tabular and index.column() in tabular and hasattr(QFont, "Tag") and hasattr(option.font, "setFeature"):
+            tnum_font = QFont(option.font)
+            tnum_font.setFeature(QFont.Tag("tnum"), 1)
+            option.font = tnum_font
+            option.fontMetrics = QFontMetrics(tnum_font)
         option.rect = cell.adjusted(0, 0, -table._overlay_inset(cell), 0)
         option.widget.style().drawControl(
             QStyle.ControlElement.CE_ItemViewItem, option, painter, option.widget

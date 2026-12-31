@@ -1,4 +1,4 @@
-from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtCore import QEvent, QSize, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QFontMetrics, QIcon
 from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QSizePolicy,
                                QVBoxLayout, QWidget)
@@ -11,7 +11,7 @@ from ok.ui.qt.kit.feedback import Pill, show_toast
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.layout import FlowLayout
 from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
-from ok.ui.qt.kit.theme import theme
+from ok.ui.qt.kit.theme import rgba, theme
 from ok.ui.qt.util.app import get_localized_app_config
 from ok.ui.qt.util.pyappify_startup import display_version, get_startup_version_change, is_pyappify_disabled
 from ok.util.file import get_path_relative_to_exe
@@ -134,11 +134,29 @@ class AboutTab(QWidget):
                 config.get('version'), pyappify_module, exit_event=exit_event,
                 download_url=get_localized_app_config(self.link_config, 'download'),
             )
-            self._add_section(self.tr("App update"), self.update_card)
             if info := setup_mirrorchyan(config, pyappify_module):
                 self.mirrorchyan_card = MirrorChyanCard(config, pyappify_module, info)
                 self.mirrorchyan_card.source_changed.connect(lambda _source: self.update_card.check_for_updates())
-                self._add_section(self.tr("Update source"), self.mirrorchyan_card)
+                update_panel = QWidget()
+                update_layout = QVBoxLayout(update_panel)
+                update_layout.setContentsMargins(0, 0, 0, 0)
+                update_layout.setSpacing(16)
+                update_layout.addWidget(self.update_card)
+                divider = QFrame(update_panel)
+                divider.setFrameShape(QFrame.Shape.HLine)
+                divider.setFixedHeight(1)
+                divider.setStyleSheet("background: palette(mid); border: 0;")
+                self._update_divider = divider
+                self._refresh_update_divider()
+                theme.changed.connect(self._refresh_update_divider)
+                self.destroyed.connect(self._disconnect_update_divider)
+                update_layout.addWidget(divider)
+                source_header = Label(self.tr("Update source"), "section", update_panel)
+                update_layout.addWidget(source_header)
+                update_layout.addWidget(self.mirrorchyan_card)
+                self._add_section(self.tr("App update"), update_panel)
+            else:
+                self._add_section(self.tr("App update"), self.update_card)
         else:
             logger.warning(
                 "pyappify.get_version_list is unavailable; update controls are disabled. "
@@ -189,9 +207,9 @@ class AboutTab(QWidget):
         ih_layout.setContentsMargins(6, 6, 6, 6)
         icon_label = QLabel(icon_holder)
         icon_label.setFixedSize(52, 52)
-        icon_path = get_path_relative_to_exe(config.get('gui_icon'))
-        if icon_path:
-            icon_label.setPixmap(QIcon(icon_path).pixmap(QSize(52, 52), header.devicePixelRatioF()))
+        self._icon_label = icon_label
+        self._icon_path = get_path_relative_to_exe(config.get('gui_icon'))
+        self._refresh_header_icon()
         ih_layout.addWidget(icon_label, 0, Qt.AlignmentFlag.AlignCenter)
 
         title = Label(config.get('gui_title') or "", "display", header)
@@ -299,6 +317,28 @@ class AboutTab(QWidget):
     def check_for_updates(self, automatic=False):
         if self.update_card is not None:
             self.update_card.check_for_updates(automatic=automatic)
+
+    def _refresh_header_icon(self):
+        if getattr(self, '_icon_path', None) and getattr(self, '_icon_label', None) is not None:
+            self._icon_label.setPixmap(QIcon(self._icon_path).pixmap(QSize(52, 52), self.devicePixelRatioF()))
+
+    def _refresh_update_divider(self):
+        import shiboken6
+        divider = getattr(self, '_update_divider', None)
+        if divider is not None and shiboken6.isValid(divider):
+            sep = theme.color('separator')
+            divider.setStyleSheet(f"background: {rgba(sep, sep.alphaF())}; border: 0;")
+
+    def _disconnect_update_divider(self, *_args):
+        try:
+            theme.changed.disconnect(self._refresh_update_divider)
+        except (RuntimeError, TypeError):
+            pass
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.DevicePixelRatioChange:
+            self._refresh_header_icon()
 
     def _startup_version_change_title(self, version_change):
         if version_change.action == "update":

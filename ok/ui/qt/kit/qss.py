@@ -3,7 +3,7 @@
 from PySide6.QtGui import QColor
 
 from ok.ui.qt.kit.icons import icon_file
-from ok.ui.qt.kit.theme import FONT_FAMILY, MONO_FONT_FAMILY, Backdrop, readable_accent, rgba
+from ok.ui.qt.kit.theme import FONT_FAMILY, MONO_FONT_FAMILY, Backdrop, rgba
 
 _TEMPLATE = """
 QWidget {{
@@ -18,6 +18,10 @@ QWidget#kitSidebar {{
     background: {sidebar_bg};
     border-right: 1px solid {frame_separator};
 }}
+QWidget#kitSidebar[unifiedShell="true"],
+QWidget[unifiedShell="true"] QWidget#kitSidebar {{
+    border-right: 0;
+}}
 
 QLabel {{ background: transparent; }}
 QLabel[role="display"] {{ font-size: 24px; font-weight: 700; letter-spacing: -0.45px; }}
@@ -31,10 +35,11 @@ QLabel[role="section"] {{ color: {text_tertiary}; font-size: 11.5px; font-weight
 QLabel[tone="danger"] {{ color: {danger}; }}
 QLabel[tone="warning"] {{ color: {warning}; }}
 QLabel[tone="success"] {{ color: {success}; }}
-QLabel[tone="accent"] {{ color: {accent}; }}
+QLabel[tone="info"] {{ color: {info}; }}
+QLabel[tone="accent"] {{ color: {accent_text}; }}
 QLabel[role="mono"] {{ font-family: {mono}; font-size: 12px; }}
 QLabel[role="kbd"] {{
-    font-family: {mono}; font-size: 11px; font-weight: 500; color: {text_secondary};
+    font-family: {mono}; font-size: 11px; font-weight: 600; letter-spacing: 0.15px; color: {text_secondary};
     background: {control_hover}; border: 1px solid {border}; border-radius: 5px; padding: 0 6px;
 }}
 QLabel:disabled {{ color: {text_disabled}; }}
@@ -63,7 +68,7 @@ Button {{
 Button:hover {{ background: {control_hover}; border-color: {border_strong}; border-top-color: {button_specular}; }}
 Button:pressed {{ background: {control_pressed}; }}
 Button:disabled {{ background: transparent; border-color: {border}; }}
-Button QLabel#buttonText {{ font-weight: 500; }}
+Button QLabel#buttonText {{ font-weight: 400; }}
 Button QLabel#buttonText:disabled {{ color: {text_disabled}; }}
 Button[variant="primary"] {{
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {primary_top}, stop:1 {primary_bg});
@@ -105,7 +110,7 @@ QFrame#tabSeparator {{ background: {border_strong}; }}
 TabItem {{
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 7px;
+    border-radius: 6px;
 }}
 TabItem:hover {{ background: {control_hover}; }}
 /* One outline only: the strip's. TabStrip paints the selected tab's fill (or
@@ -117,15 +122,16 @@ TabItem[look="underline"]:checked {{ background: transparent; }}
 TabItem QLabel#tabText {{ color: {text_secondary}; }}
 TabItem QLabel#tabText[selected="true"] {{ color: {text}; font-weight: 600; }}
 TabItem QLabel#tabCount {{
-    font-size: 11px; color: {text_secondary}; background: {control_hover}; border-radius: 5px; padding: 0 6px;
+    font-size: 11px; letter-spacing: 0.15px; color: {text_secondary}; background: {control_hover}; border-radius: 5px; padding: 0 6px;
 }}
 TabItem QLabel#tabCount[selected="true"] {{ color: #FFFFFF; background: {accent_count}; }}
 
 Pill {{
-    font-size: 11.5px; font-weight: 500; border-radius: 6px; padding: 1px 8px;
+    font-size: 11.5px; font-weight: 600; letter-spacing: 0.15px; border-radius: 6px; padding: 1px 8px;
     color: {text_secondary}; background: transparent; border: 1px solid transparent;
 }}
 Pill[tone="accent"] {{ color: {text}; }}
+Pill[tone="info"] {{ color: {info}; }}
 Pill[tone="success"] {{ color: {success}; }}
 Pill[tone="warning"] {{ color: {warning}; }}
 Pill[tone="danger"] {{ color: {danger}; }}
@@ -135,7 +141,7 @@ QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit {{
     border: 1px solid {border_strong};
     border-radius: 8px;
     padding: 0 10px;
-    selection-background-color: {accent};
+    selection-background-color: {primary_bg};
     selection-color: #FFFFFF;
 }}
 QLineEdit, QAbstractSpinBox {{ min-height: 34px; }}
@@ -206,7 +212,7 @@ QToolButton#optionChip {{
     border-radius: 8px;
     padding: 5px 12px;
     color: {text_secondary};
-    font-weight: 500;
+    font-weight: 400;
 }}
 QToolButton#optionChip:hover {{
     background: {control_hover};
@@ -244,8 +250,8 @@ QCheckBox::indicator {{ border-radius: 5px; }}
 QRadioButton::indicator {{ border-radius: 9px; }}
 QCheckBox::indicator:hover, QRadioButton::indicator:hover {{ border-color: {accent}; }}
 QCheckBox::indicator:focus, QRadioButton::indicator:focus {{ border-color: {accent}; }}
-QCheckBox::indicator:checked {{ background: {accent}; border-color: {accent}; image: url("{check_white}"); }}
-QRadioButton::indicator:checked {{ border: 5px solid {accent}; background: #FFFFFF; width: 8px; height: 8px; }}
+QCheckBox::indicator:checked {{ background: {primary_bg}; border-color: {primary_bg}; image: url("{check_white}"); }}
+QRadioButton::indicator:checked {{ border: 5px solid {primary_bg}; background: #FFFFFF; width: 8px; height: 8px; }}
 QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {{ border-color: {border}; background: transparent; }}
 
 QProgressBar {{
@@ -292,7 +298,7 @@ QHeaderView::section {{
 QMenu {{
     background: {surface_alt};
     border: 1px solid {border_strong};
-    border-radius: 8px;
+    border-radius: 10px;
     padding: 4px;
 }}
 QMenu::item {{ padding: 7px 24px 7px 12px; border-radius: 6px; }}
@@ -323,7 +329,7 @@ QLabel#titleBadge {{
     color: {text_secondary}; background: {control}; border: 1px solid {border}; border-radius: 6px; padding: 1px 8px;
 }}
 QLabel#brandSubBadge {{
-    color: {text_tertiary}; font-size: 11px;
+    color: {text_tertiary}; font-size: 11px; letter-spacing: 0.15px;
 }}
 QFrame#navSeparator {{ background: {separator}; }}
 NavItem {{
@@ -485,7 +491,7 @@ QPushButton#sectionHeader[collapsed="true"] {{
 }}
 QPushButton#sectionHeader:hover {{ background: {control_hover}; }}
 QLabel[role="chip"] {{
-    font-size: 11.5px; color: {text_secondary}; background: {control}; border: 1px solid {border_strong};
+    font-size: 11.5px; letter-spacing: 0.15px; color: {text_secondary}; background: {control}; border: 1px solid {border_strong};
     border-radius: 6px; padding: 1px 8px;
 }}
 DialogPanel {{
@@ -497,6 +503,7 @@ DialogPanel {{
 DialogPanel QLabel#dialogTitle {{
     font-size: 18px;
     font-weight: 700;
+    letter-spacing: -0.2px;
 }}
 DialogPanel QLabel#dialogMessage {{
     font-size: 14px;
@@ -511,6 +518,33 @@ DialogPanel QLabel#dialogMessage[tone="warning"] {{
 DialogPanel QLabel#dialogMessage[tone="success"] {{
     color: {success};
 }}
+DialogPanel QLabel#dialogMessage[tone="info"] {{
+    color: {info};
+}}
+Button[keyboardFocus="true"],
+NavItem[keyboardFocus="true"],
+TabItem[keyboardFocus="true"],
+OptionCard[keyboardFocus="true"],
+TaskRow[keyboardFocus="true"],
+ConnectionPill[keyboardFocus="true"],
+QToolButton#optionChip[keyboardFocus="true"],
+QLineEdit[keyboardFocus="true"],
+QAbstractSpinBox[keyboardFocus="true"],
+QTextEdit[keyboardFocus="true"],
+QPlainTextEdit[keyboardFocus="true"],
+QComboBox[keyboardFocus="true"],
+NumberBox[keyboardFocus="true"] {{
+    border-color: {accent};
+}}
+TabItem[look="underline"][keyboardFocus="true"],
+AnchorItem[keyboardFocus="true"],
+QPushButton#sectionHeader[keyboardFocus="true"] {{
+    background: {accent_soft};
+}}
+QCheckBox[keyboardFocus="true"]::indicator,
+QRadioButton[keyboardFocus="true"]::indicator {{
+    border-color: {accent};
+}}
 """
 
 
@@ -523,16 +557,15 @@ def build_stylesheet(manager) -> str:
     tokens = manager.tokens()
     accent = manager.accent()
     dark = manager.is_dark()
-    success, warning, danger = (QColor(tokens[name]) for name in ("success", "warning", "danger"))
+    warning, danger = (QColor(tokens[name]) for name in ("warning", "danger"))
     window_bg, sidebar_bg = (manager.background(name) for name in ("window", "sidebar"))
     surface_c = QColor(tokens["surface"])
     elevated_c = QColor(tokens.get("elevated", tokens["surface_alt"]))
     control_c = QColor(tokens["control"])
-    accent_hover_hex = _shift(accent, 0.06 if dark else -0.05)
-    primary_c = readable_accent(accent, 4.5)
+    primary_c = manager.primary_bg()
     primary_hover_c = QColor(_shift(primary_c, -0.03 if dark else -0.05))
     return _TEMPLATE.format(
-        combo_selection="rgba(255, 255, 255, 0.08)" if dark else "rgba(0, 0, 0, 0.045)",
+        combo_selection=rgba(QColor("#FFFFFF"), 0.08) if dark else rgba(QColor("#000000"), 0.045),
         window_bg=rgba(window_bg, window_bg.alphaF()),
         sidebar_bg=rgba(sidebar_bg, sidebar_bg.alphaF()),
         # With a backdrop the content layer's own edge separates it from the frame.
@@ -552,28 +585,17 @@ def build_stylesheet(manager) -> str:
         island_bg="rgba(24, 27, 38, 224)" if dark else "rgba(246, 247, 252, 236)",
         island_border="rgba(255, 255, 255, 26)" if dark else tokens["border_strong"],
         accent=accent.name(),
-        primary_bg=primary_c.name(),
         primary_top=_shift(primary_c, 0.025 if dark else 0.03),
         primary_specular=_shift(primary_c, 0.14 if dark else 0.12),
         primary_hover=primary_hover_c.name(),
         primary_hover_top=_shift(primary_hover_c, 0.025),
         primary_pressed=_shift(primary_c, -0.06 if dark else -0.08),
-        accent_top=_shift(accent, 0.055 if dark else 0.045),
-        accent_specular=_shift(accent, 0.16 if dark else 0.12),
-        accent_hover=accent_hover_hex,
-        accent_hover_top=_shift(QColor(accent_hover_hex), 0.04),
-        accent_pressed=_shift(accent, -0.05 if dark else -0.1),
         accent_soft=rgba(accent, 0.14),
         accent_soft_hover=rgba(accent, 0.22),
         accent_soft_strong=rgba(accent, 0.18),
         accent_line=rgba(accent, 0.6),
-        accent_line_soft=rgba(accent, 0.55),
         accent_soft_weak=rgba(accent, 0.1),
-        text_nav=tokens["text"] if not dark else "#CFCFDA",
-        text_dialog="#D4D4DD" if dark else "#3A3A42",
-        accent_count=rgba(accent, 0.45 if dark else 0.9),
-        success_soft=rgba(success, 0.1),
-        success_line=rgba(success, 0.3),
+        accent_count=rgba(accent, 0.45) if dark else primary_c.name(),
         warning_soft=rgba(warning, 0.12),
         warning_line=rgba(warning, 0.35),
         danger_soft=rgba(danger, 0.12),

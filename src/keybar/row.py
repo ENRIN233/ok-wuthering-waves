@@ -4,11 +4,12 @@
 头像和每种键只画一次, 存成小图, 动的时候只贴图: 界面线程和跑轴的线程抢同一把锁, 一帧画久了轴会跟着慢。
 尺寸按 2K(高 1440)算, 别的分辨率等比缩放。
 """
+from collections import OrderedDict
 import functools
 import math
 import os
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import (QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF,
                            QRadialGradient, QTransform)
 
@@ -39,6 +40,7 @@ DEFAULT_ACCENT = '#FFD968'
 CHAR_HEADS = os.path.join('assets', 'char_heads')
 WHITE, BLACK, NIGHT = QColor('#FFFFFF'), QColor('#000000'), QColor('#161A20')
 MARGIN = 32  # 小图四周留给发光的
+IMAGE_CACHE_MAX = 128
 
 
 @functools.lru_cache(maxsize=None)
@@ -92,7 +94,8 @@ class KeyRow:
         self.hit = 0.0    # 刚按下 1 → 0
         self.held = None
         self._scale = None
-        self._images = {}
+        self._phys = None
+        self._images = OrderedDict()
         _word(ATTACK)  # 字体头一次用要加载十几毫秒, 别等到开打
 
     def show(self, turn, cls, pressed, coming, held=None):
@@ -104,7 +107,7 @@ class KeyRow:
                 self.width = row_width(labels)
             self.turn, self.cls, self.now, self.cells, self.fresh, slide = turn, cls, -1, [], 0.0, ENTER
         if now > self.now:
-            self.hit = 1.0
+            self.hit = max(self.hit, 1.0)
         # 还是刚才那个长按: 改了主意也只往前填
         filled = self.cells[now].want[3] if held and now == self.now and self.cells[now].label == labels[now] else 0.0
         self.now, self.held, self.want_width = now, held, row_width(labels)
@@ -145,15 +148,38 @@ class KeyRow:
 
     # --- 画 -------------------------------------------------------------------------
 
+    def dirty_rect(self, scale, ratio, max_width, max_height):
+        """当前内容在控件逻辑坐标系下的脏矩形(含发光边距与缩放留白)。"""
+        ratio = ratio or 1.0
+        phys = scale * ratio
+        ox = round((WIDTH - self.width) / 2 * phys)
+        left = ox - (12 + 4) * phys
+        right = ox + (HEAD_WIDTH + 12 + 4) * phys
+        for cell in self.cells:
+            cell_left, cell_width = cell.at[:2]
+            cx = ox + (KEYS_LEFT + cell_left + cell_width / 2) * phys
+            half_w = (cell_width / 2 + MARGIN + 10) * phys
+            left = min(left, cx - half_w)
+            right = max(right, cx + half_w)
+        pad = 4.0
+        rect = QRectF((left - pad) / ratio, 0.0, (right - left + 2 * pad) / ratio, (HEIGHT * phys + pad) / ratio)
+        return rect.toAlignedRect().intersected(QRect(0, 0, max_width, max_height))
+
     def paint(self, painter, scale, ratio):
-        """scale: 2K 的一个像素在窗口里多大; ratio: 屏幕缩放。"""
-        if self._scale != (scale, ratio):
-            self._scale = (scale, ratio)
+        """scale: 2K 的一个像素在逻辑坐标系里多大; ratio: 屏幕缩放。切到物理像素 1:1 贴图消除 DPR=1.5 发虚。"""
+        ratio = ratio or 1.0
+        phys = scale * ratio
+        if self._phys != round(phys, 6):
+            self._phys = round(phys, 6)
             self._images.clear()
+        self._scale = (scale, ratio)
         color = accent(self.cls)
         opacity = 0.35 + 0.65 * (1 - (1 - self.fresh) ** 3)
+        painter.save()
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        painter.translate((WIDTH - self.width) / 2 * scale, 0)
+        # 取消 Qt 逻辑 DPR 缩放, 直接在物理像素网格对齐绘制
+        painter.scale(1.0 / ratio, 1.0 / ratio)
+        painter.translate(round((WIDTH - self.width) / 2 * phys), 0)
         self._stick(painter, self._head(self.cls, color), HEAD_WIDTH / 2, MIDDLE, opacity)
         shown = []
         for cell in self.cells:
@@ -170,15 +196,23 @@ class KeyRow:
             hold = width - key_width(cell.label)
             size = 1 + (hold + (4.8 * math.sin(math.pi * self.hit) if i == self.now else 0)) / KEY
             x = left + width / 2
-            for now, part in ((False, 1 - lit), (True, lit)):
-                if part > 0.01:
-                    self._bar(painter, cell.label, now, color, x, fill, fade * part, size / (1 + GROW / KEY) if now else size)
+            # 交叉淡入: 先画底图再叠新图, 补偿 alpha 消除中点亮度凹陷
+            if lit <= 0.01:
+                self._bar(painter, cell.label, False, color, x, fill, fade, size)
+            elif lit >= 0.99:
+                self._bar(painter, cell.label, True, color, x, fill, fade, size / (1 + GROW / KEY))
+            else:
+                top_alpha = fade * lit
+                base_alpha = min(1.0, (fade - top_alpha) / max(1e-6, 1.0 - top_alpha))
+                self._bar(painter, cell.label, False, color, x, fill, base_alpha, size)
+                self._bar(painter, cell.label, True, color, x, fill, top_alpha, size / (1 + GROW / KEY))
             if i == self.now and self.hit > 0.01:
                 self._stick(painter, self._flash(key_width(cell.label), color), x, MIDDLE, fade * self.hit * lit, size)
+        painter.restore()
 
     def _lines(self, painter, shown, color):
         """头像和键、键和键之间的细线, 走过的是属性色。"""
-        scale, end = self._scale[0], HEAD_WIDTH - 8
+        phys, end = self._phys, HEAD_WIDTH - 8
         painter.setOpacity(1)
         for i, (cell, left, width, fade) in enumerate(shown):
             ring = 8 * cell.at[2]
@@ -186,7 +220,9 @@ class KeyRow:
             if stop - start > 1 and (i or left >= KEYS_LEFT - 1):
                 done = max(cell.at[2:])
                 for tint, thick, part in ((WHITE, 2, 0.55 * (1 - done)), (color, 3, 0.8 * done)):
-                    painter.fillRect(QRectF(start * scale, (MIDDLE - thick / 2) * scale, (stop - start) * scale, thick * scale),
+                    h = max(1, round(thick * phys))
+                    y = round(MIDDLE * phys - h / 2)
+                    painter.fillRect(QRectF(start * phys, y, (stop - start) * phys, h),
                                      _alpha(tint, part * fade))
             end = left + width + ring
 
@@ -195,48 +231,52 @@ class KeyRow:
         if fill <= 0 or fill >= 1:
             self._stick(painter, self._key(label, now, fill > 0, color), x, MIDDLE, opacity, size)
             return
-        scale, width, half = self._scale[0], (key_width(label) + GROW * now) * size, (KEY + GROW * now) * size / 2
+        phys, width, half = self._phys, (key_width(label) + GROW * now) * size, (KEY + GROW * now) * size / 2
         edge = x + (fill - 0.5) * width
         for full, left, right in ((True, 0, edge), (False, edge, WIDTH)):
-            painter.setClipRect(QRectF(left * scale, 0, (right - left) * scale, HEIGHT * scale))
+            painter.setClipRect(QRectF(left * phys, 0, (right - left) * phys, HEIGHT * phys))
             self._stick(painter, self._key(label, now, full, color), x, MIDDLE, opacity, size)
         painter.setClipping(False)
         if now and self.held:
             # 填到哪儿了的一条亮线, 两头是圆的那段要短一点
             half = math.sqrt(max(0.0, half ** 2 - max(0.0, half - width * min(fill, 1 - fill)) ** 2)) - 2
             if half > 0:
-                painter.fillRect(QRectF((edge - 1.2) * scale, (MIDDLE - half) * scale, 2.4 * scale, 2 * half * scale),
+                painter.fillRect(QRectF((edge - 1.2) * phys, (MIDDLE - half) * phys, 2.4 * phys, 2 * half * phys),
                                  _mix(color, WHITE, 0.6))
 
     def _stick(self, painter, image, x, y, opacity, size=1.0):
-        """把小图的中心贴在 (x, y)。"""
+        """把小图按物理像素 1:1 居中贴在 (x, y)。"""
         painter.setOpacity(opacity)
-        scale = self._scale[0]
-        width, height = image.deviceIndependentSize().toTuple()
+        phys = self._phys
+        width, height = image.width(), image.height()
         if abs(size - 1) < 0.004:
-            painter.drawPixmap(QPointF(round(x * scale - width / 2), round(y * scale - height / 2)), image)
+            painter.drawPixmap(QPointF(round(x * phys - width / 2), round(y * phys - height / 2)), image)
         else:
-            width, height = width * size, height * size
-            painter.drawPixmap(QRectF(x * scale - width / 2, y * scale - height / 2, width, height), image,
+            sw, sh = width * size, height * size
+            painter.drawPixmap(QRectF(x * phys - sw / 2, y * phys - sh / 2, sw, sh), image,
                                QRectF(image.rect()))
 
     # --- 小图 -----------------------------------------------------------------------
 
     def _image(self, name, width, height, draw):
-        if name not in self._images:
-            scale, ratio = self._scale
-            # 单双数跟着整数走, 居中贴上去才不会差半个像素
-            image = QPixmap(*(2 * math.ceil(side * scale * ratio / 2) for side in (width, height)))
-            image.setDevicePixelRatio(ratio)
-            image.fill(Qt.GlobalColor.transparent)
-            painter = QPainter(image)
-            painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
-            painter.translate(image.width() / ratio / 2, image.height() / ratio / 2)
-            painter.scale(scale, scale)
-            draw(painter)
-            painter.end()
-            self._images[name] = image
-        return self._images[name]
+        if name in self._images:
+            self._images.move_to_end(name)
+            return self._images[name]
+        phys = self._phys
+        # 物理像素尺寸取偶数, 居中贴图时与整数像素网格精确对齐
+        image = QPixmap(*(2 * math.ceil(side * phys / 2) for side in (width, height)))
+        image.setDevicePixelRatio(1.0)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        painter.translate(image.width() / 2, image.height() / 2)
+        painter.scale(phys, phys)
+        draw(painter)
+        painter.end()
+        self._images[name] = image
+        while len(self._images) > IMAGE_CACHE_MAX:
+            self._images.popitem(last=False)
+        return image
 
     def _key(self, label, now, full, color):
         """now: 正在按的, 大一圈、外面亮着; full: 填满的样子。"""

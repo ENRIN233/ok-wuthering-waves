@@ -19,8 +19,10 @@ class MultiAccountConfigDialog(Dialog):
 
     def _fit(self):
         window = self.parentWidget()
-        self._width = min(1040, max(560, window.width() - 48))
-        self.editor.setFixedHeight(min(600, max(200, window.height() - 220)))
+        if window is not None:
+            self._width = min(1040, max(560, window.width() - 48))
+            self.editor.setFixedHeight(min(600, max(200, window.height() - 220)))
+            self.editor._sync_footer_geometry()
         super()._fit()
 
     def validate(self):

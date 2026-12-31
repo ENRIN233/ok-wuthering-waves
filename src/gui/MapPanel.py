@@ -3,8 +3,9 @@
 功能在 src/mapoverlay/, 这里只管显示和改设置。预览在 MapPreview, 拖滑条、开关路线时马上跟着变。
 「重新规划路线」只动路线和到过记录(套装路线的先后会重新排,「全部标记」里手动排的不变), 「清空底图和标记」才动底图和标记, 名字里写明动的是什么(用户要一眼分清)。
 """
+import shiboken6
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QFontMetrics, QPainter, QPen
+from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QSlider, QVBoxLayout, QWidget
 
 from ok import og
@@ -13,7 +14,9 @@ from ok.ui.qt.kit.cards import Card
 from ok.ui.qt.kit.dialogs import Dialog
 from ok.ui.qt.kit.feedback import Pill, StatusDot, show_toast
 from ok.ui.qt.kit.inputs import require_focus_for_wheel
-from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.labels import Label, apply_tabular
+from ok.ui.qt.kit.layout import FlowLayout
+from ok.ui.qt.kit.spring import SPRING_MICRO, Spring, should_skip_motion
 from ok.ui.qt.kit.switch import Switch
 from ok.ui.qt.kit.theme import theme
 from src.gui.MapPreview import Preview
@@ -57,20 +60,35 @@ def status_line(settings, status):
 
 
 class Slider(QSlider):
-    """横的滑条, 点哪儿就跳到哪儿。"""
+    """横的滑条, 点哪儿就跳到哪儿, 支持可选基准刻度与 SPRING_MICRO 悬停/按压反馈。"""
 
     KNOB = 8
 
-    def __init__(self, low, high, parent=None):
+    def __init__(self, low, high, parent=None, *, tick_value=None, tick_label=''):
         super().__init__(Qt.Orientation.Horizontal, parent)
         self.setRange(low, high)
         self.setPageStep(max(1, (high - low) // 10))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._tick_value = tick_value
+        self._tick_label = tick_label
+        self._hover_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_motion_step, owner=self)
+        self._press_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_motion_step, owner=self)
         require_focus_for_wheel(self)
         theme.changed.connect(self.update)
 
+    def _on_motion_step(self, _value):
+        if shiboken6.isValid(self):
+            self.update()
+
+    def _animate(self, spring, target):
+        if should_skip_motion(self):
+            spring.snap(target)
+        else:
+            spring.set_target(target)
+        self.update()
+
     def sizeHint(self):
-        return QSize(160, 22)
+        return QSize(160, 28 if self._tick_label else 22)
 
     minimumSizeHint = sizeHint
 
@@ -78,9 +96,21 @@ class Slider(QSlider):
         share = (x - self.KNOB) / max(1, self.width() - 2 * self.KNOB)
         return self.minimum() + round(min(1, max(0, share)) * (self.maximum() - self.minimum()))
 
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        if self.isEnabled():
+            self._animate(self._hover_spring, 1.0)
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self._animate(self._hover_spring, 0.0)
+        if not self.isSliderDown():
+            self._animate(self._press_spring, 0.0)
+
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self.setSliderDown(True)
+            self._animate(self._press_spring, 1.0)
             self.setValue(self._value_at(event.position().x()))
 
     def mouseMoveEvent(self, event):
@@ -89,25 +119,95 @@ class Slider(QSlider):
 
     def mouseReleaseEvent(self, _event):
         self.setSliderDown(False)
+        self._animate(self._press_spring, 0.0)
 
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        hover = max(0.0, min(1.0, self._hover_spring.value))
+        press = max(0.0, min(1.0, self._press_spring.value))
+        middle = 11.0 if self._tick_label else self.height() / 2.0
+        span = max(1, self.maximum() - self.minimum())
+        length = max(1, self.width() - 2 * self.KNOB)
+        knob_x = self.KNOB + length * (self.value() - self.minimum()) / span
+        knob = QPointF(knob_x, middle)
         painter.setPen(Qt.PenStyle.NoPen)
-        middle, length = self.height() / 2, self.width() - 2 * self.KNOB
-        knob = QPointF(self.KNOB + length * (self.value() - self.minimum()) / (self.maximum() - self.minimum()), middle)
         painter.setBrush(theme.color('border_strong'))
         painter.drawRoundedRect(QRectF(0, middle - 2, self.width(), 4), 2, 2)
-        painter.setBrush(theme.color('accent' if self.isEnabled() else 'text_disabled'))
+        if self._tick_value is not None and self.minimum() <= self._tick_value <= self.maximum():
+            tx = self.KNOB + length * (self._tick_value - self.minimum()) / span
+            tick_c = theme.color('text_tertiary')
+            painter.setPen(QPen(tick_c, 1.2))
+            painter.drawLine(QPointF(tx, middle - 5.5), QPointF(tx, middle + 5.5))
+            if self._tick_label:
+                font = painter.font()
+                font.setPixelSize(10)
+                painter.setFont(font)
+                painter.setPen(tick_c)
+                painter.drawText(QRectF(tx - 18, middle + 6, 36, 12), Qt.AlignmentFlag.AlignCenter, self._tick_label)
+            painter.setPen(Qt.PenStyle.NoPen)
+        accent = theme.color('accent' if self.isEnabled() else 'text_disabled')
+        painter.setBrush(accent)
         painter.drawRoundedRect(QRectF(0, middle - 2, knob.x(), 4), 2, 2)
-        painter.drawEllipse(knob, self.KNOB, self.KNOB)
+        if self.isEnabled() and (hover > 0.01 or press > 0.01):
+            halo = QColor(accent)
+            halo.setAlpha(round(36 * hover + 28 * press))
+            painter.setBrush(halo)
+            painter.drawEllipse(knob, self.KNOB + 4.0 * max(hover, press), self.KNOB + 4.0 * max(hover, press))
+        radius = self.KNOB + 0.9 * hover - 0.6 * press
+        painter.setBrush(accent)
+        painter.drawEllipse(knob, radius, radius)
         painter.setBrush(theme.color('surface'))
-        painter.drawEllipse(knob, 3.5, 3.5)
+        painter.drawEllipse(knob, max(2.8, 3.5 - 0.35 * press), max(2.8, 3.5 - 0.35 * press))
         if self.hasFocus():
             painter.setPen(QPen(theme.color('text_secondary'), 1))
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawEllipse(knob, self.KNOB - .5, self.KNOB - .5)
+            painter.drawEllipse(knob, radius + 0.5, radius + 0.5)
         painter.end()
+
+
+class _HotkeysCard(Card):
+    """4×2 自适应热键卡: 宽屏 4 列 2 行, 中宽 2 列, 窄宽 1 列, 不裁切。"""
+
+    H_SPACE = 16
+    V_SPACE = 12
+    MARGIN_X = 20
+    MARGIN_Y = 14
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._flow = FlowLayout(self, h_spacing=self.H_SPACE, v_spacing=self.V_SPACE)
+        self._flow.setContentsMargins(self.MARGIN_X, self.MARGIN_Y, self.MARGIN_X, self.MARGIN_Y)
+        self._cells = []
+
+    def add_cell(self, cell):
+        self._cells.append(cell)
+        self._flow.addWidget(cell)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._reflow()
+
+    def _reflow(self):
+        if not self._cells:
+            return
+        inner = max(140, self.width() - 2 * self.MARGIN_X)
+        if inner >= 680:
+            cols = 4
+        elif inner >= 360:
+            cols = 2
+        else:
+            cols = 1
+        cell_w = max(120, (inner - (cols - 1) * self.H_SPACE) // cols)
+        changed = False
+        for cell in self._cells:
+            if cell.minimumWidth() != cell_w or cell.maximumWidth() != cell_w:
+                cell.setFixedWidth(cell_w)
+                changed = True
+        if changed:
+            self._flow.invalidate()
+            self._flow.activate()
+            self.updateGeometry()
 
 
 class KeyCap(QWidget):
@@ -187,7 +287,7 @@ class MapPanel(QWidget):
     # --- 搭页面 -----------------------------------------------------------------------
 
     def _build_main(self):
-        card = Card(look='inset')
+        card = Card()
         layout = QHBoxLayout(card)
         layout.setContentsMargins(16, 16, 22, 16)
         layout.setSpacing(26)
@@ -233,8 +333,10 @@ class MapPanel(QWidget):
         column.addWidget(Label('游戏里删掉的也留着, 总数能超过 100', 'caption'))
         column.addSpacing(16)
 
-        self.scale_slider, self.scale_label = self._add_slider(column, '地图缩放', SCALE, SCALE_RANGE)
-        column.addSpacing(12)
+        self.scale_slider, self.scale_label = self._add_slider(
+            column, '地图缩放', SCALE, SCALE_RANGE, tick_value=100, tick_label='1.0x'
+        )
+        column.addSpacing(10)
         self.opacity_slider, self.opacity_label = self._add_slider(column, '不透明度', OPACITY, OPACITY_RANGE)
         column.addStretch(1)
         column.addSpacing(16)
@@ -244,8 +346,12 @@ class MapPanel(QWidget):
         column.addLayout(_row(self.clear_button, None))
         return card
 
-    def _add_slider(self, column, title, key, limits):
-        slider, label = Slider(*(round(value * 100) for value in limits)), Label('', 'secondary')
+    def _add_slider(self, column, title, key, limits, *, tick_value=None, tick_label=''):
+        slider = Slider(*(round(value * 100) for value in limits), tick_value=tick_value, tick_label=tick_label)
+        label = Label('', 'secondary', tabular=True)
+        apply_tabular(label)
+        label.setMinimumWidth(52)
+        label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         slider.setAccessibleName(title)
         slider.valueChanged.connect(lambda value: self._drag(key, value / 100))
         column.addLayout(_row(Label(title, 'strong'), None, label))
@@ -254,24 +360,20 @@ class MapPanel(QWidget):
         return slider, label
 
     def _build_hotkeys(self):
-        card = Card(look='inset')
-        row = QHBoxLayout(card)
-        row.setContentsMargins(20, 14, 20, 14)
-        row.setSpacing(12)
+        card = _HotkeysCard()
         self.hotkeys = []
-        for index, (keys, title) in enumerate(HOTKEYS):
-            if index:
-                row.addStretch(1)
-            cell = QWidget()
+        for keys, title in HOTKEYS:
+            cell = QWidget(card)
             column = QVBoxLayout(cell)
             column.setContentsMargins(0, 0, 0, 0)
             column.setSpacing(6)
             *held, key = keys.split('+')
-            cap, label = KeyCap(key), Label(title, 'caption')
+            cap, label = KeyCap(key), Label(title, 'caption', word_wrap=True)
             column.addLayout(_row(*map(KeyCap, held or ('Ctrl', 'Alt')), cap, None, spacing=4))
             column.addWidget(label)
-            row.addWidget(cell)
+            card.add_cell(cell)
             self.hotkeys.append((set(keys.split()), cap, label, title))
+        card._reflow()
         return card
 
     # --- 和功能那头连上 ---------------------------------------------------------------

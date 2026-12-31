@@ -13,7 +13,7 @@ import weakref
 from enum import Enum
 
 import shiboken6
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPalette
 
 
@@ -28,13 +28,33 @@ DEFAULT_ACCENT = "#7C5CFF"
 FONT_FAMILY = '"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif'
 MONO_FONT_FAMILY = '"Cascadia Mono", "JetBrains Mono", Consolas, monospace'
 
+RADIUS = {
+    "xs": 4,
+    "sm": 6,
+    "md": 8,
+    "lg": 10,
+    "xl": 12,
+    "xxl": 14,
+    "dialog": 16,
+    "island": 19,
+}
+
+SPACE = {
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 20,
+    "xxl": 24,
+}
+
 DARK_TOKENS = {
-    "window": "#0D0E14",
-    "sidebar": "#0A0B10",
-    "surface": "#151720",
-    "surface_alt": "#1A1D28",
-    "elevated": "#1E2230",
-    "inset": "#101219",
+    "window": "#0C0D13",
+    "sidebar": "#090A0F",
+    "surface": "#161822",
+    "surface_alt": "#1B1E2A",
+    "elevated": "#212534",
+    "inset": "#0F1118",
     "control": "#202330",
     "control_hover": "#2A2E3F",
     "control_pressed": "#191C27",
@@ -44,14 +64,19 @@ DARK_TOKENS = {
     "specular": "rgba(255, 255, 255, 22)",
     "text": "#F2F3F7",
     "text_secondary": "#A4A9B9",
-    "text_tertiary": "#8A90A3",
+    "text_tertiary": "#949AB0",
     "text_disabled": "#585D70",
+    "text_nav": "#CFCFDA",
+    "text_dialog": "#D4D4DD",
     "switch_off": "#484D60",
     "scrim": "rgba(4, 5, 10, 152)",
     "shadow": "#000000",
     "success": "#4ADE80",
     "warning": "#F6BE4F",
     "danger": "#FB7185",
+    "info": "#60A5FA",
+    "info_soft": "rgba(96, 165, 250, 31)",
+    "info_line": "rgba(96, 165, 250, 89)",
 }
 
 LIGHT_TOKENS = {
@@ -72,12 +97,17 @@ LIGHT_TOKENS = {
     "text_secondary": "#525665",
     "text_tertiary": "#63687A",
     "text_disabled": "#A1A6B5",
+    "text_nav": "#14151A",
+    "text_dialog": "#3A3A42",
     "switch_off": "#8D92A0",
     "scrim": "rgba(15, 18, 28, 96)",
     "shadow": "#000000",
     "success": "#126E33",
     "warning": "#855800",
     "danger": "#C81E3A",
+    "info": "#1D4ED8",
+    "info_soft": "rgba(29, 78, 216, 26)",
+    "info_line": "rgba(29, 78, 216, 89)",
 }
 
 
@@ -151,6 +181,118 @@ def readable_accent(accent: QColor, minimum: float = 4.5) -> QColor:
     return color
 
 
+def readable_accent_on(accent: QColor, bg: QColor, minimum: float = 4.5) -> QColor:
+    """Lighten ``accent`` on dark ``bg`` or darken it on light ``bg`` until contrast hits ``minimum``."""
+
+    color = QColor(accent)
+    background = QColor(bg)
+    lighten = contrast_ratio(background, QColor("#FFFFFF")) >= contrast_ratio(background, QColor("#000000"))
+    step = 0.025 if lighten else -0.025
+    for _ in range(40):
+        if contrast_ratio(color, background) >= minimum:
+            return color
+        h, s, l, a = color.getHslF()
+        if h < 0.0:
+            h = 0.0
+        next_l = min(1.0, max(0.0, l + step))
+        if next_l == l:
+            return color
+        color = QColor.fromHslF(h, s, next_l, a)
+    return color
+
+
+_SPI_GETCLIENTAREAANIMATION = 0x1042
+_SPI_GETHIGHCONTRAST = 0x0042
+_HCF_HIGHCONTRASTON = 0x00000001
+_PERSONALIZE_KEY = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+
+
+def _read_os_reduced_motion() -> bool:
+    """Read Windows ``SPI_GETCLIENTAREAANIMATION``; fails safe to ``False``."""
+
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        enabled = ctypes.c_int(1)
+        ok = ctypes.windll.user32.SystemParametersInfoW(
+            _SPI_GETCLIENTAREAANIMATION, 0, ctypes.byref(enabled), 0
+        )
+        return bool(ok) and not bool(enabled.value)
+    except Exception:
+        return False
+
+
+def _read_os_reduced_transparency() -> bool:
+    """Read Windows ``EnableTransparency`` registry value; fails safe to ``False``."""
+
+    if sys.platform != "win32":
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _PERSONALIZE_KEY) as key:
+            value, _ = winreg.QueryValueEx(key, "EnableTransparency")
+        return int(value) == 0
+    except Exception:
+        return False
+
+
+def _read_os_high_contrast() -> bool:
+    """Read Windows ``SPI_GETHIGHCONTRAST``; fails safe to ``False``."""
+
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+
+        class _HIGHCONTRASTW(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", ctypes.c_uint),
+                ("dwFlags", ctypes.c_uint),
+                ("lpszDefaultScheme", ctypes.c_wchar_p),
+            ]
+
+        hc = _HIGHCONTRASTW()
+        hc.cbSize = ctypes.sizeof(hc)
+        ok = ctypes.windll.user32.SystemParametersInfoW(
+            _SPI_GETHIGHCONTRAST, hc.cbSize, ctypes.byref(hc), 0
+        )
+        return bool(ok) and bool(hc.dwFlags & _HCF_HIGHCONTRASTON)
+    except Exception:
+        return False
+
+
+class _RootFilter(QObject):
+    """Defers stylesheet application for hidden top-level roots until ``Show``."""
+
+    def __init__(self, manager: "ThemeManager", root):
+        super().__init__(root)
+        self._manager = manager
+        self._root_ref = weakref.ref(root)
+        self._root_id = id(root)
+        self._dirty = False
+        root.installEventFilter(self)
+        root.destroyed.connect(self._on_destroyed)
+
+    def root(self):
+        obj = self._root_ref()
+        return obj if obj is not None and shiboken6.isValid(obj) else None
+
+    def _on_destroyed(self, *_args) -> None:
+        self._manager._forget_filter(self)
+
+    def eventFilter(self, _watched, event) -> bool:
+        if event.type() == QEvent.Type.Show and self._dirty:
+            self._dirty = False
+            root = self.root()
+            if root is not None:
+                if not root.isWindow() and self._manager._is_window_registered(root):
+                    self._manager._remove_root_ref(root)
+                else:
+                    self._manager._apply(root)
+        return False
+
+
 def rgba(color: QColor, alpha: float) -> str:
     return f"rgba({color.red()}, {color.green()}, {color.blue()}, {round(alpha * 255)})"
 
@@ -165,19 +307,27 @@ class ThemeManager(QObject):
         self._mode = Theme.AUTO
         self._accent = QColor(DEFAULT_ACCENT)
         self._roots = []
+        self._root_filters = {}
         self._watching_system = False
         self._backdrop = Backdrop.NONE
         self._motion_mode = "fluid"
+        self._motion_mode_explicit = False
+        self._a11y_cache = None
         self._is_dark_cache = None
         self._accent_cache = None
+        self._primary_bg_cache = None
+        self._accent_text_cache = None
         self._tokens_cache = None
         self._colors_cache = {}
         self._stylesheet_cache = None
         self._palette_cache = None
 
     def _invalidate_cache(self) -> None:
+        self._a11y_cache = None
         self._is_dark_cache = None
         self._accent_cache = None
+        self._primary_bg_cache = None
+        self._accent_text_cache = None
         self._tokens_cache = None
         self._colors_cache.clear()
         self._stylesheet_cache = None
@@ -228,18 +378,45 @@ class ThemeManager(QObject):
         color.setAlphaF(BACKDROP_TINT[(Backdrop(backdrop), self.is_dark())])
         return color
 
+    def _accessibility(self) -> tuple[bool, bool, bool]:
+        if self._a11y_cache is None:
+            self._a11y_cache = (
+                _read_os_reduced_motion(),
+                _read_os_reduced_transparency(),
+                _read_os_high_contrast(),
+            )
+        return self._a11y_cache
+
     def motion_mode(self) -> str:
         return self._motion_mode
 
     def reduced_motion(self) -> bool:
         return self._motion_mode == "reduced"
 
+    def effective_reduced_motion(self) -> bool:
+        """Return whether motion should be reduced; manual ``motion_mode`` takes priority."""
+
+        if self._motion_mode_explicit:
+            return self._motion_mode == "reduced"
+        return self._accessibility()[0]
+
+    def reduced_transparency(self) -> bool:
+        """Return whether Windows transparency effects are disabled."""
+
+        return self._accessibility()[1]
+
+    def high_contrast(self) -> bool:
+        """Return whether Windows high-contrast mode is active."""
+
+        return self._accessibility()[2]
+
     def set_motion_mode(self, mode: str) -> None:
         normalized = "reduced" if str(mode).lower() == "reduced" else "fluid"
-        if normalized == self._motion_mode:
-            return
+        changed = (normalized != self._motion_mode) or (not self._motion_mode_explicit)
         self._motion_mode = normalized
-        self.changed.emit()
+        self._motion_mode_explicit = True
+        if changed:
+            self.changed.emit()
 
     def set_all(self, mode=None, backdrop=None, accent=None, motion=None) -> None:
         """Apply theme mode, backdrop, accent and motion mode together with a single refresh."""
@@ -266,8 +443,9 @@ class ThemeManager(QObject):
                 changed = True
         if motion is not None:
             normalized = "reduced" if str(motion).lower() == "reduced" else "fluid"
-            if normalized != self._motion_mode:
+            if normalized != self._motion_mode or not self._motion_mode_explicit:
                 self._motion_mode = normalized
+                self._motion_mode_explicit = True
                 changed = True
         if changed:
             self._refresh()
@@ -296,6 +474,21 @@ class ThemeManager(QObject):
             self._accent_cache = QColor(self._accent) if self.is_dark() else readable_accent(self._accent)
         return QColor(self._accent_cache)
 
+    def primary_bg(self) -> QColor:
+        """The accent darkened as needed so white text on it reaches 4.5:1 contrast."""
+
+        if self._primary_bg_cache is None:
+            self._primary_bg_cache = readable_accent(self._accent, 4.5)
+        return QColor(self._primary_bg_cache)
+
+    def accent_text(self) -> QColor:
+        """The accent adjusted so text on ``surface`` reaches 4.5:1 contrast."""
+
+        if self._accent_text_cache is None:
+            base = DARK_TOKENS if self.is_dark() else LIGHT_TOKENS
+            self._accent_text_cache = readable_accent_on(self._accent, QColor(base["surface"]), 4.5)
+        return QColor(self._accent_text_cache)
+
     def set_accent(self, color) -> None:
         color = QColor(color)
         if not color.isValid() or color == self._accent:
@@ -305,7 +498,12 @@ class ThemeManager(QObject):
 
     def _tokens_view(self) -> dict:
         if self._tokens_cache is None:
-            self._tokens_cache = DARK_TOKENS if self.is_dark() else LIGHT_TOKENS
+            base = DARK_TOKENS if self.is_dark() else LIGHT_TOKENS
+            self._tokens_cache = {
+                **base,
+                "primary_bg": self.primary_bg().name(),
+                "accent_text": self.accent_text().name(),
+            }
         return self._tokens_cache
 
     def tokens(self) -> dict:
@@ -314,6 +512,10 @@ class ThemeManager(QObject):
     def color(self, name: str) -> QColor:
         if name == "accent":
             return self.accent()
+        if name == "primary_bg":
+            return self.primary_bg()
+        if name == "accent_text":
+            return self.accent_text()
         if name == "on_accent":
             return QColor("#FFFFFF")
         cached = self._colors_cache.get(name)
@@ -327,6 +529,34 @@ class ThemeManager(QObject):
             self._colors_cache[name] = cached
         return QColor(cached)
 
+    def _is_window_registered(self, widget) -> bool:
+        if not hasattr(widget, "window"):
+            return False
+        top = widget.window()
+        if top is None or top is widget:
+            return False
+        return any(ref() is top for ref in self._live_roots())
+
+    def _ensure_filter(self, root):
+        key = id(root)
+        flt = self._root_filters.get(key)
+        if flt is not None and shiboken6.isValid(flt) and flt.root() is root:
+            return flt
+        flt = _RootFilter(self, root)
+        self._root_filters[key] = flt
+        return flt
+
+    def _forget_filter(self, flt: _RootFilter) -> None:
+        if self._root_filters.get(flt._root_id) is flt:
+            self._root_filters.pop(flt._root_id, None)
+        self._roots = [
+            ref for ref in self._roots
+            if ref is not flt._root_ref and ref() is not None and shiboken6.isValid(ref())
+        ]
+
+    def _remove_root_ref(self, root) -> None:
+        self._roots = [ref for ref in self._live_roots() if ref() is not root]
+
     def install(self, root) -> None:
         """Apply the kit stylesheet to ``root`` now and on every theme change.
 
@@ -335,12 +565,32 @@ class ThemeManager(QObject):
         """
 
         self._watch_system()
-        if not any(ref() is root for ref in self._roots):
+        is_widget = hasattr(root, "isWindow") and hasattr(root, "isVisible")
+        if is_widget and not root.isWindow() and self._is_window_registered(root):
+            return
+        if not any(ref() is root for ref in self._live_roots()):
             self._roots.append(weakref.ref(root))
+        if is_widget:
+            flt = self._ensure_filter(root)
+            if root.isWindow() and not root.isVisible():
+                flt._dirty = True
+                return
+            flt._dirty = False
         self._apply(root)
 
     def uninstall(self, root) -> None:
-        self._roots = [ref for ref in self._live_roots() if ref() is not root]
+        self._remove_root_ref(root)
+        flt = self._root_filters.pop(id(root), None)
+        if flt is not None and shiboken6.isValid(flt):
+            flt._dirty = False
+            if shiboken6.isValid(root):
+                root.removeEventFilter(flt)
+                try:
+                    root.destroyed.disconnect(flt._on_destroyed)
+                except (RuntimeError, TypeError):
+                    pass
+            flt.setParent(None)
+            flt.deleteLater()
 
     def _live_roots(self) -> list:
         # A root's Python wrapper can outlive its deleted C++ widget.
@@ -369,9 +619,9 @@ class ThemeManager(QObject):
             }
             for role, token in roles.items():
                 palette.setColor(role, self.color(token))
-            palette.setColor(QPalette.ColorRole.Highlight, self.accent())
+            palette.setColor(QPalette.ColorRole.Highlight, self.primary_bg())
             palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#FFFFFF"))
-            link = self.accent().lighter(125) if self.is_dark() else self.accent()
+            link = self.accent_text()
             if contrast_ratio(link, self.color("surface_alt")) < 4.5:
                 link = self.color("text")
             palette.setColor(QPalette.ColorRole.Link, link)
@@ -390,7 +640,18 @@ class ThemeManager(QObject):
         self._invalidate_cache()
         self._roots = self._live_roots()
         for ref in self._roots:
-            self._apply(ref())
+            root = ref()
+            is_widget = hasattr(root, "isWindow") and hasattr(root, "isVisible")
+            if is_widget:
+                if not root.isWindow() and self._is_window_registered(root):
+                    continue
+                if root.isWindow() and not root.isVisible():
+                    self._ensure_filter(root)._dirty = True
+                    continue
+                flt = self._root_filters.get(id(root))
+                if flt is not None and shiboken6.isValid(flt) and flt.root() is root:
+                    flt._dirty = False
+            self._apply(root)
         self.changed.emit()
 
     def _watch_system(self) -> None:
@@ -406,6 +667,18 @@ class ThemeManager(QObject):
 
 
 theme = ThemeManager()
+
+
+def effective_reduced_motion() -> bool:
+    return theme.effective_reduced_motion()
+
+
+def reduced_transparency() -> bool:
+    return theme.reduced_transparency()
+
+
+def high_contrast() -> bool:
+    return theme.high_contrast()
 
 
 def set_style_property(widget, name: str, value) -> None:

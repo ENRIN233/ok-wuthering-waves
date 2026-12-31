@@ -1,10 +1,12 @@
-from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QRadioButton, QVBoxLayout, QWidget
 
 from ok.ui.qt.kit.feedback import Pill
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.theme import set_style_property, theme
+
+HIT_PADDING = 9
 
 
 class OptionCard(QFrame):
@@ -18,6 +20,7 @@ class OptionCard(QFrame):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setProperty("selected", False)
         self._pressed = False
+        self._pointer_down = False
         self._keyboard_focus = False
         self.radio = QRadioButton(self)
         self.radio.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -60,26 +63,53 @@ class OptionCard(QFrame):
         self.description_label.setVisible(bool(description))
         self.setToolTip(title if not description else f"{title}\n{description}")
 
+    def _in_hit_area(self, pos) -> bool:
+        return self.rect().adjusted(-HIT_PADDING, -HIT_PADDING, HIT_PADDING, HIT_PADDING).contains(pos)
+
     def mousePressEvent(self, event) -> None:
+        if self._keyboard_focus:
+            self._keyboard_focus = False
+            self.update()
         if event.button() == Qt.MouseButton.LeftButton and self.isEnabled():
+            self._pointer_down = True
             self._pressed = True
             self.update()
         super().mousePressEvent(event)
 
+    def mouseMoveEvent(self, event) -> None:
+        if self._pointer_down and (event.buttons() & Qt.MouseButton.LeftButton) and self.isEnabled():
+            inside = self._in_hit_area(event.position().toPoint())
+            if inside != self._pressed:
+                self._pressed = inside
+                self.update()
+        super().mouseMoveEvent(event)
+
     def mouseReleaseEvent(self, event) -> None:
+        was_down = self._pointer_down
+        self._pointer_down = False
         was_pressed = self._pressed
         self._pressed = False
-        self.update()
-        if was_pressed and event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()) \
+        if was_pressed:
+            self.update()
+        if was_down and event.button() == Qt.MouseButton.LeftButton and self._in_hit_area(event.position().toPoint()) \
                 and self.isEnabled():
             self.clicked.emit()
         super().mouseReleaseEvent(event)
 
     def leaveEvent(self, event) -> None:
-        if self._pressed:
+        # While dragging with the button held, mouseMoveEvent tracks HIT_PADDING outside self.rect().
+        if not self._pointer_down and self._pressed:
             self._pressed = False
             self.update()
         super().leaveEvent(event)
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.EnabledChange and not self.isEnabled():
+            self._pointer_down = False
+            self._pressed = False
+            self._keyboard_focus = False
+            self.update()
 
     def focusInEvent(self, event) -> None:
         self._keyboard_focus = event.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason)

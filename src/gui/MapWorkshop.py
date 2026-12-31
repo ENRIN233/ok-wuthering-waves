@@ -6,12 +6,15 @@ import time
 from collections import Counter
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QFont, QPainter, QPen
-from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QFrame, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QScrollArea,
+                               QSizePolicy, QVBoxLayout, QWidget)
 
 from ok.ui.qt.kit.buttons import Button
+from ok.ui.qt.kit.components import SearchInput
 from ok.ui.qt.kit.dialogs import Dialog
-from ok.ui.qt.kit.feedback import show_toast
+from ok.ui.qt.kit.feedback import ProgressRing, show_toast
+from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.theme import theme
 from src.gui.Background import Background
 from src.gui.MapRoutePicture import RoutePicture
@@ -20,8 +23,10 @@ from src.mapoverlay.draw import draw_set
 from src.mapoverlay.trails import SETS, name, where
 
 WIDE, SETS_WIDE = 920, 200
-SHORTEST, TALLEST, AROUND = 400, 620, 220  # 中间那块多高; 窗口比它高多少
-ROW_TALL, SET_TALL, GAP, MOST_ROWS = 62, 40, 8, 2.6  # 超过几条就滚动, 露出半条看得出下面还有
+SHORTEST, TALLEST, AROUND = 440, 640, 220  # 中间那块多高; 窗口比它高多少
+ROW_TALL, SET_TALL, GAP = 62, 40, 8
+FILTER_BAR_H, ACTION_BAR_H = 36, 44
+ROUTES_RATIO = 0.36  # 固定列表/预览上下比例, 切套装不跳动
 
 
 def day(seconds):
@@ -93,32 +98,24 @@ class SetChoice(Choice):
 
 
 class RouteChoice(Choice):
-    """一条路线; 选中了才露出「导入」。"""
+    """一条路线; 主导入操作固定在预览底栏, 列表内只轻量标示「已导入」。"""
 
     def __init__(self, row, parent=None):
         super().__init__(ROW_TALL, parent)
         self.row = row
+        self.imported = False
         self.details = ' · '.join(filter(None, (f"{row['count']} 个点", where(row['maps']), day(row['time']))))
         self.setText(f"{signature(row)} {self.details} {row['note']}")
-        self.button = Button('导入', icon='download', parent=self)
-        self.button.hide()
-        self.toggled.connect(lambda on: self.button.setVisible(on))
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._place()
-
-    def _place(self):
-        self.button.adjustSize()
-        self.button.move(self.width() - self.button.width() - 12, (self.height() - self.button.height()) // 2)
-
-    def show_state(self, downloaded, have):
-        self.button.setText('已有' if have else '导入')
-        self.button.setEnabled(downloaded and not have)
-        self._place()
+    def set_imported(self, imported):
+        imported = bool(imported)
+        if imported != self.imported:
+            self.imported = imported
+            self.update()
 
     def paint_inside(self, painter):
-        room = (self.button.x() if self.isChecked() else self.width()) - 14 - 12
+        badge_w = 56 if self.imported else 0
+        room = max(40, self.width() - 26 - badge_w)
         top = 10 if self.row['note'] else 20
         _font(painter, 13, True)
         painter.setPen(theme.color('text'))
@@ -128,11 +125,23 @@ class RouteChoice(Choice):
         _font(painter, 12)
         painter.setPen(theme.color('text_tertiary'))
         version = self.row['version'] and f"v{self.row['version']}"
-        for text, left, wide, y in ((' · '.join(filter(None, (version, self.details))), 14 + used, room - used, top),
+        for text, left, wide, y in ((' · '.join(filter(None, (version, self.details))), 14 + used, max(0, room - used), top),
                                     (self.row['note'], 14, room, 32)):
             text = painter.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(wide))
             painter.drawText(QRectF(left, y, wide, 20), Qt.AlignmentFlag.AlignVCenter, text)
             painter.setPen(theme.color('text_secondary'))
+        if self.imported:
+            _font(painter, 11, True)
+            badge = QRectF(self.width() - 62, (self.height() - 22) / 2, 48, 22)
+            bg = QColor(theme.color('success'))
+            bg.setAlpha(30 if theme.is_dark() else 22)
+            edge = QColor(theme.color('success'))
+            edge.setAlpha(110)
+            painter.setBrush(bg)
+            painter.setPen(QPen(edge, 1))
+            painter.drawRoundedRect(badge, 6, 6)
+            painter.setPen(theme.color('success'))
+            painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, '已导入')
 
 
 class Column(QScrollArea):
@@ -177,16 +186,62 @@ class RouteWorkshop(Dialog):
         self.ok_button.set_variant('secondary')
         self._rows, self._have, self._bring = rows, have, bring
         self._files, self._here = {}, set()  # 下好的: 文件名 -> data; 已经有了的文件名
+        self._inflight = set()  # 请求去重: 正在下载的文件名
+        self._errors = {}  # 文件名 -> 最近一次错误文本
+        self._current_set = None
         self._background = Background(self)
         self._tall = min(TALLEST, max(SHORTEST, parent.window().height() - AROUND))
 
+        # 固定上下比例, 避免切换套装时列表与预览跳动
+        content_h = self._tall - FILTER_BAR_H - ACTION_BAR_H - GAP * 2
+        self._routes_h = max(ROW_TALL * 2 + GAP, round(content_h * ROUTES_RATIO))
+        self._picture_h = max(180, content_h - self._routes_h)
+
         self.sets = Column(4)
         self.sets.setFixedSize(SETS_WIDE, self._tall)
-        self.routes, self.picture = Column(GAP), RoutePicture()
+
+        filter_bar = QHBoxLayout()
+        filter_bar.setContentsMargins(0, 0, 0, 0)
+        filter_bar.setSpacing(10)
+        self.search_input = SearchInput('搜索作者、说明、地图…', debounce_ms=120)
+        self.search_input.setFixedHeight(FILTER_BAR_H - 2)
+        self.search_input.query_changed.connect(self._on_filter_changed)
+        self.only_new_check = QCheckBox('仅看未导入')
+        self.only_new_check.toggled.connect(self._on_filter_changed)
+        filter_bar.addWidget(self.search_input, 1)
+        filter_bar.addWidget(self.only_new_check)
+
+        self.routes = Column(GAP)
+        self.routes.setFixedHeight(self._routes_h)
+        self.picture = RoutePicture()
+        self.picture.setFixedHeight(self._picture_h)
+
+        self.action_bar = QFrame()
+        self.action_bar.setFixedHeight(ACTION_BAR_H)
+        action_layout = QHBoxLayout(self.action_bar)
+        action_layout.setContentsMargins(4, 4, 0, 0)
+        action_layout.setSpacing(10)
+        self.download_ring = ProgressRing(16)
+        self.download_ring.hide()
+        self.action_status = Label('', 'secondary', tabular=True)
+        self.action_status.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.retry_button = Button('重试', icon='refresh')
+        self.retry_button.hide()
+        self.retry_button.clicked.connect(self._retry_current)
+        self.import_button = Button('导入路线', icon='download', variant='primary')
+        self.import_button.setEnabled(False)
+        self.import_button.clicked.connect(self._import_current)
+        action_layout.addWidget(self.download_ring)
+        action_layout.addWidget(self.action_status, 1)
+        action_layout.addWidget(self.retry_button)
+        action_layout.addWidget(self.import_button)
+
         right = QVBoxLayout()
         right.setSpacing(GAP)
+        right.addLayout(filter_bar)
         right.addWidget(self.routes)
         right.addWidget(self.picture)
+        right.addWidget(self.action_bar)
         body = QHBoxLayout()
         body.setSpacing(16)
         body.addWidget(self.sets)
@@ -198,57 +253,165 @@ class RouteWorkshop(Dialog):
         for choice in choices:
             choice.clicked.connect(lambda _=False, number=choice.set_id: self._show_set(number))
         self.sets.show_choices(choices)
-        first = next((choice for choice in choices if choice.set_id == set_id), choices[0])
-        first.setChecked(True)
-        self._show_set(first.set_id)
+        first = next((choice for choice in choices if choice.set_id == set_id), choices[0] if choices else None)
+        if first is not None:
+            first.setChecked(True)
+            self._show_set(first.set_id)
+        else:
+            self._sync_action_bar(None)
+            self.picture.show_message('工坊里还没有路线')
+
+    def _matches_filter(self, row):
+        if self.only_new_check.isChecked() and row['file'] in self._here:
+            return False
+        query = self.search_input.text().strip().lower()
+        if not query:
+            return True
+        haystack = ' '.join((
+            row.get('author') or '',
+            row.get('note') or '',
+            row.get('version') or '',
+            signature(row),
+            name(row['set']),
+            where(row['maps']),
+        )).lower()
+        return query in haystack
+
+    def _on_filter_changed(self, *_):
+        if self._current_set is not None:
+            self._show_set(self._current_set)
 
     def _show_set(self, set_id):
-        choices = [RouteChoice(row) for row in self._rows if row['set'] == set_id]
+        self._current_set = set_id
+        prev = self._current()
+        prev_file = prev.row['file'] if prev is not None else None
+        filtered = [row for row in self._rows if row['set'] == set_id and self._matches_filter(row)]
+        choices = [RouteChoice(row) for row in filtered]
         for choice in choices:
+            choice.set_imported(choice.row['file'] in self._here)
             choice.clicked.connect(lambda _=False, choice=choice: self._show_route(choice))
-            choice.button.clicked.connect(lambda _=False, choice=choice: self._import(choice.row))
-        tall = round(min(len(choices), MOST_ROWS if len(choices) > 3 else 3) * (ROW_TALL + GAP)) - GAP
-        self.routes.setFixedHeight(tall)
-        self.picture.setFixedHeight(self._tall - tall - GAP)
         self.routes.show_choices(choices)
-        choices[0].setChecked(True)
-        self._show_route(choices[0])
+        if not choices:
+            self.picture.show_message('没有符合筛选条件的路线')
+            self._sync_action_bar(None)
+            return
+        selected = next((c for c in choices if c.row['file'] == prev_file), choices[0])
+        selected.setChecked(True)
+        self._show_route(selected)
 
     def _current(self):
-        return next(choice for choice in self.routes.choices if choice.isChecked())
+        return next((choice for choice in self.routes.choices if choice.isChecked()), None)
 
-    def _show_route(self, choice):
+    def _sync_action_bar(self, choice):
+        if choice is None:
+            self.download_ring.hide()
+            self.retry_button.hide()
+            self.import_button.setText('导入路线')
+            self.import_button.setEnabled(False)
+            self.action_status.setText('未选择路线')
+            return
         row = choice.row
-        if row['file'] in self._files:
+        key = row['file']
+        if key in self._files:
+            have = key in self._here
+            self.download_ring.hide()
+            self.retry_button.hide()
+            self.import_button.setText('已导入' if have else '导入路线')
+            self.import_button.setEnabled(not have)
+            self.action_status.setText(f"{signature(row)} · {row['count']} 个点" + ('（已在本地）' if have else ''))
+        elif key in self._inflight:
+            self.download_ring.show()
+            self.retry_button.hide()
+            self.import_button.setText('导入路线')
+            self.import_button.setEnabled(False)
+            self.action_status.setText('正在下载路线预览…')
+        elif key in self._errors:
+            self.download_ring.hide()
+            self.retry_button.show()
+            self.import_button.setText('导入路线')
+            self.import_button.setEnabled(False)
+            self.action_status.setText(self._errors[key])
+        else:
+            self.download_ring.hide()
+            self.retry_button.hide()
+            self.import_button.setText('导入路线')
+            self.import_button.setEnabled(False)
+            self.action_status.setText('等待下载…')
+
+    def _show_route(self, choice, *, force=False):
+        row = choice.row
+        key = row['file']
+        if key in self._files:
             self._show_data(choice)
             return
-        choice.show_state(False, False)
+        if key in self._inflight:
+            self.picture.show_message('正在下载…')
+            self._sync_action_bar(choice)
+            return
+        if key in self._errors and not force:
+            self.picture.show_message(self._errors[key])
+            self._sync_action_bar(choice)
+            return
+        self._errors.pop(key, None)
+        self._inflight.add(key)
         self.picture.show_message('正在下载…')
+        self._sync_action_bar(choice)
 
         def done(data, error):
+            self._inflight.discard(key)
             if error is None:
-                self._files[row['file']] = data
+                self._files[key] = data
                 if self._have(data):
-                    self._here.add(row['file'])
+                    self._here.add(key)
+                    for item in self.routes.choices:
+                        if item.row['file'] == key:
+                            item.set_imported(True)
+                    if self.only_new_check.isChecked() and key in self._here:
+                        self._show_set(self._current_set)
+                        return
+            else:
+                self._errors[key] = str(error)
             now = self._current()
-            if now.row is not row:  # 等的时候点了别的
+            if now is None or now.row['file'] != key:  # 等的时候点了别的或列表已变
                 return
             if error is None:
                 self._show_data(now)
             else:
                 self.picture.show_message(str(error))
+                self._sync_action_bar(now)
 
         self._background.run(lambda: workshop.download(row), done)
 
     def _show_data(self, choice):
         row = choice.row
-        choice.show_state(True, row['file'] in self._here)
+        choice.set_imported(row['file'] in self._here)
         self.picture.show_route(self._files[row['file']]['points'],
                                 f"{name(row['set'])} · {signature(row)} · {row['count']} 个点")
+        self._sync_action_bar(choice)
+
+    def _retry_current(self):
+        choice = self._current()
+        if choice is not None:
+            self._show_route(choice, force=True)
+
+    def _import_current(self):
+        choice = self._current()
+        if choice is not None and choice.row['file'] in self._files:
+            self._import(choice.row)
 
     def _import(self, row):
-        data = self._files[row['file']]
+        key = row['file']
+        data = self._files.get(key)
+        if data is None or key in self._here:
+            return
         if self._bring(data):
-            self._here.add(row['file'])
-            self._current().show_state(True, True)
+            self._here.add(key)
+            for item in self.routes.choices:
+                if item.row['file'] == key:
+                    item.set_imported(True)
+            now = self._current()
+            if now is not None and now.row['file'] == key:
+                self._sync_action_bar(now)
+            if self.only_new_check.isChecked():
+                self._show_set(self._current_set)
             show_toast(self, f"{name(row['set'])}, {row['count']} 个点", title='已导入', tone='success')

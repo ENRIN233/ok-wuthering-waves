@@ -1,8 +1,9 @@
 """Bind target selectors to one task without changing the framework's form class."""
 from types import SimpleNamespace
 
-from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QVBoxLayout
+from PySide6.QtWidgets import QApplication
 
+from ok.ui.qt.kit.dialogs import Dialog
 from ok.ui.qt.tasks.config_editors import ConfigEditor
 
 
@@ -19,17 +20,13 @@ def install_editor(task, key, title, factory, fields, *, global_only=False, edit
                 edit(config)
                 return
             draft = dict(config)
-            dialog = QDialog(QApplication.activeWindow())
-            dialog.setWindowTitle(title)
+            parent = QApplication.activeWindow()
+            dialog = Dialog(parent, title, width=560)
             try:
-                layout = QVBoxLayout(dialog)
                 form = SimpleNamespace(config=draft, config_description=task.config_description)
                 editor = factory(form, key, draft.get(key))
-                layout.addWidget(editor)
-                buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-                buttons.accepted.connect(dialog.accept)
-                buttons.rejected.connect(dialog.reject)
-                layout.addWidget(buttons)
+                if editor is not None:
+                    dialog.body.addWidget(editor)
                 if dialog.exec():
                     for field in fields:
                         if field in draft:

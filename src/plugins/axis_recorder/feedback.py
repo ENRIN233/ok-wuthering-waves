@@ -248,7 +248,21 @@ def frames_line(info):
     return f'{media}({stored})'
 
 
-def _add(zf, src, arcname, pause):
+class _CountingWriter:
+    def __init__(self, out, on_write):
+        self._out = out
+        self._on_write = on_write
+
+    def write(self, data):
+        n = self._out.write(data)
+        self._on_write(len(data))
+        return n
+
+    def flush(self):
+        return self._out.flush()
+
+
+def _add(zf, src, arcname, pause, on_chunk=None):
     entry = zipfile.ZipInfo.from_file(src, arcname)
     entry.compress_type = zipfile.ZIP_STORED if src.endswith(STORED_SUFFIXES) else zipfile.ZIP_DEFLATED
     with open(src, 'rb') as f, zf.open(entry, 'w') as out:
@@ -257,16 +271,19 @@ def _add(zf, src, arcname, pause):
             if not chunk:
                 break
             out.write(chunk)
+            if on_chunk is not None:
+                on_chunk(len(chunk))
             pause()
 
 
-def _add_standard(zf, run_path, pause):
+def _add_standard(zf, run_path, pause, on_chunk=None):
     """整局画面压回标清再进包: 先写 .media(zip 同时只能开一个写入), 索引最后写。"""
     media_path, index_path = media_paths(run_path)
     entry = zipfile.ZipInfo('axis_runs/' + os.path.basename(media_path), time.localtime(_mtime(media_path))[:6])
     entry.compress_type = zipfile.ZIP_STORED
     with zf.open(entry, 'w', force_zip64=True) as out:
-        index = standard_media(run_path, out, pause=pause)
+        target = _CountingWriter(out, on_chunk) if on_chunk is not None else out
+        index = standard_media(run_path, target, pause=pause)
     zf.writestr('axis_runs/' + os.path.basename(index_path), index, compress_type=zipfile.ZIP_DEFLATED)
 
 
@@ -307,9 +324,19 @@ def _mtime(path):
 
 
 def build_feedback(plan, note='', with_exports=True, lap_slot=None, log_path=None, busy=None, with_video=False,
-                   frames_mode=FRAMES_KEEP):
+                   frames_mode=FRAMES_KEEP, on_progress=None):
     """打成 <记录目录>/feedback/<这局>_反馈.zip, 返回路径。busy() 为真(轴开打了)时每写一块歇一下。
-    frames_mode: FRAMES_KEEP 整局画面原样带 / FRAMES_STANDARD 压回标清 / FRAMES_NONE 不带。"""
+    frames_mode: FRAMES_KEEP 整局画面原样带 / FRAMES_STANDARD 压回标清 / FRAMES_NONE 不带。
+    on_progress: 可选回调 on_progress(stage, done, total)。"""
+    def _report(stage, done, total):
+        if on_progress is None:
+            return
+        try:
+            on_progress(stage, int(done), int(total))
+        except Exception:
+            pass
+
+    _report('准备日志与摘要', 0, 1)
     run = RunData(plan.run_path)
     header = run.header
     wall0 = float(header.get('wall') or _mtime(plan.run_path) - run.duration)
@@ -340,28 +367,72 @@ def build_feedback(plan, note='', with_exports=True, lap_slot=None, log_path=Non
         if busy is not None and busy():
             time.sleep(BUSY_PAUSE)
 
+    frame_files = media_paths(plan.run_path) if plan.frames else ()
+    base_files = [src for src in [plan.run_path] + plan.media
+                  if not (src in frame_files and frames_mode != FRAMES_KEEP)]
+    export_files = [
+        (export, name, os.path.join(export, name))
+        for export in exports
+        for name in sorted(os.listdir(export))
+    ]
+    std_est = plan.frames_bytes if frames_mode == FRAMES_STANDARD else 0
+    video_src = plan.video if info['video'] else None
+    total_bytes = max(
+        1,
+        sum(_size(src) for src in base_files)
+        + std_est
+        + sum(_size(src) for _, _, src in export_files)
+        + (_size(video_src) if video_src else 0),
+    )
+    done_bytes = 0
+
+    def emit(stage, done=None):
+        cur = done_bytes if done is None else done
+        _report(stage, max(0, min(total_bytes, cur)), total_bytes)
+
+    def make_chunk_cb(stage):
+        def _cb(n):
+            nonlocal done_bytes
+            done_bytes += n
+            emit(stage)
+        return _cb
+
     folder = os.path.join(plan.out_dir, FEEDBACK_DIR)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f'{plan.name[:-6]}_反馈.zip')
     part = path + '.part'
     try:
         with zipfile.ZipFile(part, 'w', zipfile.ZIP_DEFLATED) as zf:
+            emit('打包记录')
             zf.writestr(SUMMARY_NAME, summary_text(info, run, lap_slot))
             zf.writestr('feedback.json', json.dumps(info, ensure_ascii=False, indent=1))
             zf.writestr(LOG_NAME, ''.join(log_lines))
-            frame_files = media_paths(plan.run_path) if plan.frames else ()
-            for src in [plan.run_path] + plan.media:
-                if src in frame_files and frames_mode != FRAMES_KEEP:
-                    continue
-                _add(zf, src, 'axis_runs/' + os.path.basename(src), pause)
+            on_base = make_chunk_cb('打包记录')
+            for src in base_files:
+                _add(zf, src, 'axis_runs/' + os.path.basename(src), pause, on_chunk=on_base)
             if frames_mode == FRAMES_STANDARD:
-                _add_standard(zf, plan.run_path, pause)
-            for export in exports:
-                for name in sorted(os.listdir(export)):
-                    _add(zf, os.path.join(export, name), f'axis_runs/{EXPORT_DIR}/{os.path.basename(export)}/{name}',
-                         pause)
-            if info['video']:
-                _add(zf, plan.video, f"{VIDEO_DIR}/{info['video']['name']}", pause)
+                base_done = done_bytes
+                std_written = 0
+
+                def on_std(n):
+                    nonlocal std_written
+                    std_written += n
+                    emit('压缩标清画面', base_done + min(std_est, std_written))
+
+                emit('压缩标清画面', base_done)
+                _add_standard(zf, plan.run_path, pause, on_chunk=on_std)
+                done_bytes = base_done + std_est
+                emit('压缩标清画面', done_bytes)
+            if export_files:
+                on_export = make_chunk_cb('打包导出原图')
+                emit('打包导出原图')
+                for export, name, src in export_files:
+                    _add(zf, src, f'axis_runs/{EXPORT_DIR}/{os.path.basename(export)}/{name}',
+                         pause, on_chunk=on_export)
+            if video_src:
+                on_video = make_chunk_cb('打包录屏')
+                emit('打包录屏')
+                _add(zf, video_src, f"{VIDEO_DIR}/{info['video']['name']}", pause, on_chunk=on_video)
         os.replace(part, path)
     except BaseException:
         try:
@@ -370,6 +441,7 @@ def build_feedback(plan, note='', with_exports=True, lap_slot=None, log_path=Non
             pass
         raise
     _prune(folder)
+    emit('完成', total_bytes)
     return path
 
 

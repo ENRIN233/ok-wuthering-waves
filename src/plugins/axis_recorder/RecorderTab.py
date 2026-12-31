@@ -10,21 +10,23 @@ import subprocess
 import threading
 import time
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, \
+from PySide6.QtCore import QAbstractListModel, QAbstractTableModel, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, \
     QSortFilterProxyModel, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QImage, QKeySequence, QLinearGradient, QPainter, \
     QPainterPath, QPen, QShortcut
-from PySide6.QtWidgets import QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView, QMenu, QSizePolicy, QSplitter, \
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView, QListView, QMenu, \
+    QProgressBar, QSizePolicy, QSplitter, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionViewItem, \
     QTableWidgetItem, QToolButton, QToolTip, QVBoxLayout, QWidget
 
-from .diagnostics import analyze_run, compare_runs, format_diagnostics
+from .diagnostics import _is_f_break_event, analyze_run, compare_runs, format_diagnostics
 from .feedback import (FEEDBACK_DIR, FRAMES_KEEP, FRAMES_NONE, FRAMES_STANDARD, FeedbackPlan, build_feedback,
                        import_feedback)
 from .gamelog import capture as capture_game_log, game_log_path, game_text, is_minor
 from .media import EXPORT_DIR, LOW_WIDTH, MediaIndex, clear_exports, export_usage
 from .recorder import HOLDER_ATTR, default_out_dir
 from .runs import (HUD_HIDDEN, LOG_LEVELS, READ_KINDS, RunData, Span, char_label, describe, detail_lines, headline,
-                   import_root, list_imported_runs, list_runs, source_text, video_clock, video_pending)
+                   import_root, lap_line, list_imported_runs, list_runs, source_text, video_clock, video_offset,
+                   video_pending)
 from .screenrec import load_video_info, video_info_path
 
 # coco-ww 用宿主自带的控件库(ok.ui.qt.kit): 按钮、下拉框、文字用它的类, 其余原生控件靠
@@ -35,15 +37,18 @@ from PySide6.QtWidgets import QCheckBox as CheckBox, QLineEdit as SearchLineEdit
 
 from ok.ui.qt.kit.buttons import Button as PushButton
 from ok.ui.qt.kit.cards import Card
+from ok.ui.qt.kit.components import SearchInput
 from ok.ui.qt.kit.dialogs import Dialog as KitDialog, confirm
 from ok.ui.qt.kit.feedback import Pill, show_toast
 from ok.ui.qt.kit.icons import icon as kit_icon
 from ok.ui.qt.kit.inputs import ComboBox
 from ok.ui.qt.kit.labels import Label as BodyLabel
-from ok.ui.qt.kit.motion import AnimatedStackedWidget, _RegionCrossfadeOverlay
+from ok.ui.qt.kit.motion import AnimatedStackedWidget, CollapsiblePane, _RegionCrossfadeOverlay
+from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
 from ok.ui.qt.kit.spring import SPRING_MICRO, SPRING_SNAPPY, Spring, should_skip_motion
+from ok.ui.qt.kit.surface import install_scroll_edge
 from ok.ui.qt.kit.tabs import TabStrip
-from ok.ui.qt.kit.theme import MONO_FONT_FAMILY, rgba, theme
+from ok.ui.qt.kit.theme import FONT_FAMILY, MONO_FONT_FAMILY, contrast_ratio, rgba, theme
 
 # 下面几个名字是 qfluentwidgets 才有的, 留成 None 让旧的分支判断照常走原生那一路
 FluentIcon = SegmentedWidget = MessageBoxBase = SubtitleLabel = None
@@ -64,6 +69,8 @@ REFRESH_TICKS = 6
 SLOT_COLORS = ['#4C8DF6', '#F28C38', '#3DB37A', '#B05CD6']
 HIDDEN_COLOR = '#8A8A8A'
 KEY_COLORS = {'E': '#20A4A4', 'R': '#E04848', 'Q': '#8E5BD8', 'F': '#D4A017', 'T': '#6B8E23'}
+KEY_COLORS_LIGHT = {'E': '#0F766E', 'R': '#B91C1C', 'Q': '#6D28D9', 'F': '#855800', 'T': '#4D7C0F'}
+KEY_COLORS_DARK = {'E': '#2DD4BF', 'R': '#F87171', 'Q': '#C084FC', 'F': '#FACC15', 'T': '#A3E635'}
 LEVEL_COLORS = {30: '#E69A28', 40: '#E04848', 50: '#E04848'}
 # 「游戏」泳道: 怪和没认出号位的人用灰, 没放出来的招用红
 GAME_COLOR = '#7A8088'
@@ -76,6 +83,136 @@ SLOW_COLOR = '#E8871E'
 DRAG_EDGE = 16
 DRAG_SCROLL = 40
 
+_UNSET = object()
+_ROLE_TONE = Qt.UserRole + 1
+_ROLE_META = Qt.UserRole + 2
+_INK_DARK = QColor('#101014')
+_INK_LIGHT = QColor('#FFFFFF')
+_STAGE_DIM = '#A6A6B3'
+_OVERLAY_WORST_BG = QColor('#36363B')  # rgba(16,16,22,214) 叠在纯白帧上的最浅底色
+_MONO_FAMILIES = [part.strip().strip('"\'') for part in MONO_FONT_FAMILY.split(',') if part.strip()]
+_MONO_HTML = MONO_FONT_FAMILY.replace('"', "'")
+_TNUM_TAG = QFont.Tag('tnum') if hasattr(QFont, 'Tag') else None
+
+SIDEBAR_DEFAULT_W = 244
+SIDEBAR_MIN_W = 220
+SIDEBAR_MAX_W = 320
+SIDEBAR_AUTO_COLLAPSE_W = 1040
+INSPECTOR_DEFAULT_W = 340
+INSPECTOR_MIN_W = 260
+INSPECTOR_MAX_W = 480
+SWITCH_SLOW_ISSUE_S = 1.0
+ANOMALY_WORDS = ('异常', '报错', '崩溃', '超时', '失败', '中断', 'error', 'fail', 'timeout', 'exception', 'crash')
+DIAG_F_CLUSTER_CAP = 30
+DIAG_ALERT_CAP = 60
+DIAG_REJECT_CAP = 30
+EVENT_CATEGORIES = (
+    ('all', '全部'),
+    ('switch', '切人'),
+    ('key', '按键'),
+    ('game', '游戏'),
+    ('warn', 'WARN+'),
+    ('rej', '没放出'),
+)
+
+
+def _ink_on(bg: QColor) -> QColor:
+    """在深色(#101014)与纯白(#FFFFFF)中挑对比度更高的一方。"""
+    return _INK_DARK if contrast_ratio(bg, _INK_DARK) >= contrast_ratio(bg, _INK_LIGHT) else _INK_LIGHT
+
+
+def _readable_on(color: QColor, bg: QColor, minimum: float = 4.5) -> QColor:
+    """保持色相，按底色明暗微调亮度直到相对 bg 达到 minimum 对比度。"""
+    c = QColor(color)
+    if contrast_ratio(c, bg) >= minimum:
+        return c
+    h, s, l, a = c.getHslF()
+    bg_l = 0.2126 * bg.redF() + 0.7152 * bg.greenF() + 0.0722 * bg.blueF()
+    step = 0.03 if bg_l < 0.5 else -0.03
+    for _ in range(32):
+        l = max(0.0, min(1.0, l + step))
+        c = QColor.fromHslF(h, s, l, a)
+        if contrast_ratio(c, bg) >= minimum:
+            return c
+    return _ink_on(bg)
+
+
+def _enable_tnum(font: QFont) -> QFont:
+    if _TNUM_TAG is not None and hasattr(font, 'setFeature'):
+        font.setFeature(_TNUM_TAG, 1)
+    return font
+
+
+def _make_mono_font(base_font: QFont, point_size: float = None, *, bold: bool = False) -> QFont:
+    font = QFont(base_font)
+    if _MONO_FAMILIES and hasattr(font, 'setFamilies'):
+        font.setFamilies(_MONO_FAMILIES)
+    elif _MONO_FAMILIES:
+        font.setFamily(_MONO_FAMILIES[0])
+    if point_size is not None:
+        font.setPointSizeF(point_size)
+    if bold:
+        font.setBold(True)
+    return _enable_tnum(font)
+
+
+def _summary_tail(run, lap_slot=None):
+    """摘要条胶囊右侧的补充信息(总时长与结束原因已独立展示为胶囊)。"""
+    parts = []
+    if run.header.get('note'):
+        parts.append(f"备注: {run.header['note']}")
+    if run.feedback is not None:
+        note = ' / '.join(line.strip() for line in str(run.feedback.get('note') or '').splitlines() if line.strip())
+        parts.append(f'反馈: {note}' if note else '导入的反馈包(没写哪里不对)')
+    if video_offset(run) is not None:
+        parts.append(f"录屏 {run.video['offset']:+.2f}s({run.video.get('method')})")
+    elif run.video is not None or video_pending(run):
+        parts.append('录屏对时中' if run.video is None else f"录屏 {run.video.get('method')}")
+    lap = lap_line(run, lap_slot)
+    if lap:
+        parts.append(lap)
+    if run.bad_lines:
+        parts.append(f'有 {run.bad_lines} 行读不出来(可能是程序中途退出)')
+    return '  ·  '.join(parts)
+
+
+class _ClickPill(Pill):
+    """可点击的紧凑胶囊按钮(保留与 Pill 完全一致的视觉和 AA 配色)。"""
+    clicked = Signal()
+
+    def __init__(self, text: str = '', tone: str = 'neutral', parent=None, *, tabular: bool = False):
+        super().__init__(text, tone, parent, tabular=tabular)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+            self.clicked.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
+class _DrawerPane(CollapsiblePane):
+    """包装底部抽屉的快照展开容器: 支持外部指定偏好高度, 展开后放开给 QSplitter 手动拖动。"""
+
+    def __init__(self, content: QWidget, *, expanded: bool = False, parent=None):
+        self._preferred_h = 260
+        super().__init__(content, expanded=expanded, use_snapshot=True, parent=parent)
+
+    def set_preferred_height(self, height: int):
+        self._preferred_h = max(160, int(height))
+
+    def _measure_content_height(self) -> int:
+        return max(160, int(self._preferred_h))
+
 
 def _add_item(box, text, data):
     # Fluent 的 ComboBox.addItem 第二个参数是图标
@@ -85,17 +222,783 @@ def _add_item(box, text, data):
         box.addItem(text, data)
 
 
-def _lap_item(text, t=None, slow=False):
+def _lap_item(text, t=None, slow=False, *, mono_font=None, tone=None):
     item = QTableWidgetItem(text)
     item.setTextAlignment(Qt.AlignCenter)
     if t is not None:
         item.setData(Qt.UserRole, t)
-    if slow:
-        item.setForeground(QBrush(theme.color('warning')))
+    if mono_font is not None:
+        font = QFont(mono_font)
+        if slow:
+            font.setBold(True)
+        item.setFont(font)
+    elif slow:
         font = item.font()
         font.setBold(True)
         item.setFont(font)
+    resolved_tone = tone or ('warning' if slow else None)
+    if resolved_tone:
+        item.setData(_ROLE_TONE, resolved_tone)
+        item.setForeground(QBrush(theme.color(resolved_tone)))
     return item
+
+
+def _retheme_table(table):
+    for r in range(table.rowCount()):
+        for c in range(table.columnCount()):
+            item = table.item(r, c)
+            if item is None:
+                continue
+            tone = item.data(_ROLE_TONE)
+            if tone:
+                item.setForeground(QBrush(theme.color(tone)))
+
+
+def _format_run_when(name):
+    stamp = str(name or '')[:15]
+    if len(stamp) >= 15 and stamp[8] == '_':
+        return f'{stamp[4:6]}-{stamp[6:8]} {stamp[9:11]}:{stamp[11:13]}:{stamp[13:15]}'
+    return stamp
+
+
+def _is_reason_anomaly(reason, note=''):
+    text = f'{reason or ""} {note or ""}'.lower()
+    return any(word in text for word in ANOMALY_WORDS)
+
+
+def _compact_tab_strip(strip, *, height=26, pad_x=8):
+    for key in strip.keys():
+        item = strip.item(key)
+        item.setFixedHeight(height)
+        if item.layout() is not None:
+            item.layout().setContentsMargins(pad_x, 0, pad_x, 0)
+            item.layout().setSpacing(5)
+
+
+def _f_break_clusters(run, switches=None):
+    if run is None:
+        return []
+    f_events = [e for e in run.events if e.get('e') == 'in' and _is_f_break_event(e)]
+    if not f_events:
+        return []
+    groups = []
+    cur = [f_events[0]['t'], f_events[0]['t'], 1]
+    for e in f_events[1:]:
+        t = e['t']
+        if t - cur[1] <= 0.45:
+            cur[1] = t
+            cur[2] += 1
+        else:
+            groups.append(cur)
+            cur = [t, t, 1]
+    groups.append(cur)
+    sw_items = (switches or {}).get('items') or []
+    sw_windows = [(s['t'] - 0.15, s['t1'] + 0.25) for s in sw_items]
+    return [
+        {
+            't0': a,
+            't1': b,
+            'count': cnt,
+            'dur': max(0.12, (b - a) + 0.12),
+            'in_switch': any(a <= w1 and b >= w0 for w0, w1 in sw_windows),
+        }
+        for a, b, cnt in groups
+    ]
+
+
+class RunListModel(QAbstractListModel):
+    """左侧记录列表虚拟化模型: 只持有轻量摘要元数据字典。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._items = []
+
+    def set_items(self, items):
+        self.beginResetModel()
+        self._items = list(items)
+        self.endResetModel()
+
+    def update_flags(self, path, *, alert_count=0, errors=0, slow=False, bad_lines=0):
+        for row, item in enumerate(self._items):
+            if item['path'] == path:
+                anomaly = bool(item['base_anomaly'] or alert_count > 0 or errors > 0 or bad_lines > 0)
+                if (item['alert_count'] == alert_count and item['errors'] == errors
+                        and item['slow'] == slow and item['anomaly'] == anomaly
+                        and item['bad_lines'] == bad_lines):
+                    return
+                item['alert_count'] = int(alert_count)
+                item['errors'] = int(errors)
+                item['slow'] = bool(slow)
+                item['bad_lines'] = int(bad_lines)
+                item['anomaly'] = anomaly
+                idx = self.index(row, 0)
+                self.dataChanged.emit(idx, idx, [Qt.DisplayRole, Qt.ToolTipRole, _ROLE_META])
+                return
+
+    def row_for_path(self, path):
+        for row, item in enumerate(self._items):
+            if item['path'] == path:
+                return row
+        return -1
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self._items)
+
+    def data(self, index, role=Qt.DisplayRole):
+        if not index.isValid() or not 0 <= index.row() < len(self._items):
+            return None
+        item = self._items[index.row()]
+        if role == Qt.DisplayRole:
+            return f"{item['when']} {item['team_text']}"
+        if role == Qt.UserRole:
+            return item['path']
+        if role == _ROLE_META:
+            return item
+        if role == Qt.ToolTipRole:
+            lines = [
+                f"{item['when']}  ·  {item['dur_text']}",
+                f"队伍: {item['team_text']}",
+                f"结束: {item['reason'] or '进行中'}",
+            ]
+            if item['note']:
+                lines.append(f"备注: {item['note']}")
+            tags = []
+            if item['imported']:
+                tags.append('导入')
+            if item['manual']:
+                tags.append('手打')
+            if item['alert_count']:
+                tags.append(f"告警 {item['alert_count']}")
+            if item['slow']:
+                tags.append('含慢圈')
+            if tags:
+                lines.append('标签: ' + ' · '.join(tags))
+            return '\n'.join(lines)
+        return None
+
+
+class RunFilterProxyModel(QSortFilterProxyModel):
+    """按「全部 / 异常 / 导入」与搜索关键词过滤记录侧栏。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._mode = 'all'
+        self._query = ''
+
+    def set_mode(self, mode):
+        mode = mode or 'all'
+        if mode != self._mode:
+            self._mode = mode
+            self.invalidateFilter()
+
+    def set_query(self, text):
+        q = str(text or '').strip().lower()
+        if q != self._query:
+            self._query = q
+            self.invalidateFilter()
+
+    def filterAcceptsRow(self, source_row, source_parent):
+        model = self.sourceModel()
+        if model is None:
+            return True
+        idx = model.index(source_row, 0, source_parent)
+        item = model.data(idx, _ROLE_META)
+        if not item:
+            return True
+        if self._mode == 'anomaly' and not (item['anomaly'] or item['slow'] or item['alert_count'] > 0):
+            return False
+        if self._mode == 'imported' and not item['imported']:
+            return False
+        if self._query:
+            blob = item['search_blob']
+            for token in self._query.split():
+                if token not in blob:
+                    return False
+        return True
+
+
+class RunCardDelegate(QStyledItemDelegate):
+    """两行卡片委托: 等宽时间 + 右对齐时长 / 队伍 + 微徽标(⚠/慢/导入/手打)。"""
+
+    ROW_H = 54
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._font_cache = None
+
+    def _fonts(self, base_font):
+        base_pt = base_font.pointSizeF() if base_font.pointSizeF() > 0 else 9.0
+        key = (base_font.family(), round(base_pt, 1))
+        if self._font_cache is None or self._font_cache[0] != key:
+            mono_sm = _make_mono_font(base_font, max(7.5, base_pt * 0.86))
+            dur_font = _make_mono_font(base_font, max(8.0, base_pt * 0.90), bold=True)
+            team_font = QFont(base_font)
+            team_font.setWeight(QFont.Weight.Medium)
+            team_sel = QFont(base_font)
+            team_sel.setWeight(QFont.Weight.DemiBold)
+            badge_font = QFont(base_font)
+            badge_font.setPointSizeF(max(7.0, base_pt * 0.78))
+            badge_font.setWeight(QFont.Weight.DemiBold)
+            self._font_cache = (
+                key,
+                mono_sm, QFontMetrics(mono_sm),
+                dur_font, QFontMetrics(dur_font),
+                team_font, QFontMetrics(team_font),
+                team_sel, QFontMetrics(team_sel),
+                badge_font, QFontMetrics(badge_font),
+            )
+        return self._font_cache
+
+    def sizeHint(self, option, index):
+        return QSize(max(180, option.rect.width()), self.ROW_H)
+
+    def paint(self, painter, option, index):
+        item = index.data(_ROLE_META)
+        if not item:
+            return
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        dark = isDarkTheme()
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        card = QRectF(option.rect).adjusted(4.0, 2.0, -4.0, -2.0)
+
+        accent = theme.color('accent')
+        surface = theme.color('surface')
+        if selected:
+            fill = QColor(accent)
+            fill.setAlphaF(0.18 if dark else 0.13)
+            border = QColor(accent)
+            border.setAlphaF(0.45 if dark else 0.35)
+            painter.setBrush(fill)
+            painter.setPen(QPen(border, 1.0))
+            painter.drawRoundedRect(card, 8.0, 8.0)
+            bar = QRectF(card.left() + 3.0, card.top() + 9.0, 3.0, card.height() - 18.0)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(accent)
+            painter.drawRoundedRect(bar, 1.5, 1.5)
+        elif hovered:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(theme.color('control_hover'))
+            painter.drawRoundedRect(card, 8.0, 8.0)
+
+        (_, mono_sm, fm_mono, dur_font, fm_dur,
+         team_font, fm_team, team_sel, fm_team_sel,
+         badge_font, fm_badge) = self._fonts(option.font)
+
+        left_x = card.left() + (11.0 if selected else 9.0)
+        right_x = card.right() - 8.0
+        row1 = QRectF(left_x, card.top() + 6.0, max(20.0, right_x - left_x), 18.0)
+        row2_y = card.top() + 26.0
+        row2_h = 19.0
+
+        dur_text = item['dur_text']
+        dur_w = fm_dur.horizontalAdvance(dur_text) + 2.0
+        dur_rect = QRectF(right_x - dur_w, row1.top(), dur_w, row1.height())
+        when_rect = QRectF(row1.left(), row1.top(), max(20.0, dur_rect.left() - row1.left() - 6.0), row1.height())
+        painter.setFont(mono_sm)
+        when_color = _readable_on(accent, surface, 4.5) if selected else theme.color('text_secondary')
+        painter.setPen(when_color)
+        painter.drawText(when_rect, Qt.AlignVCenter | Qt.AlignLeft,
+                         fm_mono.elidedText(item['when'], Qt.ElideRight, int(when_rect.width())))
+        painter.setFont(dur_font)
+        painter.setPen(theme.color('text'))
+        painter.drawText(dur_rect, Qt.AlignVCenter | Qt.AlignRight, dur_text)
+
+        badges = []
+        if not item['finished']:
+            badges.append(('进行中', theme.color('success')))
+        if item['alert_count'] > 0 or item['errors'] > 0:
+            tone_col = theme.color('danger') if item['errors'] > 0 else theme.color('warning')
+            label = f"⚠{item['alert_count']}" if item['alert_count'] else '⚠'
+            badges.append((label, tone_col))
+        elif item['anomaly']:
+            badges.append(('⚠', theme.color('warning')))
+        if item['slow']:
+            badges.append(('慢', theme.color('warning')))
+        if item['imported']:
+            badges.append(('导入', accent))
+        if item['manual']:
+            badges.append(('手打', theme.color('text_secondary')))
+
+        badge_right = right_x
+        painter.setFont(badge_font)
+        for text, base_col in reversed(badges):
+            tw = fm_badge.horizontalAdvance(text) + 8.0
+            if badge_right - tw < left_x + 48.0:
+                break
+            brect = QRectF(badge_right - tw, row2_y + 1.5, tw, row2_h - 3.0)
+            bg = QColor(base_col)
+            bg.setAlpha(46 if dark else 30)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(bg)
+            painter.drawRoundedRect(brect, 4.0, 4.0)
+            painter.setPen(_readable_on(base_col, surface, 4.5))
+            painter.drawText(brect, Qt.AlignCenter, text)
+            badge_right -= tw + 4.0
+
+        team_rect = QRectF(left_x, row2_y, max(20.0, badge_right - left_x - 4.0), row2_h)
+        tf, tfm = (team_sel, fm_team_sel) if selected else (team_font, fm_team)
+        painter.setFont(tf)
+        painter.setPen(theme.color('text'))
+        painter.drawText(team_rect, Qt.AlignVCenter | Qt.AlignLeft,
+                         tfm.elidedText(item['team_text'], Qt.ElideRight, int(team_rect.width())))
+        painter.restore()
+
+
+class RunSidebar(Card):
+    """可折叠左侧记录侧栏: SearchInput + TabStrip 筛选 + 虚拟化 QListView 卡片列表。"""
+    runSelected = Signal(str)
+    collapseRequested = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName('runSidebar')
+        # 不把 Qt 硬 minimumWidth 锁在 220, 免得主窗口无法缩到 <1040px 触发自动折叠;
+        # 展开态最小宽度 220px 由 main_split 尺寸策略与拖动回调保证。
+        self.setMinimumWidth(0)
+        self.setMaximumWidth(SIDEBAR_MAX_W)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        self._syncing = False
+        self._selected_path = None
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(6)
+
+        head = QHBoxLayout()
+        head.setContentsMargins(4, 0, 0, 0)
+        head.setSpacing(6)
+        head.addWidget(BodyLabel('记录', role='subtitle'))
+        self.count_pill = Pill('0', 'neutral', tabular=True)
+        head.addWidget(self.count_pill)
+        head.addStretch(1)
+        self.collapse_btn = PushButton('', icon='chevron-left', variant='subtle', size='small')
+        self.collapse_btn.setToolTip('收起记录侧栏')
+        self.collapse_btn.clicked.connect(self.collapseRequested.emit)
+        head.addWidget(self.collapse_btn)
+        layout.addLayout(head)
+
+        self.search = SearchInput('搜队伍 / 备注 / 原因…', debounce_ms=80)
+        layout.addWidget(self.search)
+
+        self.filter_tabs = TabStrip('pill')
+        self.filter_tabs.add_tab('all', '全部')
+        self.filter_tabs.add_tab('anomaly', '异常')
+        self.filter_tabs.add_tab('imported', '导入')
+        _compact_tab_strip(self.filter_tabs, height=26, pad_x=10)
+        self.filter_tabs.set_current('all')
+        layout.addWidget(self.filter_tabs)
+
+        self.list_model = RunListModel(self)
+        self.proxy = RunFilterProxyModel(self)
+        self.proxy.setSourceModel(self.list_model)
+        self.delegate = RunCardDelegate(self)
+
+        self.run_list = QListView()
+        self.run_list.setObjectName('runSidebarList')
+        self.run_list.setModel(self.proxy)
+        self.run_list.setItemDelegate(self.delegate)
+        self.run_list.setUniformItemSizes(True)
+        self.run_list.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.run_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.run_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.run_list.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.run_list.setFrameShape(QFrame.Shape.NoFrame)
+        self.run_list.setMouseTracking(True)
+        self.run_list.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        install_scroll_edge(self.run_list)
+        layout.addWidget(self.run_list, 1)
+
+        self.empty_label = BodyLabel('没有匹配的记录', role='secondary')
+        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_label.setVisible(False)
+        layout.addWidget(self.empty_label)
+
+        self.search.query_changed.connect(self._on_query_changed)
+        self.filter_tabs.current_changed.connect(self._on_filter_changed)
+        self.run_list.clicked.connect(self._on_clicked)
+        self.run_list.selectionModel().currentChanged.connect(self._on_current_changed)
+
+    def minimumSizeHint(self):
+        return QSize(0, 120)
+
+    def _sync_empty(self):
+        shown = self.proxy.rowCount()
+        total = self.list_model.rowCount()
+        self.count_pill.setText(f'{shown}/{total}' if shown != total else str(total))
+        self.empty_label.setVisible(shown == 0)
+        self.run_list.setVisible(shown > 0)
+
+    def _on_query_changed(self, text):
+        self.proxy.set_query(text)
+        self._sync_empty()
+        self._restore_selection()
+
+    def _on_filter_changed(self, key):
+        self.proxy.set_mode(key)
+        self._sync_empty()
+        self._restore_selection()
+
+    def _on_clicked(self, index):
+        path = index.data(Qt.UserRole)
+        if path:
+            self._selected_path = path
+            self.runSelected.emit(path)
+
+    def _on_current_changed(self, current, _previous):
+        if self._syncing or not current.isValid():
+            return
+        path = current.data(Qt.UserRole)
+        if path and path != self._selected_path:
+            self._selected_path = path
+            self.runSelected.emit(path)
+
+    def set_items(self, items, selected_path=None):
+        self._syncing = True
+        try:
+            self.list_model.set_items(items)
+            if selected_path is not None:
+                self._selected_path = selected_path
+            self._sync_empty()
+            self._restore_selection()
+        finally:
+            self._syncing = False
+
+    def set_selected_path(self, path):
+        self._selected_path = path
+        self._restore_selection()
+
+    def _restore_selection(self):
+        was_syncing = self._syncing
+        self._syncing = True
+        try:
+            sel = self.run_list.selectionModel()
+            if not self._selected_path:
+                sel.clearSelection()
+                return
+            srow = self.list_model.row_for_path(self._selected_path)
+            if srow < 0:
+                sel.clearSelection()
+                return
+            pidx = self.proxy.mapFromSource(self.list_model.index(srow, 0))
+            if pidx.isValid():
+                self.run_list.setCurrentIndex(pidx)
+                self.run_list.scrollTo(pidx, QAbstractItemView.ScrollHint.EnsureVisible)
+            else:
+                sel.clearSelection()
+        finally:
+            self._syncing = was_syncing
+
+    def update_flags(self, path, **kwargs):
+        self.list_model.update_flags(path, **kwargs)
+        self._sync_empty()
+
+
+class _DiagJumpRow(QFrame):
+    """诊断标签页里可点击直跳的时间点行。"""
+    jumped = Signal(float)
+
+    def __init__(self, t, title, detail='', *, badge='', tone='neutral', parent=None):
+        super().__init__(parent)
+        self._t = float(t)
+        self.setObjectName('diagJumpRow')
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(8, 5, 8, 5)
+        outer.setSpacing(2)
+        top = QHBoxLayout()
+        top.setSpacing(6)
+        t_lbl = BodyLabel(f'{self._t:.2f}s', role='mono')
+        t_lbl.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        top.addWidget(t_lbl)
+        name_lbl = BodyLabel(title)
+        name_lbl.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        name_lbl.setToolTip(f'{title}\n{detail}' if detail else title)
+        top.addWidget(name_lbl, 1)
+        if badge:
+            top.addWidget(Pill(badge, tone, tabular=True))
+        outer.addLayout(top)
+        if detail:
+            det_lbl = BodyLabel(_short(detail, 76), role='caption')
+            det_lbl.setWordWrap(True)
+            outer.addWidget(det_lbl)
+        self.setToolTip(f'点击跳转到 {self._t:.2f}s' + (f'\n{title}' if title else '') + (f'\n{detail}' if detail else ''))
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.jumped.emit(self._t)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+            self.jumped.emit(self._t)
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
+class EventFilterProxyModel(QSortFilterProxyModel):
+    """事件表复合过滤: 快捷分类芯片 + 关键字搜索。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._category = 'all'
+        self._query = ''
+
+    def set_category(self, category):
+        category = category or 'all'
+        if category != self._category:
+            self._category = category
+            self.invalidateFilter()
+
+    def set_query(self, text):
+        q = str(text or '').strip().lower()
+        if q != self._query:
+            self._query = q
+            self.invalidateFilter()
+
+    def setFilterFixedString(self, pattern):
+        self.set_query(pattern)
+
+    @staticmethod
+    def _matches_category(category, event):
+        if category == 'all':
+            return True
+        etype = event.get('e')
+        if category == 'switch':
+            return (etype == 'field'
+                    or (etype == 'g' and event.get('k') == 'swap')
+                    or (etype == 'in' and event.get('a') in ('key', 'kd') and str(event.get('k', '')) in ('1', '2', '3', '4')))
+        if category == 'key':
+            return etype == 'in'
+        if category == 'game':
+            return etype == 'g'
+        if category == 'warn':
+            return etype == 'log' and (event.get('l') or 0) >= 30
+        if category == 'rej':
+            return etype == 'g' and event.get('k') == 'rej'
+        return True
+
+    def filterAcceptsRow(self, source_row, source_parent):
+        model = self.sourceModel()
+        if model is None:
+            return True
+        if 0 <= source_row < len(model.events):
+            if not self._matches_category(self._category, model.events[source_row]):
+                return False
+        if self._query and 0 <= source_row < len(model.rows):
+            row = model.rows[source_row]
+            blob = f'{row[0]:.3f} {row[1]} {row[2]} {row[3]} {row[4]}'.lower()
+            if self._query not in blob:
+                return False
+        return True
+
+
+class LapCompareChart(QWidget):
+    """两局对比页轻量自绘 A/B 圈速对比柱图(纯 CPU QPainter, 随主题自适应色)。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._items = []  # [(label, val_a_or_none, val_b_or_none, tip)]
+        self._title = ''
+        self._summary = ''
+        self._empty_msg = '选择基准局(A)后在此展示圈速对比柱图'
+        self._hit_boxes = []
+        self._font_cache = None
+        self.setFixedHeight(124)
+        self.setMouseTracking(True)
+
+    def clear_data(self, message=''):
+        self._items = []
+        self._title = ''
+        self._summary = ''
+        self._empty_msg = message or '暂无可对比的圈速数据'
+        self._hit_boxes = []
+        self.update()
+
+    def set_data(self, laps_a, laps_b, *, fallback_items=None):
+        durs_a = [d for _, d in (laps_a or ())]
+        durs_b = [d for _, d in (laps_b or ())]
+        items = []
+        if durs_a or durs_b:
+            count = min(12, max(len(durs_a), len(durs_b)))
+            for i in range(count):
+                va = durs_a[i] if i < len(durs_a) else None
+                vb = durs_b[i] if i < len(durs_b) else None
+                diff_txt = f' · 差值 {vb - va:+.2f}s' if va is not None and vb is not None else ''
+                tip = (f'第 {i + 1} 圈\n'
+                       f'基准(A): {"-" if va is None else f"{va:.2f}s"}\n'
+                       f'当前(B): {"-" if vb is None else f"{vb:.2f}s"}{diff_txt}')
+                items.append((f'#{i + 1}', va, vb, tip))
+            avg_a = sum(durs_a) / len(durs_a) if durs_a else None
+            avg_b = sum(durs_b) / len(durs_b) if durs_b else None
+            self._title = '圈速 A/B 对比(s)'
+            if avg_a is not None and avg_b is not None:
+                self._summary = f'均速 {avg_a:.2f}s → {avg_b:.2f}s ({avg_b - avg_a:+.2f}s)'
+            elif avg_b is not None:
+                self._summary = f'当前均速 {avg_b:.2f}s'
+            elif avg_a is not None:
+                self._summary = f'基准均速 {avg_a:.2f}s'
+            else:
+                self._summary = ''
+        elif fallback_items:
+            items = list(fallback_items)
+            self._title = '耗时 A/B 对比(s) · 暂无完整分圈'
+            self._summary = ''
+        else:
+            self.clear_data('这两局暂无可对比的圈速数据')
+            return
+        self._items = items
+        self._empty_msg = ''
+        self._hit_boxes = []
+        self.update()
+
+    def _fonts(self):
+        base = self.font()
+        pt = base.pointSizeF() if base.pointSizeF() > 0 else 9.0
+        key = (base.family(), round(pt, 1))
+        if self._font_cache is None or self._font_cache[0] != key:
+            lbl = QFont(base)
+            lbl.setPointSizeF(max(7.5, pt * 0.85))
+            lbl_b = QFont(lbl)
+            lbl_b.setWeight(QFont.Weight.DemiBold)
+            mono = _make_mono_font(base, max(7.0, pt * 0.80))
+            self._font_cache = (key, lbl, lbl_b, mono, QFontMetrics(lbl), QFontMetrics(mono))
+        return self._font_cache
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (event.Type.FontChange, event.Type.DevicePixelRatioChange):
+            self._font_cache = None
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        dark = isDarkTheme()
+        surface = theme.color('surface')
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        painter.setBrush(surface)
+        painter.setPen(QPen(theme.color('border'), 1.0))
+        painter.drawRoundedRect(rect, 8.0, 8.0)
+
+        _, lbl, lbl_b, mono, fm_lbl, fm_mono = self._fonts()
+        if not self._items:
+            painter.setFont(lbl)
+            painter.setPen(theme.color('text_tertiary'))
+            painter.drawText(rect, Qt.AlignCenter, self._empty_msg)
+            self._hit_boxes = []
+            return
+
+        pad_l, pad_r, pad_t, pad_b = 44.0, 12.0, 26.0, 20.0
+        # 顶栏图例与均速摘要
+        painter.setFont(lbl_b)
+        painter.setPen(theme.color('text'))
+        painter.drawText(QRectF(12.0, 4.0, 220.0, 18.0), Qt.AlignVCenter | Qt.AlignLeft, self._title)
+
+        col_a = QColor(theme.color('text_tertiary'))
+        col_a.setAlpha(175 if dark else 150)
+        col_ok = theme.color('success')
+        col_warn = theme.color('warning')
+        col_accent = theme.color('accent')
+
+        legend_right = self.width() - 12.0
+        painter.setFont(mono)
+        if self._summary:
+            sw = fm_mono.horizontalAdvance(self._summary) + 6.0
+            painter.setPen(theme.color('text_secondary'))
+            painter.drawText(QRectF(legend_right - sw, 4.0, sw, 18.0), Qt.AlignVCenter | Qt.AlignRight, self._summary)
+            legend_right -= sw + 12.0
+        painter.setFont(lbl)
+        for text, swatch in reversed((('基准 A', col_a), ('当前 B', col_accent))):
+            tw = fm_lbl.horizontalAdvance(text) + 14.0
+            if legend_right - tw > 220.0:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(swatch)
+                painter.drawRoundedRect(QRectF(legend_right - tw, 9.0, 8.0, 8.0), 2.0, 2.0)
+                painter.setPen(theme.color('text_secondary'))
+                painter.drawText(QRectF(legend_right - tw + 11.0, 4.0, tw - 11.0, 18.0),
+                                 Qt.AlignVCenter | Qt.AlignLeft, text)
+                legend_right -= tw + 10.0
+
+        plot = QRectF(pad_l, pad_t, max(40.0, self.width() - pad_l - pad_r), max(30.0, self.height() - pad_t - pad_b))
+        vals = [v for _, va, vb, _ in self._items for v in (va, vb) if v is not None and v >= 0]
+        max_v = max(vals) if vals else 1.0
+        if max_v <= 0:
+            max_v = 1.0
+        max_v *= 1.18  # 留出顶部差值文字空间
+
+        grid_pen = QPen(theme.color('border'), 1.0, Qt.PenStyle.DashLine)
+        painter.setFont(mono)
+        for frac in (0.0, 0.5, 1.0):
+            y = plot.bottom() - frac * plot.height()
+            painter.setPen(QPen(theme.color('border_strong'), 1.0) if frac == 0.0 else grid_pen)
+            painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y))
+            tick_v = max_v * frac
+            painter.setPen(theme.color('text_tertiary'))
+            painter.drawText(QRectF(4.0, y - 7.0, pad_l - 8.0, 14.0),
+                             Qt.AlignVCenter | Qt.AlignRight, f'{tick_v:.1f}' if tick_v < 100 else f'{tick_v:.0f}')
+
+        n = len(self._items)
+        group_w = plot.width() / n
+        pair_gap = 2.0
+        bar_w = max(5.0, min(22.0, (group_w - 14.0 - pair_gap) / 2.0))
+        hit_boxes = []
+        for i, (label, va, vb, tip) in enumerate(self._items):
+            cx = plot.left() + (i + 0.5) * group_w
+            pair_w = bar_w * 2.0 + pair_gap
+            x_a = cx - pair_w / 2.0
+            x_b = x_a + bar_w + pair_gap
+            top_y = plot.bottom()
+            if va is not None:
+                ha = max(2.0, (va / max_v) * plot.height())
+                ra = QRectF(x_a, plot.bottom() - ha, bar_w, ha)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(col_a)
+                painter.drawRoundedRect(ra, min(3.0, bar_w / 2.0), min(3.0, bar_w / 2.0))
+                top_y = min(top_y, ra.top())
+            if vb is not None:
+                hb = max(2.0, (vb / max_v) * plot.height())
+                rb = QRectF(x_b, plot.bottom() - hb, bar_w, hb)
+                if va is not None and abs(vb - va) > 1e-4:
+                    bar_col = col_ok if vb < va else col_warn
+                else:
+                    bar_col = col_accent
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(bar_col)
+                painter.drawRoundedRect(rb, min(3.0, bar_w / 2.0), min(3.0, bar_w / 2.0))
+                top_y = min(top_y, rb.top())
+
+            if va is not None and vb is not None:
+                diff = vb - va
+                diff_txt = f'{diff:+.2f}' if abs(diff) >= 0.005 else '0.00'
+                ink_base = col_ok if diff < -0.005 else (col_warn if diff > 0.005 else theme.color('text_secondary'))
+                painter.setPen(_readable_on(ink_base, surface, 4.5))
+            else:
+                val = vb if vb is not None else va
+                diff_txt = f'{val:.1f}' if val is not None else '-'
+                painter.setPen(theme.color('text_secondary'))
+            tw = max(group_w - 2.0, fm_mono.horizontalAdvance(diff_txt) + 2.0)
+            painter.setFont(mono)
+            painter.drawText(QRectF(cx - tw / 2.0, max(pad_t - 4.0, top_y - 14.0), tw, 13.0),
+                             Qt.AlignCenter, diff_txt)
+            painter.setFont(lbl)
+            painter.setPen(theme.color('text_secondary'))
+            painter.drawText(QRectF(plot.left() + i * group_w, plot.bottom() + 2.0, group_w, 16.0),
+                             Qt.AlignCenter, label)
+            hit_boxes.append((QRectF(plot.left() + i * group_w, plot.top(), group_w, plot.height() + 18.0), tip))
+        self._hit_boxes = hit_boxes
+
+    def mouseMoveEvent(self, event):
+        pos = event.position()
+        for rect, tip in self._hit_boxes:
+            if rect.contains(pos):
+                QToolTip.showText(event.globalPosition().toPoint(), tip, self)
+                return
+        QToolTip.hideText()
 
 
 class Lane:
@@ -151,12 +1054,16 @@ class TimelineCanvas(QWidget):
         self._zoom_anchor_offset = 0.0
         self._zoom_spring = Spring(60.0, SPRING_SNAPPY, on_update=self._on_zoom_step, owner=self)
         self.cursor_t = None
+        self._hover_t = None
         self.dark = False
         self.full = False
         self.label_w = COMPACT_LABEL_W
         self._label_rows = {}
         self._dragging = False
         self._drag_moved = False
+        self._font_cache = None
+        self._mono_cache = None
+        self._pen_cache = None
         self.setMouseTracking(True)
         scroll_area.horizontalScrollBar().valueChanged.connect(self.update)
         scroll_area.verticalScrollBar().valueChanged.connect(self.update)
@@ -165,8 +1072,11 @@ class TimelineCanvas(QWidget):
     # ---------- 数据 ----------
 
     def set_run(self, run):
+        self._zoom_spring.stop()
+        self._target_pps = self.pps
         self.run = run
         self.cursor_t = None
+        self._hover_t = None
         self.lanes = self._build_lanes(run) if run is not None else []
         self._resize()
         self.update()
@@ -176,6 +1086,8 @@ class TimelineCanvas(QWidget):
         """切换「全部泳道」; 看的时间段和红线不变。"""
         if full == self.full:
             return
+        self._zoom_spring.stop()
+        self._target_pps = self.pps
         anchor = self.cursor_t
         self.full = full
         self.label_w = LABEL_W if full else COMPACT_LABEL_W
@@ -317,23 +1229,66 @@ class TimelineCanvas(QWidget):
             'off': theme.color('border_strong'),
         }
 
+    def _get_small_font(self):
+        if self._font_cache is None:
+            small = QFont(self.font())
+            small.setPointSizeF(max(7.0, small.pointSizeF() * 0.85))
+            self._font_cache = (small, QFontMetrics(small))
+        return self._font_cache
+
+    def _get_mono_font(self):
+        if self._mono_cache is None:
+            size = max(7.0, self.font().pointSizeF() * 0.85)
+            mono = _make_mono_font(self.font(), size)
+            self._mono_cache = (mono, QFontMetrics(mono))
+        return self._mono_cache
+
+    def _get_pens(self, colors, dark):
+        key = (dark, colors['grid'].rgb())
+        if self._pen_cache is None or self._pen_cache[0] != key:
+            halo = QColor('#F87171' if dark else '#E04848')
+            halo.setAlpha(45)
+            playhead = QColor('#F87171' if dark else '#E04848')
+            reject = QColor('#F87171' if dark else '#B91C1C')
+            self._pen_cache = (key, {
+                'grid': QPen(colors['grid'], 1),
+                'cursor_halo': QPen(halo, 5),
+                'cursor_line': QPen(playhead, 1.5),
+                'mark': QPen(QColor('#D4A017'), 2),
+                'reject': QPen(reject, 2),
+                'reject_color': reject,
+                'dash_dim': QPen(colors['dim'], 1, Qt.DashLine),
+                'skill_main': {},
+                'skill_sub': {},
+                'input': {},
+                'log': {},
+            })
+        return self._pen_cache[1]
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (event.Type.FontChange, event.Type.DevicePixelRatioChange):
+            self._font_cache = None
+            self._mono_cache = None
+            self._pen_cache = None
+
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         colors = self._colors()
+        dark = isDarkTheme()
+        pens = self._get_pens(colors, dark)
         rect = event.rect()
         painter.fillRect(rect, colors['bg'])
         if self.run is None:
             painter.setPen(colors['dim'])
             painter.drawText(self.rect(), Qt.AlignCenter, '还没有记录。开着「跑轴记录」打一局自动战斗, 打完点「刷新」。')
             return
-        small = QFont(self.font())
-        small.setPointSizeF(max(7.0, small.pointSizeF() * 0.85))
+        small, metrics = self._get_small_font()
         painter.setFont(small)
-        metrics = QFontMetrics(small)
         t_lo = max(0.0, self.t_at(rect.left()) - 0.5)
         t_hi = self.t_at(rect.right()) + 0.5
-        self._draw_grid(painter, colors, rect, t_lo, t_hi)
+        self._draw_grid(painter, pens, rect, t_lo, t_hi)
         self._label_rows = {}
         for lane in self.lanes:
             if lane.y > rect.bottom() or lane.y + lane.h < rect.top():
@@ -345,16 +1300,21 @@ class TimelineCanvas(QWidget):
             painter.drawRoundedRect(lane_rect, 4.0, 4.0)
             draw = getattr(self, '_draw_' + lane.kind)
             for item in self._visible(lane, t_lo, t_hi):
-                draw(painter, colors, metrics, lane, item)
+                draw(painter, colors, pens, metrics, lane, item)
+        if self._hover_t is not None and not self._dragging and self._hover_t != self.cursor_t:
+            hx = self.x_at(self._hover_t)
+            if hx >= self.label_w:
+                ghost = QColor(colors['dim'])
+                ghost.setAlpha(160)
+                painter.setPen(QPen(ghost, 1, Qt.DashLine))
+                painter.drawLine(QPointF(hx, rect.top()), QPointF(hx, rect.bottom()))
         if self.cursor_t is not None:
             x = self.x_at(self.cursor_t)
-            halo = QColor('#E04848')
-            halo.setAlpha(45)
-            painter.setPen(QPen(halo, 5))
+            painter.setPen(pens['cursor_halo'])
             painter.drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()))
-            painter.setPen(QPen(QColor('#F87171' if isDarkTheme() else '#E04848'), 1.5))
+            painter.setPen(pens['cursor_line'])
             painter.drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()))
-        self._draw_sticky(painter, colors, metrics, t_lo, t_hi)
+        self._draw_sticky(painter, colors, small, metrics, t_lo, t_hi)
 
     def _visible(self, lane, t_lo, t_hi):
         starts = lane.starts
@@ -373,9 +1333,9 @@ class TimelineCanvas(QWidget):
             if max(starts[i], _end(item)) >= t_lo:
                 yield item
 
-    def _draw_grid(self, painter, colors, rect, t_lo, t_hi):
+    def _draw_grid(self, painter, pens, rect, t_lo, t_hi):
         step = self._tick_step()
-        painter.setPen(QPen(colors['grid'], 1))
+        painter.setPen(pens['grid'])
         t = int(t_lo / step) * step
         while t <= t_hi:
             x = self.x_at(t)
@@ -399,8 +1359,9 @@ class TimelineCanvas(QWidget):
         painter.drawText(rect.adjusted(3, 0, -2, 0), Qt.AlignVCenter | Qt.AlignLeft,
                          metrics.elidedText(text, Qt.ElideRight, int(rect.width() - 5)))
 
-    def _draw_field(self, painter, colors, metrics, lane, span):
+    def _draw_field(self, painter, colors, pens, metrics, lane, span):
         color = QColor(HIDDEN_COLOR if span.value == HUD_HIDDEN else SLOT_COLORS[span.value % len(SLOT_COLORS)])
+        ink = _ink_on(color)
         rect = self._span_rect(lane, span.t0, span.t1)
         radius = min(3.5, rect.width() / 2)
         painter.setPen(Qt.NoPen)
@@ -418,14 +1379,13 @@ class TimelineCanvas(QWidget):
             seen = self._span_rect(lane, span.t0, span.seen)
             painter.setBrush(color)
             painter.drawRoundedRect(seen, min(3.5, seen.width() / 2), min(3.5, seen.width() / 2))
-            self._text_in(painter, QColor('#FFFFFF') if seen.width() >= 30 else colors['text'], metrics, rect,
-                          span.label)
+            self._text_in(painter, ink if seen.width() >= 30 else colors['text'], metrics, rect, span.label)
             return
         painter.setBrush(color)
         painter.drawRoundedRect(rect, radius, radius)
-        self._text_in(painter, QColor('#FFFFFF'), metrics, rect, span.label)
+        self._text_in(painter, ink, metrics, rect, span.label)
 
-    def _draw_perform(self, painter, colors, metrics, lane, span):
+    def _draw_perform(self, painter, colors, pens, metrics, lane, span):
         slot = span.event.get('i') if span.event else 0
         color = QColor(SLOT_COLORS[(slot or 0) % len(SLOT_COLORS)])
         color.setAlpha(115)
@@ -436,22 +1396,25 @@ class TimelineCanvas(QWidget):
         painter.drawRoundedRect(rect, radius, radius)
         self._text_in(painter, colors['text'], metrics, rect, span.label + (f' ({span.value})' if span.value else ''))
 
-    def _key_color(self, label):
+    def _key_color(self, label, colors=None):
+        lane_bg = (colors or self._colors())['lane']
         if label.startswith('切'):
             for slot, name in self.run.names.items():
                 if label == '切' + (name or ''):
-                    return QColor(SLOT_COLORS[slot % len(SLOT_COLORS)])
-        return QColor(KEY_COLORS.get(label.replace('按住', '').replace('(没松)', ''), '#7A8088'))
+                    return _readable_on(QColor(SLOT_COLORS[slot % len(SLOT_COLORS)]), lane_bg)
+        palette = KEY_COLORS_DARK if isDarkTheme() else KEY_COLORS_LIGHT
+        fallback = '#A4A9B9' if isDarkTheme() else '#525665'
+        return QColor(palette.get(label.replace('按住', '').replace('(没松)', ''), fallback))
 
-    def _draw_keys(self, painter, colors, metrics, lane, item):
-        self._draw_input(painter, colors, metrics, lane, item)
+    def _draw_keys(self, painter, colors, pens, metrics, lane, item):
+        self._draw_input(painter, colors, pens, metrics, lane, item)
 
-    def _draw_mouse(self, painter, colors, metrics, lane, item):
-        self._draw_input(painter, colors, metrics, lane, item)
+    def _draw_mouse(self, painter, colors, pens, metrics, lane, item):
+        self._draw_input(painter, colors, pens, metrics, lane, item)
 
-    def _draw_input(self, painter, colors, metrics, lane, item):
+    def _draw_input(self, painter, colors, pens, metrics, lane, item):
         if isinstance(item, Span):
-            color = self._key_color(item.label)
+            color = self._key_color(item.label, colors)
             color.setAlpha(95)
             rect = self._span_rect(lane, item.t0, item.t1)
             painter.setPen(Qt.NoPen)
@@ -459,7 +1422,7 @@ class TimelineCanvas(QWidget):
             painter.drawRoundedRect(rect, min(3.0, rect.width() / 2), min(3.0, rect.width() / 2))
             self._text_in(painter, colors['text'], metrics, rect, item.label)
             return
-        color = self._key_color(item.label)
+        color = self._key_color(item.label, colors)
         x = self.x_at(item.t)
         if item.count > 1:
             # 连按: 起止之间一条淡底, 标 ×N
@@ -469,7 +1432,11 @@ class TimelineCanvas(QWidget):
             painter.setPen(Qt.NoPen)
             painter.setBrush(band)
             painter.drawRoundedRect(brect, min(3.0, brect.width() / 2), min(3.0, brect.width() / 2))
-        painter.setPen(QPen(color, 2, Qt.SolidLine, Qt.RoundCap))
+        ckey = color.rgb()
+        pen = pens['input'].get(ckey)
+        if pen is None:
+            pen = pens['input'][ckey] = QPen(color, 2, Qt.SolidLine, Qt.RoundCap)
+        painter.setPen(pen)
         painter.drawLine(QPointF(x, lane.y + 3), QPointF(x, lane.y + lane.h - 3))
         if item.label != 'A' or item.count > 1:
             # 切人只写名字前几个字母, 免得压住紧跟着的 E/R; 全名在悬停提示里
@@ -491,17 +1458,17 @@ class TimelineCanvas(QWidget):
                 rows[row] = x + 3 + metrics.horizontalAdvance(text) + 4
                 return
 
-    def _draw_marks(self, painter, colors, metrics, lane, event):
+    def _draw_marks(self, painter, colors, pens, metrics, lane, event):
         x = self.x_at(event['t'])
-        painter.setPen(QPen(QColor('#D4A017'), 2))
+        painter.setPen(pens['mark'])
         painter.drawLine(QPointF(x, lane.y + 1), QPointF(x, lane.y + lane.h - 1))
         painter.setPen(colors['text'])
         painter.drawText(QPointF(x + 3, lane.y + lane.h - 5), str(event.get('name')))
 
-    def _read_color(self, event):
+    def _read_color(self, event, colors=None):
         kind, value = event.get('k'), event.get('v')
         if kind in ('find', 'feat'):
-            return QColor('#3DB37A') if event.get('ok') else QColor(self._colors()['off'])
+            return QColor('#3DB37A') if event.get('ok') else QColor((colors or self._colors())['off'])
         if not isinstance(value, (int, float)):
             return QColor('#7A8088')
         if kind == 'cd':
@@ -514,23 +1481,23 @@ class TimelineCanvas(QWidget):
         color.setAlpha(int(50 + 205 * max(0.0, min(1.0, value * 2))))
         return color
 
-    def _draw_read(self, painter, colors, metrics, lane, event):
+    def _draw_read(self, painter, colors, pens, metrics, lane, event):
         t0 = event['t']
         t1 = event.get('t2', t0)
         rect = self._span_rect(lane, t0, t1, min_w=3.0)
-        painter.fillRect(rect, self._read_color(event))
+        painter.fillRect(rect, self._read_color(event, colors))
 
-    def _draw_alerts(self, painter, colors, metrics, lane, event):
+    def _draw_alerts(self, painter, colors, pens, metrics, lane, event):
         if event.get('e') == 'mark':
-            self._draw_marks(painter, colors, metrics, lane, event)
+            self._draw_marks(painter, colors, pens, metrics, lane, event)
         else:
-            self._draw_logs(painter, colors, metrics, lane, event)
+            self._draw_logs(painter, colors, pens, metrics, lane, event)
 
     def _game_color(self, event):
         slot = self.run.game_slot(event)
         return QColor(SLOT_COLORS[slot % len(SLOT_COLORS)] if slot is not None and slot >= 0 else GAME_COLOR)
 
-    def _draw_game(self, painter, colors, metrics, lane, event):
+    def _draw_game(self, painter, colors, pens, metrics, lane, event):
         kind = event['k']
         x = self.x_at(event['t'])
         color = self._game_color(event)
@@ -546,18 +1513,23 @@ class TimelineCanvas(QWidget):
         if kind == 'skill':
             # 按键、预输入出的画满格, 连段和触发(变奏、延奏)画半格
             by_key = event.get('how') in ('in', 'cache')
-            painter.setPen(QPen(color, 2 if by_key else 1))
+            bucket = pens['skill_main'] if by_key else pens['skill_sub']
+            ckey = color.rgb()
+            pen = bucket.get(ckey)
+            if pen is None:
+                pen = bucket[ckey] = QPen(color, 2 if by_key else 1)
+            painter.setPen(pen)
             painter.drawLine(QPointF(x, lane.y + (3 if by_key else lane.h / 2)), QPointF(x, lane.y + lane.h - 1))
             if by_key and '普攻' not in name and '普通攻击' not in name:
                 self._lane_label(painter, colors, metrics, lane, x, name[:6])
         elif kind == 'rej':
-            red = QColor(REJECT_COLOR)
-            painter.setPen(QPen(red, 2))
+            rej_color = pens['reject_color']
+            painter.setPen(pens['reject'])
             painter.drawLine(QPointF(x - 3, lane.y + 3), QPointF(x + 3, lane.y + 9))
             painter.drawLine(QPointF(x + 3, lane.y + 3), QPointF(x - 3, lane.y + 9))
-            self._lane_label(painter, colors, metrics, lane, x, '没出' + name[:4], red)
+            self._lane_label(painter, colors, metrics, lane, x, '没出' + name[:4], rej_color)
         elif kind == 'con':
-            painter.setPen(color)
+            painter.setPen(_readable_on(color, colors['lane']))
             painter.drawText(QPointF(x - 5, lane.y + 12), '★')
         elif kind == 'swap':
             bottom = lane.y + lane.h - 1
@@ -566,22 +1538,83 @@ class TimelineCanvas(QWidget):
             painter.drawPolygon([QPointF(x - 4, bottom), QPointF(x + 4, bottom), QPointF(x, bottom - 6)])
             painter.setBrush(Qt.NoBrush)
         else:
-            painter.setPen(QPen(colors['dim'], 1, Qt.DashLine))
+            painter.setPen(pens['dash_dim'])
             painter.drawLine(QPointF(x, lane.y + 1), QPointF(x, lane.y + lane.h - 1))
             label = {'mon': str(event.get('s') or ''), 'dead': '倒下', 'brk': '破弱'}.get(kind, kind)
             self._lane_label(painter, colors, metrics, lane, x, label, colors['dim'])
 
-    def _draw_logs(self, painter, colors, metrics, lane, event):
+    def _draw_logs(self, painter, colors, pens, metrics, lane, event):
         x = self.x_at(event['t'])
-        color = QColor(LEVEL_COLORS.get(event.get('l'), colors['dim'].name()))
-        painter.setPen(QPen(color, 1))
+        level = event.get('l')
+        ckey = LEVEL_COLORS.get(level, colors['dim'].name())
+        pen = pens['log'].get(ckey)
+        if pen is None:
+            pen = pens['log'][ckey] = QPen(QColor(ckey), 1)
+        painter.setPen(pen)
         painter.drawLine(QPointF(x, lane.y + 3), QPointF(x, lane.y + lane.h - 3))
 
-    def _draw_sticky(self, painter, colors, metrics, t_lo, t_hi):
+    def _playhead_pill_rect(self, t, metrics=None):
+        if metrics is None:
+            _, metrics = self._get_mono_font()
+        hbar = self.scroll_area.horizontalScrollBar().value()
+        vbar = self.scroll_area.verticalScrollBar().value()
+        vw = self.scroll_area.viewport().width()
+        cx = self.x_at(t)
+        t_txt = f'{t:.3f}s'
+        tw = metrics.horizontalAdvance(t_txt) + 16
+        right_edge = hbar + vw - 4
+        left_edge = hbar + self.label_w + 2
+        px = cx + 7
+        if px + tw > right_edge and cx - 7 - tw >= left_edge:
+            px = cx - 7 - tw
+        elif px + tw > right_edge:
+            px = max(left_edge, right_edge - tw)
+        return t_txt, QRectF(px, vbar + 3, tw, 16)
+
+    def _hover_pill_rect(self, t, metrics=None):
+        if metrics is None:
+            _, metrics = self._get_mono_font()
+        hbar = self.scroll_area.horizontalScrollBar().value()
+        vbar = self.scroll_area.verticalScrollBar().value()
+        vw = self.scroll_area.viewport().width()
+        hx = self.x_at(t)
+        t_txt = f'{t:.2f}s'
+        tw = metrics.horizontalAdvance(t_txt) + 12
+        right_edge = hbar + vw - 4
+        left_edge = hbar + self.label_w + 2
+        px = hx + 6
+        if px + tw > right_edge and hx - 6 - tw >= left_edge:
+            px = hx - 6 - tw
+        elif px + tw > right_edge:
+            px = max(left_edge, right_edge - tw)
+        return t_txt, QRectF(px, vbar + 4, tw, 15)
+
+    def _hover_rect(self, t):
+        if t is None:
+            return None
+        vbar = self.scroll_area.verticalScrollBar().value()
+        hx = self.x_at(t)
+        _, pill = self._hover_pill_rect(t)
+        left = min(hx - 4, pill.left() - 2)
+        right = max(hx + 4, pill.right() + 2)
+        return QRect(int(left), vbar, int(right - left) + 2, self.scroll_area.viewport().height())
+
+    def _set_hover_t(self, t):
+        if t is not None and self._hover_t is not None and abs(t - self._hover_t) < 0.0005:
+            return
+        if t is None and self._hover_t is None:
+            return
+        old, self._hover_t = self._hover_t, t
+        for rect in (self._hover_rect(old), self._hover_rect(t)):
+            if rect is not None:
+                self.update(rect)
+
+    def _draw_sticky(self, painter, colors, small, metrics, t_lo, t_hi):
         hbar = self.scroll_area.horizontalScrollBar().value()
         vbar = self.scroll_area.verticalScrollBar().value()
         viewport = self.scroll_area.viewport()
         dark = isDarkTheme()
+        mono, mono_metrics = self._get_mono_font()
         # 左边的泳道名 + 右侧滚动渐变遮罩
         painter.fillRect(QRectF(hbar, vbar, self.label_w, viewport.height()), colors['header'])
         fade_x = hbar + self.label_w
@@ -589,6 +1622,7 @@ class TimelineCanvas(QWidget):
         hgrad.setColorAt(0.0, QColor(0, 0, 0, 48 if dark else 22))
         hgrad.setColorAt(1.0, QColor(0, 0, 0, 0))
         painter.fillRect(QRectF(fade_x, vbar + RULER_H, 8, viewport.height() - RULER_H), hgrad)
+        painter.setFont(small)
         for lane in self.lanes:
             if lane.y + lane.h < vbar + RULER_H or lane.y > vbar + viewport.height():
                 continue
@@ -604,6 +1638,7 @@ class TimelineCanvas(QWidget):
         painter.fillRect(QRectF(fade_x, vbar + RULER_H, viewport.width() - self.label_w, 6), vgrad)
         step = self._tick_step()
         t = int(t_lo / step) * step
+        painter.setFont(mono)
         painter.setPen(colors['dim'])
         while t <= t_hi:
             x = self.x_at(t)
@@ -626,15 +1661,31 @@ class TimelineCanvas(QWidget):
             cap.lineTo(cx - 5, vbar + 9)
             cap.closeSubpath()
             painter.drawPath(cap)
-            t_txt = f'{self.cursor_t:.3f}s'
-            tw = metrics.horizontalAdvance(t_txt) + 10
-            pill = QRectF(cx + 7, vbar + 3, tw, 16)
-            painter.setBrush(QColor(224, 72, 72, 38))
+            t_txt, pill = self._playhead_pill_rect(self.cursor_t, mono_metrics)
+            if dark:
+                pill_bg, pill_border, pill_ink = QColor(248, 113, 113, 52), QColor(248, 113, 113, 110), QColor('#FECACA')
+            else:
+                pill_bg, pill_border, pill_ink = QColor(220, 38, 38, 28), QColor(185, 28, 28, 100), QColor('#991B1B')
+            painter.setPen(QPen(pill_border, 1))
+            painter.setBrush(pill_bg)
             painter.drawRoundedRect(pill, 4, 4)
-            painter.setPen(playhead_color)
+            painter.setPen(pill_ink)
             painter.drawText(pill, Qt.AlignCenter, t_txt)
+        else:
+            pill = None
+        if self._hover_t is not None and not self._dragging and self.x_at(self._hover_t) >= hbar + self.label_w:
+            htxt, hpill = self._hover_pill_rect(self._hover_t, mono_metrics)
+            if pill is None or not hpill.intersects(pill.adjusted(-2, 0, 2, 0)):
+                hbg = QColor(colors['lane'])
+                hbg.setAlpha(235)
+                painter.setPen(QPen(colors['off'], 1))
+                painter.setBrush(hbg)
+                painter.drawRoundedRect(hpill, 4, 4)
+                painter.setPen(colors['text'])
+                painter.drawText(hpill, Qt.AlignCenter, htxt)
         painter.fillRect(QRectF(hbar, vbar, self.label_w, RULER_H), colors['header'])
         if self.label_w >= 150:
+            painter.setFont(small)
             painter.setPen(colors['dim'])
             painter.drawText(QRectF(hbar + 8, vbar, self.label_w - 12, RULER_H), Qt.AlignVCenter | Qt.AlignLeft,
                              'Ctrl+滚轮缩放  点或拖红线定位')
@@ -708,8 +1759,12 @@ class TimelineCanvas(QWidget):
         if t is None:
             return None
         vbar = self.scroll_area.verticalScrollBar().value()
-        # 竖线加顶上那个时间标签
-        return QRect(int(self.x_at(t)) - 4, vbar, 96, self.scroll_area.viewport().height())
+        cx = self.x_at(t)
+        _, pill = self._playhead_pill_rect(t)
+        left = min(cx - 8, pill.left() - 2)
+        right = max(cx + 8, pill.right() + 2)
+        # 竖线/光晕/三角游标与顶上动态宽(含右缘左翻)时间标签的并集
+        return QRect(int(left), vbar, int(right - left) + 2, self.scroll_area.viewport().height())
 
     def _move_cursor(self, t):
         # 拖的时候只重画新旧两条线附近, 不整片重画
@@ -736,17 +1791,27 @@ class TimelineCanvas(QWidget):
     def mouseMoveEvent(self, event):
         x = event.position().x()
         if self._dragging:
+            self._set_hover_t(None)
             if event.buttons() & Qt.LeftButton:
                 self._drag_moved = True
                 self._move_cursor(self._drag_t(x))
                 self.timeDragged.emit(self.cursor_t)
             return
+        hbar = self.scroll_area.horizontalScrollBar().value()
+        if self.run is not None and x >= hbar + self.label_w:
+            self._set_hover_t(max(0.0, min(self.run.duration, self.t_at(x))))
+        else:
+            self._set_hover_t(None)
         self.setCursor(Qt.SizeHorCursor if self._near_cursor(x) else Qt.ArrowCursor)
         lane, item = self._hit(event.position())
         if item is not None:
             QToolTip.showText(event.globalPosition().toPoint(), self._tooltip(lane, item), self)
         else:
             QToolTip.hideText()
+
+    def leaveEvent(self, event):
+        self._set_hover_t(None)
+        super().leaveEvent(event)
 
     def mousePressEvent(self, event):
         x = event.position().x()
@@ -755,9 +1820,10 @@ class TimelineCanvas(QWidget):
             return
         # 点哪儿红线到哪儿, 按住不放就能拖
         self._dragging, self._drag_moved = True, False
+        self._set_hover_t(None)
         self.setCursor(Qt.SizeHorCursor)
         QToolTip.hideText()
-        self._move_cursor(max(0.0, self.t_at(x)))
+        self._move_cursor(max(0.0, min(self.run.duration, self.t_at(x))))
         self.timeClicked.emit(self.cursor_t)
         _, item = self._hit(event.position())
         if isinstance(item, dict):
@@ -779,6 +1845,15 @@ class TimelineCanvas(QWidget):
             self.set_zoom(base_pps * factor, self.t_at(event.position().x()), animate=True)
             event.accept()
             return
+        if event.modifiers() & Qt.ShiftModifier:
+            delta = event.angleDelta().y() or event.angleDelta().x()
+            if not delta:
+                delta = event.pixelDelta().y() or event.pixelDelta().x()
+            if delta:
+                bar = self.scroll_area.horizontalScrollBar()
+                bar.setValue(int(bar.value() - delta * 0.8))
+                event.accept()
+                return
         super().wheelEvent(event)
 
 
@@ -850,6 +1925,7 @@ class FrameView(QWidget):
         self._minimap_drag = False
         self._clip_cache = (None, None)
         self._overlay_fonts = None
+        self._box_font_cache = None
         self._minimap_alpha = 0.0
         self._minimap_shown = False
         self._minimap_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_minimap_alpha, owner=self)
@@ -860,8 +1936,12 @@ class FrameView(QWidget):
     def sizeHint(self):
         return QSize(800, 450)
 
-    def set_frame(self, image, source_w=None, boxes=(), message=''):
+    def set_frame(self, image, source_w=None, boxes=(), message='', *, overlay=_UNSET, note=_UNSET):
         self.image, self.source_w, self.boxes, self.message = image, source_w, list(boxes), message
+        if overlay is not _UNSET:
+            self.overlay = overlay
+        if note is not _UNSET:
+            self.frame_note = note
         self._sync_minimap_target(snap=image is None or image.isNull())
         self._update_cursor()
         self.update()
@@ -1059,9 +2139,7 @@ class FrameView(QWidget):
             size = base.pointSizeF() if base.pointSizeF() > 0 else 9.0
             bold = QFont(base)
             bold.setBold(True)
-            mono = QFont('Consolas')
-            mono.setPointSizeF(size)
-            mono.setBold(True)
+            mono = _make_mono_font(base, size, bold=True)
             small = QFont(base)
             small.setPointSizeF(max(7.0, size * 0.9))
             self._overlay_fonts = (
@@ -1070,14 +2148,27 @@ class FrameView(QWidget):
             )
         return self._overlay_fonts
 
+    def _get_box_font(self):
+        if self._box_font_cache is None:
+            small = QFont(self.font())
+            small.setPointSizeF(max(7.0, small.pointSizeF() * 0.8))
+            self._box_font_cache = (small, QFontMetrics(small))
+        return self._box_font_cache
+
     def changeEvent(self, event):
         super().changeEvent(event)
         if event.type() in (event.Type.FontChange, event.Type.DevicePixelRatioChange):
             self._overlay_fonts = None
+            self._box_font_cache = None
 
     def _on_minimap_alpha(self, value: float):
-        self._minimap_alpha = max(0.0, min(1.0, float(value)))
-        self.update()
+        new_alpha = max(0.0, min(1.0, float(value)))
+        if new_alpha == self._minimap_alpha:
+            return
+        self._minimap_alpha = new_alpha
+        mini = self._minimap_box()
+        if mini is not None:
+            self.update(mini.adjusted(-4, -4, 4, 4).toAlignedRect())
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -1088,11 +2179,12 @@ class FrameView(QWidget):
         painter.fillRect(self.rect(), QColor(STAGE_BG))
         target = self.image_rect()
         if target is None:
-            cam = kit_icon('camera', 'text_tertiary').pixmap(QSize(32, 32), self.devicePixelRatioF())
+            # 影院舞台始终为深底(#0E0E12), 浅色主题下也不能用 text_tertiary(#63687A)
+            cam = kit_icon('camera', _STAGE_DIM).pixmap(QSize(32, 32), self.devicePixelRatioF())
             cx = (self.width() - 32) / 2
             cy = max(12.0, self.height() / 2 - 36)
             painter.drawPixmap(QPointF(cx, cy), cam)
-            painter.setPen(theme.color('text_tertiary'))
+            painter.setPen(QColor(_STAGE_DIM))
             painter.drawText(self.rect().adjusted(24, int(cy + 40), -24, 0),
                              Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap, self.message)
         else:
@@ -1189,7 +2281,7 @@ class FrameView(QWidget):
                                      title)
                     x += fb.horizontalAdvance(title) + 8
                 painter.setFont(mono)
-                painter.setPen(theme.color('accent'))
+                painter.setPen(_readable_on(theme.color('accent'), _OVERLAY_WORST_BG, 4.5))
                 painter.drawText(QRectF(x, y, fmono.horizontalAdvance(clock) + 4, h), Qt.AlignVCenter | Qt.AlignLeft,
                                  clock)
             elif kind == 'field':
@@ -1257,10 +2349,8 @@ class FrameView(QWidget):
 
     def _paint_boxes(self, painter, target):
         k = target.width() / self.source_w
-        small = QFont(self.font())
-        small.setPointSizeF(max(7.0, small.pointSizeF() * 0.8))
+        small, metrics = self._get_box_font()
         painter.setFont(small)
-        metrics = QFontMetrics(small)
         for (x, y, w, h), color, label in self.boxes:
             rect = QRectF(target.x() + x * k, target.y() + y * k, max(2.0, w * k), max(2.0, h * k))
             painter.setPen(QPen(QColor(color), 2))
@@ -1273,9 +2363,8 @@ class FrameView(QWidget):
                 if back.y() < max(0.0, target.y()):
                     back.moveTop(rect.bottom() + 1)
                 fill = QColor(color)
-                fill.setAlpha(200)
                 painter.fillRect(back, fill)
-                painter.setPen(QColor('#FFFFFF'))
+                painter.setPen(_ink_on(fill))
                 painter.drawText(back.adjusted(3, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, text)
 
 
@@ -1326,6 +2415,9 @@ class FramePanel(QWidget):
         self.index = -1
         self.t = 0.0
         self.boxed = []
+        self._boxed_starts = []
+        self._boxed_max_ends = []
+        self._zoom_style_key = None
         self.speed = DEFAULT_SPEED
         self._cache = collections.OrderedDict()
         layout = QVBoxLayout(self)
@@ -1354,10 +2446,10 @@ class FramePanel(QWidget):
         bar_holder = QFrame()
         bar_holder.setObjectName('stageBar')
         bar = QHBoxLayout(bar_holder)
-        bar.setContentsMargins(6, 4, 10, 4)
-        bar.setSpacing(4)
+        bar.setContentsMargins(5, 3, 8, 3)
+        bar.setSpacing(2)
         self.prev_event = PushButton('上一事件', icon='chevron-left', size='small')
-        self.prev_event.setToolTip('跳到上一个事件: 切人上场、按键、松开按住的键、打点')
+        self.prev_event.setToolTip('跳到上一个事件 ([): 切人上场、按键、松开按住的键、打点')
         self.prev_button = PushButton('', icon='chevron-left', size='small')
         self.prev_button.setToolTip('上一帧 (←)')
         self.play_button = PushButton('', icon='play', variant='primary', size='small')
@@ -1365,7 +2457,7 @@ class FramePanel(QWidget):
         self.next_button = PushButton('', icon='chevron-right', size='small')
         self.next_button.setToolTip('下一帧 (→)')
         self.next_event = PushButton('下一事件', icon='chevron-right', size='small')
-        self.next_event.setToolTip('跳到下一个事件: 切人上场、按键、松开按住的键、打点')
+        self.next_event.setToolTip('跳到下一个事件 (]): 切人上场、按键、松开按住的键、打点')
         self.prev_event.clicked.connect(lambda: self.eventStep.emit(-1))
         self.next_event.clicked.connect(lambda: self.eventStep.emit(1))
         self.prev_button.clicked.connect(lambda: self.step(-1))
@@ -1377,9 +2469,9 @@ class FramePanel(QWidget):
         sep1.setFrameShape(QFrame.VLine)
         sep1.setFixedHeight(18)
         sep1.setObjectName('stageDivider')
-        bar.addSpacing(4)
+        bar.addSpacing(2)
         bar.addWidget(sep1)
-        bar.addSpacing(4)
+        bar.addSpacing(2)
         self.speed_buttons = {}
         for speed in SPEEDS:
             button = PushButton(f'{speed:g}×', variant='subtle', size='small')
@@ -1391,9 +2483,9 @@ class FramePanel(QWidget):
         sep2.setFrameShape(QFrame.VLine)
         sep2.setFixedHeight(18)
         sep2.setObjectName('stageDivider')
-        bar.addSpacing(4)
+        bar.addSpacing(2)
         bar.addWidget(sep2)
-        bar.addSpacing(4)
+        bar.addSpacing(2)
         self.boxes_check = QToolButton()
         self.boxes_check.setObjectName('stageChip')
         self.boxes_check.setText('读屏框')
@@ -1411,7 +2503,7 @@ class FramePanel(QWidget):
         self.info_check.setToolTip('画面左上角叠第几圈、谁在场、这一段多久、按住什么')
         self.info_check.toggled.connect(self._toggle_info)
         bar.addWidget(self.boxes_check)
-        bar.addSpacing(8)
+        bar.addSpacing(4)
         bar.addWidget(self.info_check)
         bar.addStretch(1)
         self.frame_label = BodyLabel('', role='mono')
@@ -1444,16 +2536,30 @@ class FramePanel(QWidget):
         self.run, self.media = run, media
         self._cache.clear()
         self.boxed = []
+        self._boxed_starts = []
+        self._boxed_max_ends = []
         self.view.reset_zoom()
         if run is not None:
-            self.boxed = [e for e in run.events if e.get('e') in ('read', 'mark')
-                          and (isinstance(e.get('box'), list) or isinstance(e.get('rb'), list))]
-        self.show_time(0.0)
+            boxed = [e for e in run.events if e.get('e') in ('read', 'mark')
+                     and (isinstance(e.get('box'), list) or isinstance(e.get('rb'), list))]
+            boxed.sort(key=lambda e: e.get('t', 0))
+            self.boxed = boxed
+            self._boxed_starts = [e.get('t', 0) for e in boxed]
+            max_end = float('-inf')
+            max_ends = []
+            for e in boxed:
+                t0 = e.get('t', 0)
+                end = max(t0, e.get('t2', t0))
+                if end > max_end:
+                    max_end = end
+                max_ends.append(max_end)
+            self._boxed_max_ends = max_ends
+        self.show_time(0.0, overlay=None if run is None else _UNSET)
 
     def has_frames(self):
         return self.media is not None and bool(self.media.frames)
 
-    def show_time(self, t):
+    def show_time(self, t, *, overlay=_UNSET):
         self.t = t
         if not self.has_frames():
             self.index = -1
@@ -1462,11 +2568,10 @@ class FramePanel(QWidget):
                 message = ''
             else:
                 message = ('这局没存画面。「跑轴记录」设置里开着「整局存画面」打的局才有, 只留最近几局。')
-            self.view.frame_note = ''
-            self.view.set_frame(None, message=message)
+            self.view.set_frame(None, message=message, overlay=overlay, note='')
             self._update_zoom_label()
             return
-        self._show(self.media.frame_index(t), t)
+        self._show(self.media.frame_index(t), t, overlay=overlay)
 
     def step(self, delta):
         if not self.has_frames():
@@ -1484,6 +2589,9 @@ class FramePanel(QWidget):
             button.setEnabled(has)
         if not has:
             self.zoom_label.setText('')
+            if self._zoom_style_key is not None:
+                self._zoom_style_key = None
+                self.zoom_label.setStyleSheet('')
             return
         image = self.view.image
         text = f'{self.view.zoom * 100:.0f}% · {image.width()}×{image.height()}'
@@ -1496,9 +2604,13 @@ class FramePanel(QWidget):
                    '「跑轴记录」设置里把「整局画面清晰度」调高, 下一局起生效\n' + tip)
         self.zoom_label.setText(text)
         self.zoom_label.setToolTip(tip)
-        self.zoom_label.setStyleSheet(f"color: {theme.color('warning').name()};" if blurry else '')
+        warn_hex = theme.color('warning').name()
+        style_key = (blurry, warn_hex)
+        if style_key != self._zoom_style_key:
+            self._zoom_style_key = style_key
+            self.zoom_label.setStyleSheet(f'color: {warn_hex};' if blurry else '')
 
-    def _show(self, index, t):
+    def _show(self, index, t, *, overlay=_UNSET):
         frames = self.media.frames
         self.index = index
         entry = frames[index]
@@ -1512,12 +2624,12 @@ class FramePanel(QWidget):
         if gap > FRAME_GAP_NOTE and t - entry['t'] > FRAME_GAP_NOTE / 2:
             # 画面是轴自己取的帧: 定时连点、等演出这类不读屏的时候就没有, 别把旧帧当成那一刻
             note = f"这是 {entry['t']:.2f}s 的帧, 之后 {gap:.1f}s 轴没取画面(定时操作或等演出时不读屏)"
-        self.view.frame_note = note
         size = self.run.header.get('size') if self.run is not None else None
         source_w = size[0] if isinstance(size, list) and size else None
         image = self._image(entry)
         self.view.set_frame(image, source_w, self._boxes_at(t),
-                            message='' if image is not None else '这一帧读不出来(文件不完整)')
+                            message='' if image is not None else '这一帧读不出来(文件不完整)',
+                            overlay=overlay, note=note)
         self._update_zoom_label()
 
     def _image(self, entry):
@@ -1538,10 +2650,22 @@ class FramePanel(QWidget):
         return image
 
     def _boxes_at(self, t):
+        starts = self._boxed_starts
+        if not starts:
+            return []
+        lo_t, hi_t = t - BOX_WINDOW, t + BOX_WINDOW
+        max_ends = self._boxed_max_ends
+        hi = bisect.bisect_right(starts, hi_t) - 1
+        if hi < 0 or max_ends[hi] < lo_t:
+            return []
+        lo = hi
+        while lo > 0 and max_ends[lo - 1] >= lo_t:
+            lo -= 1
         boxes = []
-        for event in self.boxed:
-            t0 = event.get('t', 0)
-            if not t0 - BOX_WINDOW <= t <= event.get('t2', t0) + BOX_WINDOW:
+        for i in range(lo, hi + 1):
+            event = self.boxed[i]
+            t0 = starts[i]
+            if not lo_t <= t <= event.get('t2', t0) + BOX_WINDOW:
                 continue
             name, value = event.get('name'), event.get('v')
             box, found_box = event.get('box'), event.get('rb')
@@ -1558,6 +2682,8 @@ class FramePanel(QWidget):
                 label = ''
             if isinstance(found_box, list) and len(found_box) == 4:
                 boxes.append((found_box, BOX_COLORS['found'], label))
+            if len(boxes) >= 40:
+                break
         return boxes[:40]
 
 
@@ -1648,8 +2774,8 @@ class LapStrip(QWidget):
 
     def _get_small_font(self):
         if self._small_font_cache is None:
-            small = QFont(self.font())
-            small.setPointSizeF(max(7.0, small.pointSizeF() * 0.85))
+            size = max(7.0, self.font().pointSizeF() * 0.85)
+            small = _make_mono_font(self.font(), size)
             self._small_font_cache = (small, QFontMetrics(small))
         return self._small_font_cache
 
@@ -1696,7 +2822,10 @@ class LapStrip(QWidget):
                 color.setAlpha(155)
                 ink = theme.color('text')
             elif slow:
-                color, ink = QColor(248, 113, 113, 72), QColor('#FCA5A5' if dark else '#C2410C')
+                # 与 lap_table 统一使用橙色 warning 语义色, 浅/深模式均达 WCAG AA
+                warn = theme.color('warning')
+                color = QColor(232, 135, 30, 52 if dark else 42)
+                ink = warn
             elif text and text != '开场':
                 color, ink = theme.color('control_hover'), theme.color('text_secondary')
             else:
@@ -1706,7 +2835,7 @@ class LapStrip(QWidget):
             r = min(4.0, rect.width() / 2)
             painter.drawRoundedRect(rect, r, r)
             if slow and rect.height() > 6:
-                bar_col = QColor('#F87171' if dark else '#DC2626')
+                bar_col = QColor('#F6BE4F' if dark else '#C26A00')
                 painter.setBrush(bar_col)
                 painter.drawRoundedRect(QRectF(rect.x(), rect.y(), rect.width(), 2.0), 1.0, 1.0)
             if text and rect.width() >= 14:
@@ -1796,46 +2925,64 @@ def _short(text, limit):
 
 
 class NowPanel(Card):
-    """右边「此刻」: 光标这一刻读了哪些屏、前后 1.5 秒的日志和游戏里的事、接下来发生什么; 点读屏事件时下面显示读的那块原图。
+    """右边多标签检视器(此刻 / 诊断 / 原图):
+    - 此刻: 光标这一刻读了哪些屏、前后 1.5 秒日志和游戏里的事、接下来发生什么;
+    - 诊断: 可点击直跳的最慢切人 TOP 3、自动 F 聚集/明细、没放出招、WARN/ERROR 清单;
+    - 原图: 独立承载读屏原图对照(整数倍像素显示)。
     底下两个开关: 事件表(在下面展开事件表和分圈对比)、全部泳道(时间线画全读屏和日志)。"""
     drawerToggled = Signal(bool)
     lanesToggled = Signal(bool)
+    timeJumpRequested = Signal(float)
+    showWarnEventsRequested = Signal()
 
     def __init__(self):
         super().__init__()
         self.run = None
         self.media = None
+        self.diag = None
         self.moments = []
         self._moment_ts = []
         self._read_starts = []
         self._log_ts = []
         self.drawer_on = False
         self.lanes_on = False
+        self._inspector_keys = ('now', 'diag', 'crop')
+
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
+
         head = QHBoxLayout()
-        head.setContentsMargins(14, 12, 14, 6)
-        head.setSpacing(8)
-        head.addWidget(BodyLabel('此刻', role='subtitle'))
+        head.setContentsMargins(10, 8, 12, 4)
+        head.setSpacing(6)
+        self.inspector_tabs = TabStrip('pill')
+        self.inspector_tabs.add_tab('now', '此刻')
+        self.inspector_tabs.add_tab('diag', '诊断')
+        self.inspector_tabs.add_tab('crop', '原图')
+        _compact_tab_strip(self.inspector_tabs, height=26, pad_x=9)
+        self.inspector_tabs.set_current('now')
+        head.addWidget(self.inspector_tabs)
         head.addStretch(1)
         self.time_label = BodyLabel('', role='mono')
         head.addWidget(self.time_label)
         outer.addLayout(head)
 
-        scroll = ScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll.setStyleSheet('QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }')
-        from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
-        install_smooth_scroll(scroll)
-        body = QWidget()
-        layout = QVBoxLayout(body)
-        layout.setContentsMargins(12, 4, 12, 10)
-        layout.setSpacing(8)
+        self.inspector_stack = QStackedWidget()
+        self.inspector_tabs.current_changed.connect(
+            lambda key: self.inspector_stack.setCurrentIndex(self._inspector_keys.index(key))
+        )
+        outer.addWidget(self.inspector_stack, 1)
 
-        def make_card(title):
+        def make_scroll():
+            sc = ScrollArea()
+            sc.setWidgetResizable(True)
+            sc.setFrameShape(QFrame.NoFrame)
+            sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            sc.setStyleSheet('QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }')
+            install_smooth_scroll(sc)
+            return sc
+
+        def make_card(parent_layout, title):
             card = QFrame()
             card.setObjectName('nowSectionCard')
             cl = QVBoxLayout(card)
@@ -1843,7 +2990,7 @@ class NowPanel(Card):
             cl.setSpacing(4)
             lbl = BodyLabel(title, role='section')
             cl.addWidget(lbl)
-            layout.addWidget(card)
+            parent_layout.addWidget(card)
             return card, cl, lbl
 
         def text_label(parent_layout):
@@ -1854,32 +3001,60 @@ class NowPanel(Card):
             parent_layout.addWidget(label)
             return label
 
-        _, reads_cl, _ = make_card('读屏')
+        # Page 0: 此刻
+        now_scroll = make_scroll()
+        now_body = QWidget()
+        layout = QVBoxLayout(now_body)
+        layout.setContentsMargins(10, 4, 10, 10)
+        layout.setSpacing(8)
+
+        _, reads_cl, _ = make_card(layout, '读屏')
         self.reads_label = text_label(reads_cl)
         self.more_label = text_label(reads_cl)
         self.more_label.setWordWrap(False)
         self.more_label.linkActivated.connect(lambda _: self.set_lanes(True))
 
-        _, logs_cl, _ = make_card(f'前后 {NOW_LOG_WINDOW:g} 秒日志')
+        _, logs_cl, _ = make_card(layout, f'前后 {NOW_LOG_WINDOW:g} 秒日志')
         self.logs_label = text_label(logs_cl)
 
         # 游戏自己的日志: 没对上游戏日志的局整节不显示
-        self.game_card, game_cl, self.game_title = make_card('游戏里')
+        self.game_card, game_cl, self.game_title = make_card(layout, '游戏里')
         self.game_label = text_label(game_cl)
 
-        _, next_cl, _ = make_card('接下来')
+        _, next_cl, _ = make_card(layout, '接下来')
         self.next_label = text_label(next_cl)
+        layout.addStretch(1)
+        now_scroll.setWidget(now_body)
+        self.inspector_stack.addWidget(now_scroll)
 
-        self.crop_card, crop_cl, self.crop_title = make_card('读屏原图')
+        # Page 1: 诊断
+        diag_scroll = make_scroll()
+        self.diag_body = QWidget()
+        self.diag_layout = QVBoxLayout(self.diag_body)
+        self.diag_layout.setContentsMargins(10, 4, 10, 10)
+        self.diag_layout.setSpacing(8)
+        diag_scroll.setWidget(self.diag_body)
+        self.inspector_stack.addWidget(diag_scroll)
+
+        # Page 2: 原图
+        crop_scroll = make_scroll()
+        crop_body = QWidget()
+        crop_outer = QVBoxLayout(crop_body)
+        crop_outer.setContentsMargins(10, 4, 10, 10)
+        crop_outer.setSpacing(8)
+        self.crop_card, crop_cl, self.crop_title = make_card(crop_outer, '读屏原图对照')
         self.crop_view = CropView()
-        crop_cl.addWidget(self.crop_view)
+        self.crop_view.setMinimumHeight(180)
+        self.crop_view.setMaximumHeight(16777215)
+        self.crop_view.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        crop_cl.addWidget(self.crop_view, 1)
         self.crop_text = BodyLabel('', role='secondary')
         self.crop_text.setWordWrap(True)
         self.crop_text.setTextInteractionFlags(Qt.TextSelectableByMouse)
         crop_cl.addWidget(self.crop_text)
-        layout.addStretch(1)
-        scroll.setWidget(body)
-        outer.addWidget(scroll, 1)
+        crop_outer.addStretch(1)
+        crop_scroll.setWidget(crop_body)
+        self.inspector_stack.addWidget(crop_scroll)
 
         buttons = QHBoxLayout()
         buttons.setContentsMargins(12, 6, 12, 12)
@@ -1895,7 +3070,8 @@ class NowPanel(Card):
             buttons.addWidget(button)
         outer.addLayout(buttons)
         self._last_html = {}
-        self._clear_crop()
+        self._clear_crop('点时间线上的读屏或打点、或者事件表里的读屏行，在此对照原图（不缩）。')
+        self._rebuild_diag()
 
     def set_drawer(self, on):
         self.drawer_on = on
@@ -1907,8 +3083,9 @@ class NowPanel(Card):
         self.lanes_button.set_variant('tonal' if on else 'secondary')
         self.lanesToggled.emit(on)
 
-    def set_run(self, run, media, moments):
+    def set_run(self, run, media, moments, diag=None):
         self.run, self.media = run, media
+        self.diag = diag if diag is not None else (analyze_run(run) if run is not None else None)
         self.moments = moments
         self._moment_ts = [m[0] for m in moments]
         self._read_starts = [[e['t'] for e in row.events] for row in run.reads] if run is not None else []
@@ -1918,8 +3095,131 @@ class NowPanel(Card):
         if media is not None and media.crops:
             self._clear_crop('点时间线上的读屏或打点、或者事件表里的读屏行, 这里显示读的那块原图(不缩)。')
         else:
-            self._clear_crop()
+            self._clear_crop('这局没有读屏原图(未开启「存读屏那块原图」或没有读屏记录)。')
+        self._rebuild_diag()
         self.show_time(0.0)
+
+    def refresh_theme(self):
+        self._rebuild_diag()
+        self.crop_view.update()
+
+    def _clear_layout(self, layout):
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
+
+    def _rebuild_diag(self):
+        self._clear_layout(self.diag_layout)
+
+        def section(title, badge='', tone='neutral'):
+            card = QFrame()
+            card.setObjectName('nowSectionCard')
+            cl = QVBoxLayout(card)
+            cl.setContentsMargins(10, 8, 10, 8)
+            cl.setSpacing(5)
+            hdr = QHBoxLayout()
+            hdr.setSpacing(6)
+            hdr.addWidget(BodyLabel(title, role='section'))
+            hdr.addStretch(1)
+            if badge:
+                hdr.addWidget(Pill(badge, tone, tabular=True))
+            cl.addLayout(hdr)
+            self.diag_layout.addWidget(card)
+            return cl
+
+        if self.run is None:
+            empty = section('诊断')
+            hint = BodyLabel('选择一局记录后在此查看切人耗时、自动 F、没放出招与告警清单。', role='secondary')
+            hint.setWordWrap(True)
+            empty.addWidget(hint)
+            self.inspector_tabs.set_count('diag', None)
+            self.diag_layout.addStretch(1)
+            return
+
+        diag = self.diag or analyze_run(self.run)
+        sw = diag['switches']
+        slowest = sw['slowest']
+        sw_badge = f"{sw['count']}次 · 均{sw['avg_s']:.2f}s" if sw['count'] else ''
+        sw_cl = section('最慢切人 TOP 3', sw_badge, 'accent' if slowest else 'neutral')
+        if slowest:
+            for item in slowest:
+                dur = item['dur']
+                tone = 'danger' if dur >= 1.5 else ('warning' if dur >= 0.8 else 'accent')
+                title = f"{self.run.char_name(item['from'])} → {self.run.char_name(item['to'])}"
+                detail = f"按 {item['presses']} 下" + (f" · 扣演出 {item['hidden_s']:.2f}s" if item.get('hidden_s') else '')
+                row = _DiagJumpRow(item['t'], title, detail, badge=f'{dur:.2f}s', tone=tone)
+                row.jumped.connect(self.timeJumpRequested.emit)
+                sw_cl.addWidget(row)
+        else:
+            sw_cl.addWidget(BodyLabel('没有检测到切人记录。', role='secondary'))
+
+        fb = diag['f_break']
+        clusters = _f_break_clusters(self.run, sw)
+        fb_badge = f"{fb['count']}下 · {fb['total_s']:.2f}s" if fb['count'] else ''
+        fb_cl = section('自动 F 聚集 / 明细', fb_badge, 'warning' if fb['count'] else 'neutral')
+        if clusters:
+            if fb['switch_count']:
+                note = BodyLabel(f"其中切人期白按 {fb['switch_count']} 下（约 {fb['switch_s']:.2f}s）", role='caption')
+                note.setWordWrap(True)
+                fb_cl.addWidget(note)
+            for c in clusters[:DIAG_F_CLUSTER_CAP]:
+                detail = f"区间 {c['t0']:.2f}–{c['t1']:.2f}s · 约 {c['dur']:.2f}s"
+                badge = f"×{c['count']}" + (' 切人期' if c['in_switch'] else '')
+                row = _DiagJumpRow(c['t0'], '自动F (f_break)', detail, badge=badge,
+                                   tone='warning' if c['in_switch'] else 'neutral')
+                row.jumped.connect(self.timeJumpRequested.emit)
+                fb_cl.addWidget(row)
+            if len(clusters) > DIAG_F_CLUSTER_CAP:
+                fb_cl.addWidget(BodyLabel(f'仅显示前 {DIAG_F_CLUSTER_CAP} 组（共 {len(clusters)} 组）', role='caption'))
+        else:
+            fb_cl.addWidget(BodyLabel('没有自动 F 记录。', role='secondary'))
+
+        rejs = [e for e in self.run.game.events if e.get('k') == 'rej'] if self.run.game is not None else []
+        rej_cl = section('没放出招', str(len(rejs)) if rejs else '', 'danger' if rejs else 'neutral')
+        if self.run.game is None:
+            rej_cl.addWidget(BodyLabel('尚未对上游戏日志（可在右上角「⋯ → 对上游戏日志」读取）。', role='secondary'))
+        elif rejs:
+            for e in rejs[:DIAG_REJECT_CAP]:
+                who = self.run.game_name(e.get('w')) if e.get('w') is not None else '?'
+                title = f"{who} · {e.get('n') or '?'}"
+                detail = str(e.get('why') or '?')
+                if e.get('cur') and e.get('cur') != e.get('n'):
+                    detail += f"（正在 {e['cur']}）"
+                row = _DiagJumpRow(e['t'], title, detail, badge='没出', tone='danger')
+                row.jumped.connect(self.timeJumpRequested.emit)
+                rej_cl.addWidget(row)
+            if len(rejs) > DIAG_REJECT_CAP:
+                rej_cl.addWidget(BodyLabel(f'仅显示前 {DIAG_REJECT_CAP} 条（共 {len(rejs)} 条）', role='caption'))
+        else:
+            rej_cl.addWidget(BodyLabel('没有没放出的招。', role='secondary'))
+
+        alerts = sorted((e for e in self.run.logs if (e.get('l') or 0) >= 30), key=lambda e: e.get('t', 0))
+        has_err = any((e.get('l') or 0) >= 40 for e in alerts)
+        al_cl = section('WARN / ERROR 清单', str(len(alerts)) if alerts else '',
+                        'danger' if has_err else ('warning' if alerts else 'neutral'))
+        if alerts:
+            for e in alerts[:DIAG_ALERT_CAP]:
+                lvl = e.get('l') or 0
+                is_err = lvl >= 40
+                tag = LOG_LEVELS.get(lvl, str(lvl))
+                row = _DiagJumpRow(e['t'], _short(e.get('m', ''), 48), badge=tag,
+                                   tone='danger' if is_err else 'warning')
+                row.jumped.connect(self.timeJumpRequested.emit)
+                al_cl.addWidget(row)
+            if len(alerts) > DIAG_ALERT_CAP:
+                more_btn = PushButton(f'查看全部 {len(alerts)} 条 WARN/ERROR', variant='subtle', size='small')
+                more_btn.clicked.connect(self.showWarnEventsRequested.emit)
+                al_cl.addWidget(more_btn)
+        else:
+            al_cl.addWidget(BodyLabel('没有 WARN / ERROR 日志。', role='secondary'))
+
+        issue_count = len(rejs) + len(alerts) + sum(1 for s in slowest if s['dur'] >= SWITCH_SLOW_ISSUE_S)
+        self.inspector_tabs.set_count('diag', issue_count if issue_count > 0 else None)
+        self.diag_layout.addStretch(1)
 
     def _set_label_text(self, label, key, text):
         if self._last_html.get(key) != text:
@@ -1964,10 +3264,10 @@ class NowPanel(Card):
                 value = (f'<span style="color:{ok}">认到</span>' if event.get('ok')
                          else f'<span style="color:{warn}">没认到</span>')
             else:
-                value = html.escape(_num_text(event.get('v')))
+                value = f'<span style="font-family:{_MONO_HTML};">{html.escape(_num_text(event.get("v")))}</span>'
             length = event.get('t2', event['t']) - event['t']
             if length >= 0.3:
-                value += f' <span style="color:{dim}">· {length:.1f}s</span>'
+                value += f' <span style="color:{dim}; font-family:{_MONO_HTML};">· {length:.1f}s</span>'
             rows.append(f'<tr><td>{name}</td><td align="right">{value}</td></tr>')
         if rows:
             self._set_label_text(self.reads_label, 'reads', '<table width="100%" cellspacing="0" cellpadding="1">' + ''.join(rows) + '</table>')
@@ -2000,7 +3300,7 @@ class NowPanel(Card):
             level = event.get('l') or 0
             tag = f'<b style="color:{warn}">{LOG_LEVELS.get(level, level)}</b> ' if level >= 30 else ''
             times = f' <span style="color:{dim}">×{count}</span>' if count > 1 else ''
-            rows.append(f'<tr><td style="color:{dim}">{event["t"]:.2f}&nbsp;</td>'
+            rows.append(f'<tr><td style="color:{dim}; font-family:{_MONO_HTML};">{event["t"]:.2f}&nbsp;</td>'
                         f"<td>{tag}{html.escape(_short(event.get('m', ''), 70))}{times}</td></tr>")
         self._set_label_text(self.logs_label, 'logs',
                              '<table cellspacing="0" cellpadding="1">' + ''.join(rows) + '</table>' if rows else
@@ -2028,7 +3328,7 @@ class NowPanel(Card):
                 text = f'<span style="color:{warn}">{text}</span>'
             elif event['t'] > t:
                 text = f'<span style="color:{dim}">{text}</span>'
-            rows.append(f'<tr><td style="color:{dim}">{event["t"]:.2f}&nbsp;</td>'
+            rows.append(f'<tr><td style="color:{dim}; font-family:{_MONO_HTML};">{event["t"]:.2f}&nbsp;</td>'
                         f'<td><span style="color:{dot}">●</span> {text}</td></tr>')
         if rows:
             self._set_label_text(self.game_label, 'game', head + '<table cellspacing="0" cellpadding="1">' + ''.join(rows) + '</table>')
@@ -2039,7 +3339,7 @@ class NowPanel(Card):
         dim = self._colors()[0]
         i = bisect.bisect_right(self._moment_ts, t + 0.0005)
         upcoming = self.moments[i:i + NOW_NEXT]
-        rows = [f'<tr><td style="color:{dim}">{mt:.2f}&nbsp;</td><td>{text}</td></tr>' for mt, text in upcoming]
+        rows = [f'<tr><td style="color:{dim}; font-family:{_MONO_HTML};">{mt:.2f}&nbsp;</td><td>{text}</td></tr>' for mt, text in upcoming]
         self._set_label_text(self.next_label, 'next',
                              '<table cellspacing="0" cellpadding="1">' + ''.join(rows) + '</table>' if rows else
                              f'<span style="color:{dim}">后面没有了</span>')
@@ -2049,10 +3349,10 @@ class NowPanel(Card):
         self.crop_view.setVisible(False)
         self.crop_text.setText(text)
         self.crop_text.setVisible(bool(text))
-        self.crop_title.setVisible(bool(text))
-        self.crop_card.setVisible(bool(text))
+        self.crop_title.setVisible(True)
+        self.crop_card.setVisible(True)
 
-    def show_event(self, event):
+    def show_event(self, event, *, switch_tab=True):
         if not isinstance(event, dict) or event.get('e') not in ('read', 'mark') or self.media is None:
             return
         entry, exact = self.media.crop_for(event)
@@ -2077,6 +3377,8 @@ class NowPanel(Card):
         self.crop_view.setVisible(True)
         self.crop_text.setText(text)
         self.crop_text.setVisible(True)
+        if switch_tab:
+            self.inspector_tabs.set_current('crop')
 
 
 class EventModel(QAbstractTableModel):
@@ -2088,6 +3390,11 @@ class EventModel(QAbstractTableModel):
         self.rows = []
         self.events = []
         self.times = []
+        self._time_font = _make_mono_font(QApplication.font() if QApplication.instance() is not None else QFont())
+
+    def set_base_font(self, base_font: QFont):
+        size = base_font.pointSizeF() if base_font.pointSizeF() > 0 else None
+        self._time_font = _make_mono_font(base_font, size)
 
     def set_run(self, run):
         self.beginResetModel()
@@ -2119,6 +3426,8 @@ class EventModel(QAbstractTableModel):
         if role == Qt.DisplayRole:
             value = row[index.column()]
             return f'{value:.3f}' if index.column() == 0 else value
+        if role == Qt.FontRole and index.column() == 0:
+            return self._time_font
         if role == Qt.ToolTipRole and index.column() >= 3:
             return row[index.column()]
         return None
@@ -2144,6 +3453,7 @@ class AxisRecorderTab(QWidget):
     底下「进度」: 整局分圈条 + 在场/按键/提醒三条时间线。读屏泳道和事件表收着, 点「全部泳道」「事件表」再展开。"""
     # 打包/解包线程做完发回界面线程: zip 路径(解包是那一局的路径), 出错时是异常
     packed = Signal(object)
+    packProgress = Signal(str, int, int)
     unpacked = Signal(object)
     # 手动对上游戏日志的线程做完: (那一局的路径, 写出的文件路径或异常)
     matched = Signal(object)
@@ -2164,9 +3474,11 @@ class AxisRecorderTab(QWidget):
         self.run = None
         self.media = None
         self.summaries = []
+        self._run_flags = {}
         self.lap_info = LapInfo()
         self.moments = []
         self._moment_times = []
+        self._issue_times = []
         self.t = 0.0
         self._listing = None
         self._packing = False
@@ -2180,18 +3492,34 @@ class AxisRecorderTab(QWidget):
         self._diag = None
         self._compare_cache = None
         self._compare_text = ''
+        prefs = self._prefs()
+        self._sidebar_manual_pref = prefs.get('_sidebar_collapsed') if isinstance(prefs.get('_sidebar_collapsed'), bool) else None
+        self._sidebar_user_expanded_narrow = False
+        self._sidebar_collapsed = bool(self._sidebar_manual_pref) if self._sidebar_manual_pref is not None else False
+        raw_sw = prefs.get('_sidebar_width', SIDEBAR_DEFAULT_W)
+        self._sidebar_width = max(SIDEBAR_MIN_W, min(SIDEBAR_MAX_W, int(raw_sw))) if isinstance(raw_sw, (int, float)) else SIDEBAR_DEFAULT_W
+        raw_iw = prefs.get('_inspector_width', None)
+        self._inspector_width = max(INSPECTOR_MIN_W, min(INSPECTOR_MAX_W, int(raw_iw))) if isinstance(raw_iw, (int, float)) else None
+        self._prefs_save_timer = QTimer(self)
+        self._prefs_save_timer.setSingleShot(True)
+        self._prefs_save_timer.setInterval(250)
+        self._prefs_save_timer.timeout.connect(self._flush_ui_prefs)
         self.packed.connect(self._on_packed)
+        self.packProgress.connect(self._on_pack_progress)
         self.unpacked.connect(self._on_unpacked)
         self.matched.connect(self._on_matched)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 8, 12, 10)
         layout.setSpacing(6)
-        # 一行: 选局(占满) / 分圈按 / 跟随最新 / 刷新 / 打包反馈 / ⋯(打开反馈包、打开文件夹、清空导出原图)
+        # 一行: 侧栏开关 / 选局(占满) / 分圈按 / 跟随最新 / 刷新 / 打包反馈 / ⋯(打开反馈包、打开文件夹、清空导出原图)
         top = QHBoxLayout()
         top.setSpacing(6)
+        self.sidebar_toggle = PushButton('', icon='panel', variant='subtle', size='small')
+        self.sidebar_toggle.setToolTip('展开/收起左侧记录侧栏')
+        self.sidebar_toggle.clicked.connect(self._toggle_sidebar)
         self.run_box = ComboBox()
-        self.run_box.setMinimumWidth(280)
+        self.run_box.setMinimumWidth(220)
         self.run_box.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.run_box.currentIndexChanged.connect(self._on_run_selected)
         self.lap_box = ComboBox()
@@ -2206,7 +3534,7 @@ class AxisRecorderTab(QWidget):
         refresh.clicked.connect(lambda: self.refresh(force=True))
         self.pack_button = PushButton('打包反馈', variant='tonal')
         self.pack_button.clicked.connect(self._pack_feedback)
-        self.more_button = PushButton('', icon='gear')
+        self.more_button = PushButton('', icon='more')
         self.more_button.setToolTip('更多操作: 打开反馈包、对上游戏日志、打开文件夹、清空导出原图')
         self.more_menu = QMenu(self)
         self.import_action = self.more_menu.addAction('打开反馈包…', self._open_feedback)
@@ -2221,28 +3549,63 @@ class AxisRecorderTab(QWidget):
         self.more_button.clicked.connect(
             lambda: self.more_menu.exec(self.more_button.mapToGlobal(QPoint(0, self.more_button.height() + 2))))
         # 按钮和勾选框按自己的字宽固定, 窄了只缩下拉框
-        for widget in (self.follow, refresh, self.pack_button, self.more_button):
+        for widget in (self.sidebar_toggle, self.follow, refresh, self.pack_button, self.more_button):
             widget.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        top.addWidget(self.sidebar_toggle)
         top.addWidget(self.run_box, 1)
         top.addWidget(BodyLabel('分圈按'))
         for widget in (self.lap_box, self.follow, refresh, self.pack_button, self.more_button):
             top.addWidget(widget)
         layout.addLayout(top)
 
-        # 常驻一条摘要信息条: 总时长、结束原因、分圈; 队伍/分辨率/按键读屏次数/各角色统计放悬停提示
+        # 常驻一条摘要信息条: 紧凑胶囊直接呈现时长/结束原因、切人耗时+最慢跳转、自动F、WARN/ERROR跳转; 完整统计放悬停提示
         summary_bar = QFrame()
         summary_bar.setObjectName('recorderSummaryBar')
         summary_layout = QHBoxLayout(summary_bar)
-        summary_layout.setContentsMargins(12, 6, 12, 6)
-        summary_layout.setSpacing(8)
+        summary_layout.setContentsMargins(10, 5, 10, 5)
+        summary_layout.setSpacing(6)
+        self.pill_duration = Pill('', 'neutral', tabular=True)
+        self.pill_switches = Pill('', 'neutral', tabular=True)
+        self.pill_slow_switch = _ClickPill('', 'accent', tabular=True)
+        self.pill_slow_switch.clicked.connect(self._jump_slowest_switch)
+        self.pill_f_break = Pill('', 'warning', tabular=True)
+        self.pill_alerts = _ClickPill('', 'warning', tabular=True)
+        self.pill_alerts.clicked.connect(self._jump_next_alert)
+        self._slow_switch_t = None
+        self._alert_times = []
+        for pill in (self.pill_duration, self.pill_switches, self.pill_slow_switch, self.pill_f_break, self.pill_alerts):
+            pill.setVisible(False)
+            summary_layout.addWidget(pill)
         self.summary = BodyLabel('', role='secondary')
         self.summary.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.summary.setTextInteractionFlags(Qt.TextSelectableByMouse)
         summary_layout.addWidget(self.summary, 1)
+        self.pack_progress_wrap = QFrame()
+        self.pack_progress_wrap.setObjectName('packProgressWrap')
+        pp_layout = QHBoxLayout(self.pack_progress_wrap)
+        pp_layout.setContentsMargins(6, 0, 2, 0)
+        pp_layout.setSpacing(6)
+        self.pack_progress_label = BodyLabel('', role='caption')
+        self.pack_progress_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.pack_progress_bar = QProgressBar()
+        self.pack_progress_bar.setRange(0, 100)
+        self.pack_progress_bar.setValue(0)
+        self.pack_progress_bar.setTextVisible(False)
+        self.pack_progress_bar.setFixedWidth(108)
+        self.pack_progress_bar.setFixedHeight(6)
+        pp_layout.addWidget(self.pack_progress_label)
+        pp_layout.addWidget(self.pack_progress_bar)
+        self.pack_progress_wrap.setVisible(False)
+        summary_layout.addWidget(self.pack_progress_wrap)
         self.summary_bar = summary_bar
         layout.addWidget(summary_bar)
 
-        # 中间: 画面(主角) | 此刻
+        # 三栏工作台: 左侧可折叠记录侧栏 | 右侧(画面+多标签检视器 / 时间线 / 底部抽屉)
+        self.run_sidebar = RunSidebar(self)
+        self.run_sidebar.runSelected.connect(self._on_sidebar_selected)
+        self.run_sidebar.collapseRequested.connect(self._toggle_sidebar)
+
+        # 中间: 画面(主角) | 多标签检视器(此刻/诊断/原图)
         self.frame_panel = FramePanel()
         self.frame_panel.stepped.connect(lambda t: self._set_time(t, 'step'))
         self.frame_panel.eventStep.connect(self._step_event)
@@ -2251,8 +3614,10 @@ class AxisRecorderTab(QWidget):
         self.now_panel.setMinimumWidth(240)
         self.now_panel.drawerToggled.connect(self._toggle_drawer)
         self.now_panel.lanesToggled.connect(self._toggle_lanes)
-        stage = QSplitter(Qt.Horizontal)
-        stage.setHandleWidth(10)
+        self.now_panel.timeJumpRequested.connect(self._jump_to_time)
+        self.now_panel.showWarnEventsRequested.connect(self._show_warn_events)
+        self.stage = stage = QSplitter(Qt.Horizontal)
+        stage.setHandleWidth(8)
         stage.setStyleSheet('QSplitter::handle { background: transparent; }')  # 默认是浅色, 深色主题下一道白线
         stage.addWidget(self.frame_panel)
         stage.addWidget(self.now_panel)
@@ -2260,7 +3625,9 @@ class AxisRecorderTab(QWidget):
         stage.setStretchFactor(1, 0)
         stage.setCollapsible(0, False)
         stage.setCollapsible(1, False)
-        stage.setSizes([880, 300])
+        init_insp = self._inspector_width if self._inspector_width is not None else INSPECTOR_DEFAULT_W
+        stage.setSizes([860, init_insp])
+        stage.splitterMoved.connect(self._on_stage_splitter_moved)
 
         # 底下「进度」: 整局一条 + 时间线
         self.progress = Card()
@@ -2290,11 +3657,11 @@ class AxisRecorderTab(QWidget):
         self.canvas.viewChanged.connect(self.lap_strip.set_view)
         progress_layout.addWidget(self.scroll, 1)
 
-        # 收着的: 事件表(能过滤) / 分圈对比 / 两局对比
+        # 收着的: 事件表(能过滤+快捷分类) / 分圈对比 / 两局对比(含柱图)
         self.drawer = QWidget()
         bottom_layout = QVBoxLayout(self.drawer)
         bottom_layout.setContentsMargins(0, 2, 0, 0)
-        bottom_layout.setSpacing(6)
+        bottom_layout.setSpacing(5)
         bar = QHBoxLayout()
         bar.setSpacing(8)
         self.pages = AnimatedStackedWidget(Qt.Orientation.Horizontal)
@@ -2311,18 +3678,35 @@ class AxisRecorderTab(QWidget):
         self.filter.setClearButtonEnabled(True)
         self.filter.addAction(kit_icon('search', 'text_tertiary'), SearchLineEdit.ActionPosition.LeadingPosition)
         bar.addWidget(self.filter, 100)
+        self.event_count_label = BodyLabel('0 / 0', role='mono')
+        self.event_count_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.event_count_label.setToolTip('当前过滤命中的事件数 / 总事件数')
+        bar.addWidget(self.event_count_label)
         bar.addStretch(1)  # 分圈页把过滤框藏起来时撑住, 免得切换条被拉满一整行
         bottom_layout.addLayout(bar)
+
+        self.event_filter_bar = QWidget()
+        ef_layout = QHBoxLayout(self.event_filter_bar)
+        ef_layout.setContentsMargins(0, 0, 0, 0)
+        ef_layout.setSpacing(6)
+        self.event_chips = TabStrip('pill')
+        for key, text in EVENT_CATEGORIES:
+            self.event_chips.add_tab(key, text)
+        _compact_tab_strip(self.event_chips, height=24, pad_x=9)
+        self.event_chips.set_current('all')
+        self.event_chips.current_changed.connect(self._on_event_category)
+        ef_layout.addWidget(self.event_chips)
+        ef_layout.addStretch(1)
+        bottom_layout.addWidget(self.event_filter_bar)
         bottom_layout.addWidget(self.pages, 1)
 
         self.model = EventModel()
-        self.proxy = QSortFilterProxyModel()
+        self.proxy = EventFilterProxyModel()
         self.proxy.setSourceModel(self.model)
-        self.proxy.setFilterCaseSensitivity(Qt.CaseInsensitive)
-        self.proxy.setFilterKeyColumn(-1)
-        self.filter.textChanged.connect(self.proxy.setFilterFixedString)
+        self.filter.textChanged.connect(self._on_event_query)
         self.table = TableView()
         self.table.setModel(self.proxy)
+        self.model.set_base_font(self.table.font())
         self.table.setWordWrap(False)
         self.table.setShowGrid(False)
         self.table.setAlternatingRowColors(True)
@@ -2357,6 +3741,7 @@ class AxisRecorderTab(QWidget):
         compare_page = QWidget()
         compare_layout = QVBoxLayout(compare_page)
         compare_layout.setContentsMargins(0, 0, 0, 0)
+        compare_layout.setSpacing(6)
         compare_bar = QHBoxLayout()
         compare_bar.addWidget(BodyLabel('对比基准(A)'))
         self.compare_box = ComboBox()
@@ -2376,6 +3761,8 @@ class AxisRecorderTab(QWidget):
         self.compare_hint.setWordWrap(True)
         self.compare_hint.setTextInteractionFlags(Qt.TextSelectableByMouse)
         compare_layout.addWidget(self.compare_hint)
+        self.compare_chart = LapCompareChart()
+        compare_layout.addWidget(self.compare_chart)
         self.compare_table = TableWidget()
         self.compare_table.setColumnCount(4)
         self.compare_table.setHorizontalHeaderLabels(['指标', '基准(A)', '当前(B)', '变化(B-A)'])
@@ -2392,21 +3779,41 @@ class AxisRecorderTab(QWidget):
         from ok.ui.qt.kit.table import style_item_view
         for tbl in (self.table, self.lap_table, self.compare_table):
             style_item_view(tbl)
+        self._table_mono_font = _make_mono_font(self.lap_table.font())
         compare_layout.addWidget(self.compare_table, 1)
         self.pages.addWidget(compare_page)
 
-        self.drawer.setVisible(False)
+        self._drawer_pane = _DrawerPane(self.drawer, expanded=False, parent=self)
 
         self.vsplit = QSplitter(Qt.Vertical)
         self.vsplit.setHandleWidth(8)
         self.vsplit.setStyleSheet('QSplitter::handle { background: transparent; }')
-        for widget in (stage, self.progress, self.drawer):
+        for widget in (stage, self.progress, self._drawer_pane):
             self.vsplit.addWidget(widget)
         self.vsplit.setCollapsible(0, False)
         self.vsplit.setCollapsible(1, False)
+        self.vsplit.setCollapsible(2, False)
         self.vsplit.setStretchFactor(0, 1)
         self.vsplit.setStretchFactor(1, 0)
-        layout.addWidget(self.vsplit, 1)
+
+        self.main_split = QSplitter(Qt.Horizontal)
+        self.main_split.setHandleWidth(8)
+        self.main_split.setStyleSheet('QSplitter::handle { background: transparent; }')
+        self.main_split.addWidget(self.run_sidebar)
+        self.main_split.addWidget(self.vsplit)
+        self.main_split.setStretchFactor(0, 0)
+        self.main_split.setStretchFactor(1, 1)
+        self.main_split.setCollapsible(0, False)
+        self.main_split.setCollapsible(1, False)
+        # 防止侧栏显示时 main_split 的 minimumSizeHint 超过 1040px 导致窗口无法缩小触发自动折叠
+        main_split_min_w = 0
+        self.main_split.setMinimumWidth(main_split_min_w)
+        self.main_split.splitterMoved.connect(self._on_main_splitter_moved)
+
+        # 挂在 self 上并传入 vsplit 映射矩形, 避免 QSplitter 把遮罩误当第 4 个窗格
+        self._split_overlay = _RegionCrossfadeOverlay(self, duration_ms=180)
+        layout.addWidget(self.main_split, 1)
+        self._apply_sidebar_visible(not self._sidebar_collapsed, user_action=False)
 
         def _not_typing(fn):
             def _wrapped():
@@ -2416,17 +3823,24 @@ class AxisRecorderTab(QWidget):
                     fn()
             return _wrapped
 
-        # 空格播放/暂停, ←/→ 上一帧/下一帧, Home/End 首尾, Ctrl+F 聚焦过滤框
-        for key, slot in ((Qt.Key_Space, self._toggle_play), (Qt.Key_Left, lambda: self.frame_panel.step(-1)),
-                          (Qt.Key_Right, lambda: self.frame_panel.step(1)),
-                          (Qt.Key_Home, _not_typing(lambda: self._set_time(0.0, 'key'))),
-                          (Qt.Key_End, _not_typing(lambda: self._set_time(self.run.duration, 'key') if self.run is not None else None))):
-            shortcut = QShortcut(QKeySequence(key), self)
+        # 空格播放/暂停, ←/→ 上一帧/下一帧, [/] 上/下一事件, Shift+E 下一问题, Home/End 首尾, Ctrl+F 聚焦过滤框
+        self._shortcuts = []
+        for seq, slot in ((QKeySequence(Qt.Key_Space), self._toggle_play),
+                          (QKeySequence(Qt.Key_Left), _not_typing(lambda: self.frame_panel.step(-1))),
+                          (QKeySequence(Qt.Key_Right), _not_typing(lambda: self.frame_panel.step(1))),
+                          (QKeySequence(Qt.Key_Home), _not_typing(lambda: self._set_time(0.0, 'key'))),
+                          (QKeySequence(Qt.Key_End), _not_typing(lambda: self._set_time(self.run.duration, 'key') if self.run is not None else None)),
+                          (QKeySequence(Qt.Key_BracketLeft), _not_typing(lambda: self._step_event(-1))),
+                          (QKeySequence(Qt.Key_BracketRight), _not_typing(lambda: self._step_event(1))),
+                          (QKeySequence('Shift+E'), _not_typing(self._jump_next_issue))):
+            shortcut = QShortcut(seq, self)
             shortcut.setContext(Qt.WidgetWithChildrenShortcut)
             shortcut.activated.connect(slot)
+            self._shortcuts.append(shortcut)
         find_sc = QShortcut(QKeySequence.StandardKey.Find, self)
         find_sc.setContext(Qt.WidgetWithChildrenShortcut)
-        find_sc.activated.connect(lambda: (self.drawer.isVisible() or self._toggle_drawer(True), self.switch.set_current('events'), self.filter.setFocus(), self.filter.selectAll()))
+        find_sc.activated.connect(self._open_find)
+        self._shortcuts.append(find_sc)
 
         self.play_timer = QTimer(self)
         self.play_timer.setInterval(PLAY_MS)
@@ -2495,32 +3909,47 @@ class AxisRecorderTab(QWidget):
             self._cold_gen += 1
         if hasattr(self, '_cold_overlay'):
             self._cold_overlay.clear()
+        if hasattr(self, '_split_overlay'):
+            self._split_overlay.clear()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.canvas._resize()
+        self._update_responsive_sidebar()
 
     def _on_theme_changed(self):
         self._apply_local_qss()
         self.frame_panel._update_zoom_label()
         if self.run is not None:
             self.moments = build_moments(self.run)
+            self._moment_times = [m[0] for m in self.moments]
+            self.now_panel.moments = self.moments
+            self.now_panel._moment_ts = self._moment_times
             self.now_panel.show_time(self.t)
+        self.now_panel.refresh_theme()
+        _retheme_table(self.lap_table)
+        _retheme_table(self.compare_table)
         if self.pages.currentIndex() == 2:
             self._update_compare(force=True)
+        self.compare_chart.update()
+        self.run_sidebar.run_list.viewport().update()
+        self.run_sidebar.update()
         self.canvas.update()
         self.lap_strip.update()
-        self.now_panel.crop_view.update()
         self.frame_panel.view.update()
 
     def _apply_local_qss(self):
         accent = theme.accent()
         tokens = theme.tokens()
+        pill_danger_fg = tokens['danger'] if isDarkTheme() else '#9F1239'
         qss = f'''
 QFrame#recorderSummaryBar {{
     background: {tokens['surface_alt']};
     border: 1px solid {tokens['border']};
     border-radius: 8px;
+}}
+QFrame#recorderSummaryBar .Pill[tone="danger"] {{
+    color: {pill_danger_fg};
 }}
 QFrame#stageBar {{
     background: {tokens['surface']};
@@ -2534,7 +3963,7 @@ QToolButton#stageChip {{
     background: {tokens['control']};
     border: 1px solid {tokens['border']};
     border-radius: 7px;
-    padding: 3px 9px;
+    padding: 3px 7px;
     font-size: 12px;
     color: {tokens['text_secondary']};
 }}
@@ -2550,8 +3979,29 @@ QFrame#nowSectionCard {{
     border: 1px solid {tokens['border']};
     border-radius: 10px;
 }}
+QFrame#diagJumpRow {{
+    background: {tokens['surface']};
+    border: 1px solid {tokens['border']};
+    border-radius: 7px;
+}}
+QFrame#diagJumpRow:hover {{
+    background: {tokens['control_hover']};
+    border-color: {rgba(accent, 0.5)};
+}}
+QFrame#diagJumpRow:focus {{
+    border-color: {accent};
+}}
+QListView#runSidebarList {{
+    background: transparent;
+    border: 0;
+    outline: 0;
+}}
+QFrame#packProgressWrap {{
+    background: transparent;
+    border: 0;
+}}
 '''
-        for w in (self.frame_panel, self.now_panel, self.summary_bar):
+        for w in (self.run_sidebar, self.frame_panel, self.now_panel, self.summary_bar):
             w.setStyleSheet(qss)
 
     # ---------- 数据 ----------
@@ -2591,6 +4041,66 @@ QFrame#nowSectionCard {{
         except Exception:
             return False
 
+    def _build_sidebar_items(self, summaries):
+        items = []
+        for s in summaries:
+            when = _format_run_when(s.name)
+            team_text = ' / '.join(s.team) or '未知队伍'
+            note = str(s.header.get('note') or '')
+            reason = str(s.reason or '')
+            base_anomaly = _is_reason_anomaly(reason, note)
+            flags = self._run_flags.get(s.path) or {}
+            alert_count = int(flags.get('alert_count', 0))
+            errors = int(flags.get('errors', 0))
+            slow = bool(flags.get('slow', False))
+            bad_lines = int(flags.get('bad_lines', 0))
+            anomaly = bool(base_anomaly or alert_count > 0 or errors > 0 or bad_lines > 0)
+            tags = ('导入 ' if s.imported else '') + ('手打 ' if s.manual else '')
+            items.append({
+                'path': s.path,
+                'when': when,
+                'team_text': team_text,
+                'dur_text': f'{s.duration:.1f}s',
+                'note': note,
+                'reason': reason,
+                'imported': bool(s.imported),
+                'manual': bool(s.manual),
+                'finished': bool(s.finished),
+                'base_anomaly': base_anomaly,
+                'alert_count': alert_count,
+                'errors': errors,
+                'slow': slow,
+                'bad_lines': bad_lines,
+                'anomaly': anomaly,
+                'search_blob': f'{when} {s.name} {team_text} {note} {reason} {tags}'.lower(),
+            })
+        return items
+
+    def _compute_run_has_slow_lap(self):
+        if self.run is None or not self.lap_info.laps:
+            return False
+        for i in range(len(self.lap_info.laps)):
+            over = self.lap_info.over(i)
+            if over is not None and over >= LAP_SLOW:
+                return True
+        return False
+
+    def _compute_issue_times(self):
+        if self.run is None:
+            return []
+        pts = [e['t'] for e in self.run.logs if (e.get('l') or 0) >= 30]
+        if self.run.game is not None:
+            pts.extend(e['t'] for e in self.run.game.events if e.get('k') == 'rej')
+        diag = self._diag
+        if diag is not None:
+            pts.extend(s['t'] for s in diag['switches']['items'] if s['dur'] >= SWITCH_SLOW_ISSUE_S)
+        pts.sort()
+        dedup = []
+        for t in pts:
+            if not dedup or t - dedup[-1] > 0.002:
+                dedup.append(float(t))
+        return dedup
+
     def refresh(self, force=False):
         if force or self._export_due <= 0:
             self._update_export_button()
@@ -2614,8 +4124,7 @@ QFrame#nowSectionCard {{
         self.run_box.blockSignals(True)
         self.run_box.clear()
         for summary in summaries:
-            stamp = summary.name[:15]
-            when = f'{stamp[4:6]}-{stamp[6:8]} {stamp[9:11]}:{stamp[11:13]}:{stamp[13:15]}'
+            when = _format_run_when(summary.name)
             state = '' if summary.finished else '  (进行中)'
             kind = ('[导入] ' if summary.imported else '') + ('[手打] ' if summary.manual else '')
             _add_item(self.run_box, f"{when}  {kind}{' / '.join(summary.team)}  {summary.duration:.1f}s  "
@@ -2625,8 +4134,12 @@ QFrame#nowSectionCard {{
         if self.follow.isChecked() and summaries and (newest_changed or current is None):
             target = summaries[0].path
         index = next((i for i, s in enumerate(summaries) if s.path == target), 0 if summaries else -1)
+        selected_path = summaries[index].path if index >= 0 else None
+        self.run_sidebar.set_items(self._build_sidebar_items(summaries), selected_path=selected_path)
         if index >= 0:
+            self.run_box.blockSignals(True)
             self.run_box.setCurrentIndex(index)
+            self.run_box.blockSignals(False)
             stale = self.run is not None and self.run.end is None and summaries[index].finished
             if force or target != current or stale:
                 self.load(summaries[index].path)
@@ -2654,13 +4167,25 @@ QFrame#nowSectionCard {{
         self._fill_compare_box()
         self.lap_info = LapInfo(self.run, self.lap_box.currentData()) if self.run is not None else LapInfo()
         self._diag = analyze_run(self.run) if self.run is not None else None
+        self._issue_times = self._compute_issue_times()
         self.moments = build_moments(self.run) if self.run is not None else []
         self._moment_times = [m[0] for m in self.moments]
         self.canvas.set_run(self.run)
         self.lap_strip.set_run(self.run, self.lap_info)
         self.model.set_run(self.run)
+        self._update_event_count()
         self.frame_panel.set_run(self.run, self.media)
-        self.now_panel.set_run(self.run, self.media, self.moments)
+        self.now_panel.set_run(self.run, self.media, self.moments, diag=self._diag)
+        if self.run is not None and self._diag is not None:
+            flags = {
+                'alert_count': self._diag['warns'] + self._diag['errors'],
+                'errors': self._diag['errors'],
+                'slow': self._compute_run_has_slow_lap(),
+                'bad_lines': self.run.bad_lines,
+            }
+            self._run_flags[self.run.path] = flags
+            self.run_sidebar.update_flags(self.run.path, **flags)
+            self.run_sidebar.set_selected_path(self.run.path)
         self._fit_progress()
         for column, width in enumerate((80, 150, 64, 520)):
             self.table.setColumnWidth(column, width)
@@ -2677,13 +4202,16 @@ QFrame#nowSectionCard {{
             self._set_time(0.0, 'load')
 
     def _reload_game(self):
-        """游戏日志的事件读进来了: 重画泳道、此刻、事件表, 光标不动。"""
+        """游戏日志的事件读进来了: 重画泳道、此刻、诊断、事件表, 光标不动。"""
         t = self.t
+        self._diag = analyze_run(self.run)
+        self._issue_times = self._compute_issue_times()
         self.moments = build_moments(self.run)
         self._moment_times = [m[0] for m in self.moments]
         self.canvas.set_run(self.run)
         self.model.set_run(self.run)
-        self.now_panel.set_run(self.run, self.media, self.moments)
+        self._update_event_count()
+        self.now_panel.set_run(self.run, self.media, self.moments, diag=self._diag)
         self._fit_progress()
         self._update_summary()
         self._update_game_action()
@@ -2750,7 +4278,8 @@ QFrame#nowSectionCard {{
     def _prefs(self):
         try:
             with open(os.path.join(self.out_dir, PREFS_FILE), encoding='utf-8') as f:
-                return json.load(f)
+                data = json.load(f)
+                return data if isinstance(data, dict) else {}
         except (OSError, ValueError):
             return {}
 
@@ -2758,6 +4287,78 @@ QFrame#nowSectionCard {{
         prefs = self._prefs()
         prefs[self._team_key()] = slot
         self._write_prefs(prefs)
+
+    def _schedule_save_ui_prefs(self):
+        if hasattr(self, '_prefs_save_timer'):
+            self._prefs_save_timer.start()
+
+    def _flush_ui_prefs(self):
+        try:
+            prefs = self._prefs()
+            if self._sidebar_manual_pref is not None:
+                prefs['_sidebar_collapsed'] = bool(self._sidebar_manual_pref)
+            prefs['_sidebar_width'] = int(max(SIDEBAR_MIN_W, min(SIDEBAR_MAX_W, self._sidebar_width)))
+            if self._inspector_width is not None:
+                prefs['_inspector_width'] = int(max(INSPECTOR_MIN_W, min(INSPECTOR_MAX_W, self._inspector_width)))
+            self._write_prefs(prefs)
+        except Exception:
+            pass
+
+    def _on_main_splitter_moved(self, _pos, _index):
+        if not self._sidebar_collapsed:
+            sizes = self.main_split.sizes()
+            if sizes:
+                clamped = max(SIDEBAR_MIN_W, min(SIDEBAR_MAX_W, int(sizes[0])))
+                if sizes[0] < SIDEBAR_MIN_W and self.main_split.width() >= SIDEBAR_MIN_W + 640:
+                    self.main_split.setSizes([clamped, max(320, sum(sizes) - clamped)])
+                self._sidebar_width = clamped
+                self._schedule_save_ui_prefs()
+        self.canvas._resize()
+
+    def _on_stage_splitter_moved(self, _pos, _index):
+        sizes = self.stage.sizes()
+        if len(sizes) >= 2 and sizes[1] >= 240:
+            self._inspector_width = max(240, min(INSPECTOR_MAX_W, int(sizes[1])))
+            self._schedule_save_ui_prefs()
+
+    def _apply_sidebar_visible(self, visible, *, user_action=False):
+        self._sidebar_collapsed = not visible
+        self.run_sidebar.setVisible(visible)
+        self.sidebar_toggle.set_variant('tonal' if visible else 'subtle')
+        self.sidebar_toggle.setToolTip('收起记录侧栏' if visible else '展开记录侧栏')
+        if visible:
+            total = max(self.main_split.width(), self._sidebar_width + 640)
+            sw = max(SIDEBAR_MIN_W, min(SIDEBAR_MAX_W, self._sidebar_width))
+            self.main_split.setSizes([sw, max(320, total - sw)])
+        if hasattr(self, 'canvas'):
+            self.canvas._resize()
+        if user_action:
+            self._schedule_save_ui_prefs()
+
+    def _toggle_sidebar(self):
+        want_open = self._sidebar_collapsed
+        if 0 < self.width() < SIDEBAR_AUTO_COLLAPSE_W:
+            self._sidebar_user_expanded_narrow = want_open
+        self._sidebar_manual_pref = not want_open
+        self._apply_sidebar_visible(want_open, user_action=True)
+
+    def _update_responsive_sidebar(self):
+        w = self.width()
+        if w <= 0:
+            return
+        if w < SIDEBAR_AUTO_COLLAPSE_W:
+            if not self._sidebar_collapsed and not self._sidebar_user_expanded_narrow:
+                self._apply_sidebar_visible(False, user_action=False)
+        else:
+            self._sidebar_user_expanded_narrow = False
+            if self._sidebar_manual_pref is not True and self._sidebar_collapsed:
+                self._apply_sidebar_visible(True, user_action=False)
+        # 未手动拖动过检视器宽度时按窗口宽度比例在 320-360px 区间微调
+        if self._inspector_width is None and self.stage.width() > 0:
+            target = max(320, min(360, int(self.stage.width() * 0.27)))
+            sizes = self.stage.sizes()
+            if len(sizes) == 2 and abs(sizes[1] - target) > 8 and self.stage.width() >= target + 360:
+                self.stage.setSizes([self.stage.width() - target, target])
 
     def _write_prefs(self, prefs):
         try:
@@ -2768,18 +4369,109 @@ QFrame#nowSectionCard {{
             pass
 
     def _update_summary(self):
+        pills = (self.pill_duration, self.pill_switches, self.pill_slow_switch, self.pill_f_break, self.pill_alerts)
         if self.run is None:
+            for pill in pills:
+                pill.setVisible(False)
+            self._slow_switch_t = None
+            self._alert_times = []
             self.summary.setText(f'还没有记录。记录目录: {self.out_dir}')
             self.summary.setToolTip('')
+            self.summary_bar.setToolTip('')
             return
-        self.summary.setText(headline(self.run, self.lap_box.currentData()))
+        diag = self._diag or analyze_run(self.run)
+        self.pill_duration.set_tone('warning' if self.run.bad_lines else 'neutral')
+        self.pill_duration.setText(f'{self.run.duration:.2f}s · {_short(self.run.reason, 18)}')
+        self.pill_duration.setToolTip(f'总时长 {self.run.duration:.2f}s\n结束原因: {self.run.reason}')
+        self.pill_duration.setVisible(True)
+
+        sw = diag['switches']
+        if sw['count']:
+            top = '\n'.join(
+                f"{s['t']:.1f}s {self.run.char_name(s['from'])}→{self.run.char_name(s['to'])} {s['dur']:.2f}s (×{s['presses']})"
+                for s in sw['slowest']
+            )
+            self.pill_switches.setText(f"切人 {sw['count']}次 · {sw['total_s']:.2f}s (均 {sw['avg_s']:.2f}s)")
+            self.pill_switches.setToolTip('最慢切人:\n' + top if top else '')
+            self.pill_switches.setVisible(True)
+            slowest = sw['slowest'][0] if sw['slowest'] else None
+            if slowest is not None:
+                self._slow_switch_t = slowest['t']
+                self.pill_slow_switch.setText(f"最慢 {slowest['dur']:.2f}s ↗")
+                self.pill_slow_switch.setToolTip(
+                    f"点击跳到最慢切人: {slowest['t']:.2f}s "
+                    f"{self.run.char_name(slowest['from'])}→{self.run.char_name(slowest['to'])} "
+                    f"({slowest['dur']:.2f}s, 按 {slowest['presses']} 下)"
+                )
+                self.pill_slow_switch.setVisible(True)
+            else:
+                self._slow_switch_t = None
+                self.pill_slow_switch.setVisible(False)
+        else:
+            self._slow_switch_t = None
+            self.pill_switches.setVisible(False)
+            self.pill_slow_switch.setVisible(False)
+
+        fb = diag['f_break']
+        if fb['count']:
+            extra = f", 其中切人期占 {fb['switch_s']:.2f}s({fb['switch_count']} 下)" if fb['switch_count'] else ''
+            self.pill_f_break.setText(f"自动F {fb['count']}下 · {fb['total_s']:.2f}s")
+            self.pill_f_break.setToolTip(f"自动F(f_break): {fb['count']} 下约 {fb['total_s']:.2f}s{extra}")
+            self.pill_f_break.setVisible(True)
+        else:
+            self.pill_f_break.setVisible(False)
+
+        self._alert_times = sorted(e['t'] for e in self.run.logs if (e.get('l') or 0) >= 30)
+        if self._alert_times:
+            parts = []
+            if diag['errors']:
+                parts.append(f"ERROR {diag['errors']}")
+            if diag['warns']:
+                parts.append(f"WARN {diag['warns']}")
+            if not parts:
+                parts.append(f'告警 {len(self._alert_times)}')
+            self.pill_alerts.set_tone('danger' if diag['errors'] else 'warning')
+            self.pill_alerts.setText(' · '.join(parts) + ' ↗')
+            self.pill_alerts.setToolTip(f'点击依次跳到下一条 WARN/ERROR (共 {len(self._alert_times)} 条)')
+            self.pill_alerts.setVisible(True)
+        else:
+            self.pill_alerts.setVisible(False)
+
+        self.summary.setText(_summary_tail(self.run, self.lap_box.currentData()))
         lines = list(detail_lines(self.run))
-        if self._diag is not None:
-            diag_lines = format_diagnostics(self.run, self._diag)
-            if diag_lines:
-                lines.append('')
-                lines.extend(diag_lines)
-        self.summary.setToolTip('\n'.join(lines))
+        diag_lines = format_diagnostics(self.run, diag)
+        if diag_lines:
+            lines.append('')
+            lines.extend(diag_lines)
+        tip = '\n'.join(lines)
+        self.summary.setToolTip(tip)
+        self.summary_bar.setToolTip(tip)
+
+    def _jump_to_time(self, t):
+        if self.run is None:
+            return
+        t = max(0.0, min(self.run.duration, float(t)))
+        self.canvas.center_on(t)
+        self._set_time(t, 'event')
+
+    def _jump_slowest_switch(self):
+        if self.run is None or self._slow_switch_t is None:
+            return
+        self._jump_to_time(self._slow_switch_t)
+
+    def _jump_next_alert(self):
+        if self.run is None or not self._alert_times:
+            return
+        i = bisect.bisect_right(self._alert_times, self.t + 0.0005)
+        t = self._alert_times[i if i < len(self._alert_times) else 0]
+        self._jump_to_time(t)
+
+    def _jump_next_issue(self):
+        if self.run is None or not self._issue_times:
+            return
+        i = bisect.bisect_right(self._issue_times, self.t + 0.0005)
+        t = self._issue_times[i if i < len(self._issue_times) else 0]
+        self._jump_to_time(t)
 
     def _fill_compare_box(self):
         prev_path = self.compare_box.currentData() if hasattr(self, 'compare_box') else None
@@ -2817,18 +4509,22 @@ QFrame#nowSectionCard {{
         self._compare_text = ''
         if self.run is None:
             self.compare_hint.setText('当前没有打开任何记录。')
+            self.compare_chart.clear_data('当前没有打开任何记录。')
             return
         base_path = self.compare_box.currentData()
         if not base_path:
             self.compare_hint.setText('只有 1 局记录, 无法对比。再打一局或点「刷新」后即可对比。')
+            self.compare_chart.clear_data('至少需要 2 局记录才能对比。')
             return
         try:
             run_a = self._load_compare_run(base_path, force=force)
         except Exception as e:
             self.compare_hint.setText(f'读取基准局失败: {e}')
+            self.compare_chart.clear_data('读取基准局失败')
             return
         if run_a is None:
             self.compare_hint.setText('选中的基准局文件不存在。')
+            self.compare_chart.clear_data('选中的基准局文件不存在')
             return
         run_b = self.run
         slot_b = self.lap_box.currentData()
@@ -2848,6 +4544,17 @@ QFrame#nowSectionCard {{
         laps_b = run_b.laps(slot_b) if slot_b is not None else []
         durs_a = [d for _, d in laps_a]
         durs_b = [d for _, d in laps_b]
+        fallback_items = [
+            ('总时长', run_a.duration, run_b.duration,
+             f'总时长\n基准(A): {run_a.duration:.2f}s\n当前(B): {run_b.duration:.2f}s · 差值 {run_b.duration - run_a.duration:+.2f}s'),
+            ('切人耗时', diag_a['switches']['total_s'], diag_b['switches']['total_s'],
+             f"切人耗时\n基准(A): {diag_a['switches']['total_s']:.2f}s\n当前(B): {diag_b['switches']['total_s']:.2f}s · "
+             f"差值 {diag_b['switches']['total_s'] - diag_a['switches']['total_s']:+.2f}s"),
+            ('自动F', diag_a['f_break']['total_s'], diag_b['f_break']['total_s'],
+             f"自动F耗时\n基准(A): {diag_a['f_break']['total_s']:.2f}s\n当前(B): {diag_b['f_break']['total_s']:.2f}s · "
+             f"差值 {diag_b['f_break']['total_s'] - diag_a['f_break']['total_s']:+.2f}s"),
+        ]
+        self.compare_chart.set_data(laps_a, laps_b, fallback_items=fallback_items)
 
         ver_a = run_a.header.get('team_ver') or '-'
         ver_b = run_b.header.get('team_ver') or '-'
@@ -2882,27 +4589,30 @@ QFrame#nowSectionCard {{
             diff = sb['field'] - sa['field']
             char_rows.append((f'上场 · {cname}', va, vb, f'{diff:+.1f}s ({sb["entries"] - sa["entries"]:+d}次)', None))
 
+        mf = self._table_mono_font
         table.setRowCount(len(rows) + len(char_rows))
         for r, (label, va, vb, fmt, lower_better) in enumerate(rows):
             table.setItem(r, 0, QTableWidgetItem(label))
             if va is None or vb is None:
                 sa_txt = '-' if va is None else (f'{va:.2f}' if fmt == 'time' else str(va))
                 sb_txt = '-' if vb is None else (f'{vb:.2f}' if fmt == 'time' else str(vb))
-                table.setItem(r, 1, _lap_item(sa_txt))
-                table.setItem(r, 2, _lap_item(sb_txt))
-                table.setItem(r, 3, _lap_item('-'))
+                table.setItem(r, 1, _lap_item(sa_txt, mono_font=mf))
+                table.setItem(r, 2, _lap_item(sb_txt, mono_font=mf))
+                table.setItem(r, 3, _lap_item('-', mono_font=mf))
                 continue
             diff = vb - va
             if fmt == 'time':
                 sa_txt, sb_txt, df_txt = f'{va:.2f}', f'{vb:.2f}', f'{diff:+.2f}'
             else:
                 sa_txt, sb_txt, df_txt = str(va), str(vb), f'{diff:+d}'
-            table.setItem(r, 1, _lap_item(sa_txt))
-            table.setItem(r, 2, _lap_item(sb_txt))
-            diff_item = _lap_item(df_txt)
+            table.setItem(r, 1, _lap_item(sa_txt, mono_font=mf))
+            table.setItem(r, 2, _lap_item(sb_txt, mono_font=mf))
+            tone = None
             if lower_better is not None and abs(diff) > 1e-6:
                 better = diff < 0 if lower_better else diff > 0
-                diff_item.setForeground(QBrush(theme.color('success' if better else 'warning')))
+                tone = 'success' if better else 'warning'
+            diff_item = _lap_item(df_txt, mono_font=mf, tone=tone)
+            if tone is not None:
                 font = diff_item.font()
                 font.setBold(True)
                 diff_item.setFont(font)
@@ -2912,9 +4622,9 @@ QFrame#nowSectionCard {{
         for idx, (label, va, vb, df_txt, _) in enumerate(char_rows):
             r = offset + idx
             table.setItem(r, 0, QTableWidgetItem(label))
-            table.setItem(r, 1, _lap_item(va))
-            table.setItem(r, 2, _lap_item(vb))
-            table.setItem(r, 3, _lap_item(df_txt))
+            table.setItem(r, 1, _lap_item(va, mono_font=mf))
+            table.setItem(r, 2, _lap_item(vb, mono_font=mf))
+            table.setItem(r, 3, _lap_item(df_txt, mono_font=mf))
         for col, width in enumerate((150, 140, 140, 160)):
             table.setColumnWidth(col, width)
 
@@ -2969,21 +4679,23 @@ QFrame#nowSectionCard {{
         headers = ['圈'] + [self.run.segment_label(key, columns) for key in columns] + ['整圈']
         table.setColumnCount(len(headers))
         table.setHorizontalHeaderLabels(headers)
+        mf = self._table_mono_font
         table.setRowCount(len(rows) + 1)
         for r, row in enumerate(rows):
-            table.setItem(r, 0, _lap_item(f'第 {r + 1} 圈', row[-1][0]))
+            table.setItem(r, 0, _lap_item(f'第 {r + 1} 圈', row[-1][0], mono_font=mf))
             for c, cell in enumerate(row):
                 if cell is None:
-                    table.setItem(r, c + 1, _lap_item('-'))
+                    table.setItem(r, c + 1, _lap_item('-', mono_font=mf))
                     continue
                 t0, duration = cell
                 base = baselines[r][c] if baselines[r] is not None else None
                 over = duration - base if base is not None else 0.0
                 slow = over >= LAP_SLOW
-                table.setItem(r, c + 1, _lap_item(f'{duration:.2f}' + (f'  (+{over:.1f})' if slow else ''), t0, slow))
+                table.setItem(r, c + 1, _lap_item(f'{duration:.2f}' + (f'  (+{over:.1f})' if slow else ''), t0, slow,
+                                                  mono_font=mf))
         table.setItem(len(rows), 0, _lap_item('中位数'))
         for c, median in enumerate(medians):
-            table.setItem(len(rows), c + 1, _lap_item('-' if median is None else f'{median:.2f}'))
+            table.setItem(len(rows), c + 1, _lap_item('-' if median is None else f'{median:.2f}', mono_font=mf))
         table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
         for c in range(len(headers)):
             table.setColumnWidth(c, 80 if c == 0 else 118)
@@ -2992,35 +4704,81 @@ QFrame#nowSectionCard {{
 
     def _show_page(self, index):
         self.pages.setCurrentIndex(index)
-        self.filter.setVisible(index == 0)
+        is_events = index == 0
+        self.filter.setVisible(is_events)
+        self.event_filter_bar.setVisible(is_events)
+        self.event_count_label.setVisible(is_events)
         if index == 2:
             self._update_compare()
 
+    def _update_event_count(self):
+        if hasattr(self, 'event_count_label'):
+            self.event_count_label.setText(f'{self.proxy.rowCount():,} / {self.model.rowCount():,}')
+
+    def _on_event_category(self, key):
+        self.proxy.set_category(key)
+        self._update_event_count()
+
+    def _on_event_query(self, text):
+        self.proxy.set_query(text)
+        self._update_event_count()
+
+    def _show_warn_events(self):
+        if not self._drawer_pane.is_expanded():
+            self.now_panel.drawer_on = True
+            self.now_panel.events_button.set_variant('tonal')
+            self._toggle_drawer(True, animate=False)
+        self.switch.set_current('events')
+        self.event_chips.set_current('warn')
+        self._update_event_count()
+
+    def _select_run_path(self, path):
+        if not path:
+            return
+        index = next((i for i, s in enumerate(self.summaries) if s.path == path), -1)
+        if index >= 0 and self.run_box.currentIndex() != index:
+            self.run_box.blockSignals(True)
+            self.run_box.setCurrentIndex(index)
+            self.run_box.blockSignals(False)
+        self.run_sidebar.set_selected_path(path)
+        if self.run is not None and self.run.path == path:
+            return  # 列表刷新后同一局换了行号: 不重读, 也不播渐变
+        if self.isVisible() and not should_skip_motion(self) and self.width() > 0 and self.height() > 0:
+            out_pix = self._cold_overlay.capture(self.rect(), fill=theme.color('window'))
+            self.setUpdatesEnabled(False)
+            try:
+                self.load(path)
+            finally:
+                self.setUpdatesEnabled(True)
+            if out_pix is not None:
+                if self.layout() is not None:
+                    self.layout().activate()
+                in_pix = self._cold_overlay.capture(self.rect(), fill=theme.color('window'), reuse_midflight=False)
+                self._cold_overlay.start(out_pix, in_pix, self.rect(), duration_ms=220)
+            return
+        self.load(path)
+
     def _on_run_selected(self, index):
         if 0 <= index < len(self.summaries):
-            path = self.summaries[index].path
-            if self.run is not None and self.run.path == path:
-                return  # 列表刷新后同一局换了行号: 不重读, 也不播渐变
-            if self.isVisible() and not should_skip_motion(self) and self.width() > 0 and self.height() > 0:
-                out_pix = self._cold_overlay.capture(self.rect(), fill=theme.color('window'))
-                self.setUpdatesEnabled(False)
-                try:
-                    self.load(path)
-                finally:
-                    self.setUpdatesEnabled(True)
-                if out_pix is not None:
-                    if self.layout() is not None:
-                        self.layout().activate()
-                    in_pix = self._cold_overlay.capture(self.rect(), fill=theme.color('window'), reuse_midflight=False)
-                    self._cold_overlay.start(out_pix, in_pix, self.rect(), duration_ms=220)
-                return
-            self.load(path)
+            self._select_run_path(self.summaries[index].path)
+
+    def _on_sidebar_selected(self, path):
+        self._select_run_path(path)
 
     def _on_lap_changed(self, _index):
         if self.run is not None:
             self._save_pref(self.lap_box.currentData())
         self.lap_info = LapInfo(self.run, self.lap_box.currentData()) if self.run is not None else LapInfo()
         self.lap_strip.set_run(self.run, self.lap_info)
+        if self.run is not None and self._diag is not None:
+            flags = {
+                'alert_count': self._diag['warns'] + self._diag['errors'],
+                'errors': self._diag['errors'],
+                'slow': self._compute_run_has_slow_lap(),
+                'bad_lines': self.run.bad_lines,
+            }
+            self._run_flags[self.run.path] = flags
+            self.run_sidebar.update_flags(self.run.path, **flags)
         self._update_summary()
         self._fill_lap_table()
         if self.pages.currentIndex() == 2:
@@ -3060,8 +4818,7 @@ QFrame#nowSectionCard {{
             self.canvas.set_cursor(t)
             if source in ('play', 'step', 'strip', 'event', 'load'):
                 self.canvas.ensure_visible(t)
-        self.frame_panel.show_time(t)
-        self.frame_panel.set_overlay(self._overlay_at(t))
+        self.frame_panel.show_time(t, overlay=self._overlay_at(t))
         self.now_panel.show_time(t)
         self.lap_strip.set_cursor(t)
         if source not in ('play', 'drag', 'row') and self.drawer.isVisible():
@@ -3172,43 +4929,38 @@ QFrame#nowSectionCard {{
         card = margins.top() + margins.bottom() + self.lap_strip.height() + spacing + height
         self.progress.setMaximumHeight(card)
 
-    def _animate_vsplit(self, target_sizes, on_done=None):
-        start_sizes = list(self.vsplit.sizes())
+    def _apply_vsplit_snapshot(self, target_sizes):
+        """单帧切换 vsplit 尺寸并用双帧快照淡入淡出, 替代 165Hz setSizes() 全树 reflow。"""
         target_sizes = [max(0, int(v)) for v in target_sizes]
-        self._vsplit_on_done = on_done
-        if start_sizes == target_sizes or not self.isVisible():
+        if list(self.vsplit.sizes()) == target_sizes:
+            return
+        can_fade = (
+            self.isVisible()
+            and not should_skip_motion(self)
+            and self.vsplit.width() > 0
+            and self.vsplit.height() > 0
+        )
+        vrect = QRect(self.vsplit.mapTo(self, QPoint(0, 0)), self.vsplit.size())
+        out_pix = self._split_overlay.capture(vrect, fill=theme.color('window')) if can_fade else None
+        self.vsplit.setUpdatesEnabled(False)
+        try:
             self.vsplit.setSizes(target_sizes)
-            self._vsplit_on_done = None
-            if on_done is not None:
-                on_done()
-            return
-        sp = getattr(self, '_vsplit_spring', None)
-        if sp is None:
-            from ok.ui.qt.kit.spring import SPRING_FLUID
-            sp = Spring(0.0, SPRING_FLUID, on_update=self._on_vsplit_step, on_rest=self._on_vsplit_rest, owner=self)
-            self._vsplit_spring = sp
-        self._vsplit_from = start_sizes
-        self._vsplit_to = target_sizes
-        sp.snap(0.0, notify=False)
-        sp.set_target(1.0)
-        if not sp.is_running() and self._vsplit_on_done is not None:
-            cb = self._vsplit_on_done
-            self._vsplit_on_done = None
-            cb()
+        finally:
+            self.vsplit.setUpdatesEnabled(True)
+        if out_pix is not None:
+            if self.vsplit.layout() is not None:
+                self.vsplit.layout().activate()
+            in_pix = self._split_overlay.capture(vrect, fill=theme.color('window'), reuse_midflight=False)
+            self._split_overlay.start(out_pix, in_pix, vrect, duration_ms=180)
 
-    def _on_vsplit_rest(self):
-        cb = getattr(self, '_vsplit_on_done', None)
-        self._vsplit_on_done = None
-        if cb is not None:
-            cb()
-
-    def _on_vsplit_step(self, p: float):
-        a = getattr(self, '_vsplit_from', None)
-        b = getattr(self, '_vsplit_to', None)
-        if not a or not b or len(a) != len(b):
-            return
-        t = max(0.0, min(1.0, float(p)))
-        self.vsplit.setSizes([round(x + (y - x) * t) for x, y in zip(a, b)])
+    def _open_find(self):
+        if not self._drawer_pane.is_expanded():
+            self.now_panel.drawer_on = True
+            self.now_panel.events_button.set_variant('tonal')
+            self._toggle_drawer(True, animate=False)
+        self.switch.set_current('events')
+        self.filter.setFocus()
+        self.filter.selectAll()
 
     def _toggle_lanes(self, on):
         self.canvas.set_full(on)
@@ -3222,27 +4974,21 @@ QFrame#nowSectionCard {{
             want = self.progress.maximumHeight()  # 收回三条, 空出来的高度还给画面
         sizes[0] = max(220, total - want - sizes[2])
         sizes[1] = total - sizes[0] - sizes[2]
-        self._animate_vsplit(sizes)
+        self._apply_vsplit_snapshot(sizes)
         self.now_panel.show_time(self.t)  # 「看全部泳道」那行字跟着变
 
-    def _toggle_drawer(self, on):
+    def _toggle_drawer(self, on, *, animate=True):
+        sizes = self.vsplit.sizes()
+        total = sum(sizes)
         if on:
-            self.drawer.setVisible(True)
-            sizes = self.vsplit.sizes()
-            total = sum(sizes)
-            sizes[2] = max(220, int(total * 0.35))
-            sizes[0] = max(200, total - sizes[1] - sizes[2])
-            self._animate_vsplit(sizes)
+            want = max(220, int(total * 0.35)) if total > 0 else 260
+            self._drawer_pane.set_preferred_height(want)
+            self._drawer_pane.set_expanded(True, animate=animate)
             self._sync_table(self.t)
         else:
-            sizes = list(self.vsplit.sizes())
-            if sizes[2] <= 0 or not self.isVisible():
-                self.drawer.setVisible(False)
-                return
-            freed = sizes[2]
-            sizes[2] = 0
-            sizes[0] += freed
-            self._animate_vsplit(sizes, on_done=lambda: self.drawer.setVisible(False))
+            if sizes[2] > 0:
+                self._drawer_pane.set_preferred_height(sizes[2])
+            self._drawer_pane.set_expanded(False, animate=animate)
 
     def _open_folder(self):
         # 看的是导入的反馈包就打开那个包解出来的文件夹(反馈说明、日志都在里面)
@@ -3342,6 +5088,9 @@ QFrame#nowSectionCard {{
             return
         self._packing = True
         self._update_pack_button()
+        self.pack_progress_label.setText('准备打包…')
+        self.pack_progress_bar.setValue(0)
+        self.pack_progress_wrap.setVisible(True)
         threading.Thread(target=self._pack_worker,
                          args=(plan, note, with_exports, self.lap_box.currentData(), with_video, frames_mode),
                          name='axis_recorder_feedback', daemon=True).start()
@@ -3447,10 +5196,32 @@ QFrame#nowSectionCard {{
             box.deleteLater()
         return (accepted, note_text, with_exports, with_video, selected_frames)
 
+    def _on_pack_progress(self, stage, done, total):
+        if not self._packing:
+            return
+        pct = int(round(100 * done / total)) if total > 0 else 0
+        pct = max(0, min(100, pct))
+        self.pack_progress_bar.setRange(0, 100)
+        self.pack_progress_bar.setValue(pct)
+        self.pack_progress_label.setText(f'{stage} {pct}%')
+        self.pack_progress_wrap.setVisible(True)
+
     def _pack_worker(self, plan, note, with_exports, lap_slot, with_video=False, frames_mode=FRAMES_KEEP):
+        last_emit = [0.0, None]
+
+        def on_prog(stage, done, total):
+            now = time.monotonic()
+            if stage != last_emit[1] or done >= total or (now - last_emit[0]) >= 0.05:
+                last_emit[0] = now
+                last_emit[1] = stage
+                try:
+                    self.packProgress.emit(stage, done, total)
+                except RuntimeError:
+                    pass
+
         try:
             result = build_feedback(plan, note, with_exports, lap_slot, busy=self._recording, with_video=with_video,
-                                    frames_mode=frames_mode)
+                                    frames_mode=frames_mode, on_progress=on_prog)
         except Exception as e:
             result = e
         try:
@@ -3460,6 +5231,9 @@ QFrame#nowSectionCard {{
 
     def _on_packed(self, result):
         self._packing = False
+        self.pack_progress_wrap.setVisible(False)
+        self.pack_progress_bar.setValue(0)
+        self.pack_progress_label.setText('')
         self._update_pack_button()
         if isinstance(result, Exception):
             self._toast('error', '打包失败', str(result))
@@ -3483,3 +5257,20 @@ QFrame#nowSectionCard {{
     def dispose(self):
         self.timer.stop()
         self.play_timer.stop()
+        if hasattr(self, '_prefs_save_timer'):
+            self._prefs_save_timer.stop()
+        self.canvas._zoom_spring.stop()
+        self.frame_panel.view._minimap_spring.stop()
+        sp = getattr(self, '_vsplit_spring', None)
+        if sp is not None:
+            sp.stop()
+        if hasattr(self, '_drawer_pane') and self._drawer_pane is not None:
+            self._drawer_pane._spring.stop()
+        if hasattr(self, '_cold_overlay') and self._cold_overlay is not None:
+            self._cold_overlay.clear()
+        if hasattr(self, '_split_overlay') and self._split_overlay is not None:
+            self._split_overlay.clear()
+        try:
+            theme.changed.disconnect(self._on_theme_changed)
+        except (RuntimeError, TypeError):
+            pass

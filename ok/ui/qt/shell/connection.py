@@ -5,8 +5,8 @@ screenshot, choose the capture and interaction methods, and reach the log
 and folder tools.
 """
 
-from PySide6.QtCore import QCoreApplication, Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QMenu, QVBoxLayout, QWidget
+from PySide6.QtCore import QCoreApplication, QPoint, Qt, Signal
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QScrollArea, QVBoxLayout, QWidget
 
 from ok.core.capture_labels import capture_method_label
 from ok.ui.qt.kit.buttons import Button
@@ -15,13 +15,14 @@ from ok.ui.qt.kit.inputs import ComboBox
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.options import OptionGroup
 from ok.ui.qt.kit.popover import Popover
+from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
 from ok.ui.qt.kit.switch import Switch
 from ok.ui.qt.shell import diagnostics
 from ok.util.logger import Logger
 
 logger = Logger.get_logger(__name__)
 
-POPOVER_WIDTH = 520
+POPOVER_WIDTH = 460
 
 
 def _t(context: str, text: str) -> str:
@@ -119,7 +120,7 @@ class ConnectionPopover(Popover):
 
     def __init__(self, parent: QWidget):
         super().__init__(parent)
-        self.setFixedWidth(POPOVER_WIDTH)
+        self.setFixedWidth(self._compute_popover_width())
         self._devices = []
         self._capture_names = []
         self._interaction_names = []
@@ -128,7 +129,9 @@ class ConnectionPopover(Popover):
         close_button = Button(icon="x", variant="subtle", size="small")
         close_button.setToolTip(self.tr("Close") + " (Esc)")
         close_button.clicked.connect(self.close_popover)
-        header = QHBoxLayout()
+        self._header_widget = QWidget(self)
+        header = QHBoxLayout(self._header_widget)
+        header.setContentsMargins(0, 0, 0, 0)
         header.setSpacing(10)
         header.addWidget(Label(self.tr("Game window"), "subtitle"))
         header.addWidget(self.status_pill)
@@ -180,29 +183,102 @@ class ConnectionPopover(Popover):
         boxes_row.addStretch(1)
         boxes_row.addWidget(self.boxes_switch)
 
+        self.running_hint_row = QWidget()
+        hint_layout = QHBoxLayout(self.running_hint_row)
+        hint_layout.setContentsMargins(0, 0, 0, 0)
+        hint_layout.setSpacing(8)
         self.running_hint = Label(self.tr("Pause to switch window or capture method."), "caption")
         self.running_hint.setWordWrap(True)
-        self.running_hint.hide()
+        self.pause_now_button = Button(_t("LogWindow", "Pause"), "pause", "tonal", "small")
+        self.pause_now_button.clicked.connect(self._pause_executor)
+        hint_layout.addWidget(self.running_hint, 1)
+        hint_layout.addWidget(self.pause_now_button)
+        self.running_hint_row.hide()
+
+        self.scroll_content = QWidget()
+        self.scroll_content.setObjectName("scrollContents")
+        body_layout = QVBoxLayout(self.scroll_content)
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.setSpacing(10)
+        body_layout.addLayout(pick_row)
+        body_layout.addWidget(self.running_hint_row)
+        detail_row = QHBoxLayout()
+        detail_row.addWidget(self.details_label, 1)
+        detail_row.addWidget(self.screenshot_button)
+        body_layout.addLayout(detail_row)
+        body_layout.addSpacing(4)
+        body_layout.addWidget(Label(_t("StartTab", "Capture Method"), "section"))
+        body_layout.addWidget(self.capture_group)
+        body_layout.addSpacing(4)
+        body_layout.addWidget(Label(_t("StartTab", "Choose Interaction"), "section"))
+        body_layout.addWidget(self.interaction_group)
+        body_layout.addSpacing(4)
+        body_layout.addLayout(boxes_row)
+        body_layout.addLayout(tools)
+
+        self.scroll_area = QScrollArea(self)
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll_area.setWidget(self.scroll_content)
+        install_smooth_scroll(self.scroll_area)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 14)
         layout.setSpacing(10)
-        layout.addLayout(header)
-        layout.addLayout(pick_row)
-        layout.addWidget(self.running_hint)
-        detail_row = QHBoxLayout()
-        detail_row.addWidget(self.details_label, 1)
-        detail_row.addWidget(self.screenshot_button)
-        layout.addLayout(detail_row)
-        layout.addSpacing(4)
-        layout.addWidget(Label(_t("StartTab", "Capture Method"), "section"))
-        layout.addWidget(self.capture_group)
-        layout.addSpacing(4)
-        layout.addWidget(Label(_t("StartTab", "Choose Interaction"), "section"))
-        layout.addWidget(self.interaction_group)
-        layout.addSpacing(4)
-        layout.addLayout(boxes_row)
-        layout.addLayout(tools)
+        layout.addWidget(self._header_widget)
+        layout.addWidget(self.scroll_area, 1)
+
+    def _compute_popover_width(self, host=None) -> int:
+        win = host if host is not None else self.parentWidget()
+        if win is None:
+            return POPOVER_WIDTH
+        win_w = win.width()
+        if win_w <= 24:
+            return POPOVER_WIDTH
+        return min(POPOVER_WIDTH, win_w - 24)
+
+    def reposition(self) -> None:
+        if self._anchor is None:
+            return
+        window = self.parentWidget()
+        target_w = self._compute_popover_width(window)
+        if self.width() != target_w:
+            self.setFixedWidth(target_w)
+        if window is None:
+            super().reposition()
+            return
+        outer = self.layout()
+        inner = self.scroll_content.layout()
+        if outer is not None and inner is not None:
+            self._activate_subtree(self.scroll_content)
+            self._activate_subtree(self)
+            margins = outer.contentsMargins()
+            inner_w = max(1, target_w - margins.left() - margins.right() - 2)
+            content_h = inner.totalHeightForWidth(inner_w) if inner.hasHeightForWidth() \
+                else inner.totalSizeHint().height()
+            header_h = self._header_widget.sizeHint().height()
+            desired_h = margins.top() + margins.bottom() + header_h + outer.spacing() + content_h + 2
+            max_h = max(120, window.height() - 16)
+            self.resize(target_w, min(desired_h, max_h))
+            top_left = self._anchor.mapTo(window, QPoint(0, 0))
+            x = max(8, min(top_left.x(), window.width() - self.width() - 8))
+            space_above = max(0, top_left.y() - self._gap - 8)
+            space_below = max(0, window.height() - (top_left.y() + self._anchor.height() + self._gap) - 8)
+            use_above = self._above
+            if use_above and self.height() > space_above and space_below > space_above:
+                use_above = False
+            elif not use_above and self.height() > space_below and space_above > space_below:
+                use_above = True
+            self._active_above = use_above
+            y = (top_left.y() - self.height() - self._gap) if use_above \
+                else (top_left.y() + self._anchor.height() + self._gap)
+            self.move(x, max(8, min(y, window.height() - self.height() - 8)))
+            self._target_y = self.y()
+            if self.isVisible() and not self._spring.is_running():
+                self._shadow.sync(1.0)
+            return
+        super().reposition()
 
     # --- state ----------------------------------------------------------------
 
@@ -236,7 +312,7 @@ class ConnectionPopover(Popover):
         editable = og.executor.paused
         for widget in (self.window_combo, self.capture_group, self.interaction_group):
             widget.setEnabled(editable)
-        self.running_hint.setVisible(not editable)
+        self.running_hint_row.setVisible(not editable)
         if device is None:
             self.status_pill.setText(_t("StartTab", "Disconnected"))
             self.status_pill.set_tone("neutral")
@@ -256,6 +332,12 @@ class ConnectionPopover(Popover):
             self.reposition()
 
     # --- actions --------------------------------------------------------------
+
+    def _pause_executor(self) -> None:
+        from ok import og
+        og.executor.pause()
+        self._refresh_device_state()
+        self.changed.emit()
 
     def _on_window_picked(self, index: int) -> None:
         from ok import og

@@ -92,6 +92,13 @@ _PATHS = {
     "window-maximize": '<rect x="6" y="6" width="12" height="12" rx="1"/>',
     "window-restore": '<rect x="6" y="8.5" width="9.5" height="9.5" rx="1"/><path d="M8.5 6H17a1 1 0 0 1 1 1v8.5"/>',
     "window-close": '<path d="M6 6l12 12M18 6 6 18"/>',
+    "more": '<circle cx="5" cy="12" r="1.75" fill="currentColor" stroke="none"/>'
+            '<circle cx="12" cy="12" r="1.75" fill="currentColor" stroke="none"/>'
+            '<circle cx="19" cy="12" r="1.75" fill="currentColor" stroke="none"/>',
+    "save": '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>'
+            '<path d="M17 21v-8H7v8M7 3v5h8"/>',
+    "archive": '<rect x="2" y="4" width="20" height="5" rx="1"/>'
+               '<path d="M4 9v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9M10 13h4"/>',
 }
 
 ICON_NAMES = tuple(_PATHS)

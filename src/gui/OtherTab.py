@@ -18,7 +18,7 @@ class OtherTab(CustomTab):
         super().__init__()
         self.sections = TabStrip(look='underline')
         self.add_widget(self.sections)
-        self.stack = AnimatedStackedWidget(self)
+        self.stack = AnimatedStackedWidget(parent=self)
         self.add_widget(self.stack)
         self.panels = {}
         for key, title, panel_class in SECTIONS:

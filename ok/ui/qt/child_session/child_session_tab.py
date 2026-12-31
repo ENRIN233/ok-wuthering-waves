@@ -19,7 +19,7 @@ from ok.ui.qt.child_session.rdp_view import RdpView
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.cards import SettingGroup, SettingRow
 from ok.ui.qt.kit.dialogs import Dialog, confirm
-from ok.ui.qt.kit.feedback import Pill, show_toast
+from ok.ui.qt.kit.feedback import Pill, ProgressRing, show_toast
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.motion import CollapsiblePane
 from ok.ui.qt.kit.switch import Switch
@@ -94,6 +94,7 @@ class AspectView(QWidget):
 class ChildSessionTab(QWidget):
     status_ready = Signal(dict)
     agent_launch_failed = Signal(str)
+    _agent_launch_done = Signal()
 
     def __init__(self, config, device_manager, parent=None):
         super().__init__(parent)
@@ -135,6 +136,9 @@ class ChildSessionTab(QWidget):
         header.addWidget(Label(_tr('Child Session'), 'display', self))
         self.state_pill = Pill(_tr('Not started'), 'neutral', self)
         header.addWidget(self.state_pill)
+        self.busy_ring = ProgressRing(16, parent=self)
+        self.busy_ring.hide()
+        header.addWidget(self.busy_ring)
         header.addStretch(1)
         self.start_button = Button(_tr('Start'), 'play', 'primary', parent=self)
         self.start_button.clicked.connect(self.toggle_session)
@@ -203,10 +207,11 @@ class ChildSessionTab(QWidget):
         theme.install(self)
         self.status_ready.connect(self._apply_status)
         self.agent_launch_failed.connect(self._on_agent_launch_failed)
+        self._agent_launch_done.connect(lambda: self._sync_busy_indicator())
         communicate.child_session_connect.connect(self._on_start_requested)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
-        self.timer.start(REFRESH_MS)
+        # Status polling runs only while this page is visible (see showEvent/hideEvent).
         # Sound from the child session plays only while this page is in front and the
         # window is shown; otherwise ok-script's own audio session is muted.
         app = QApplication.instance()
@@ -292,6 +297,24 @@ class ChildSessionTab(QWidget):
             logger.info('child session auto start')
             self.start_session()
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._disposed:
+            self.refresh()
+            self.timer.start(REFRESH_MS)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self.timer.stop()
+
+    def _sync_busy_indicator(self, info=None):
+        if info is None:
+            info = self._status.get('agent')
+        transitioning = bool(
+            self._starting or self._launching_agent or (self.view.is_connected and not info)
+        )
+        self.busy_ring.setVisible(transitioning)
+
     def changeEvent(self, event):
         super().changeEvent(event)
         if event.type() == QEvent.Type.ParentChange and not self._auto_start_checked and not self._disposed:
@@ -343,6 +366,7 @@ class ChildSessionTab(QWidget):
         else:
             self.state_pill.setText(_tr('Not started'))
             self.state_pill.set_tone('neutral')
+        self._sync_busy_indicator(info)
 
         parts = []
         if session is not None:
@@ -447,6 +471,7 @@ class ChildSessionTab(QWidget):
         if self._disposed or self._launching_agent:
             return
         self._launching_agent = True
+        self._sync_busy_indicator()
         generation = self._launch_generation
         elevate = bool(self.settings.get('elevate', True))
         threading.Thread(
@@ -484,6 +509,8 @@ class ChildSessionTab(QWidget):
             logger.error('child session agent launch worker failed', e)
         finally:
             self._launching_agent = False
+            if not self._disposed:
+                self._agent_launch_done.emit()
 
     def _on_agent_launch_failed(self, message: str):
         if self._disposed:
@@ -535,6 +562,7 @@ class ChildSessionTab(QWidget):
         self._tried_passwordless = saved is None
         self._logged_in = False
         self._starting = True
+        self._sync_busy_indicator()
         self._launch_generation += 1
         self._release_startup_guard()
         self._startup_guard = host.StartupAppsLogonGuard()
@@ -560,6 +588,7 @@ class ChildSessionTab(QWidget):
             return
         self._starting = False
         self._stopping = True
+        self._sync_busy_indicator()
         self._cancel_reconnect()
         self._launch_generation += 1
         self._release_startup_guard()
@@ -595,6 +624,7 @@ class ChildSessionTab(QWidget):
     def _on_connected(self):
         self._starting = False
         self._start_agent_launcher()
+        self._sync_busy_indicator()
         self.refresh()
 
     def _on_login_complete(self):
@@ -631,6 +661,7 @@ class ChildSessionTab(QWidget):
         self._starting = False
         self._logged_in = False
         self._tried_passwordless = False
+        self._sync_busy_indicator()
         self._release_audio()
         pid_at_connect, self._termservice_pid = self._termservice_pid, None
         if was_logged_in and not self._disposed and win_api.is_termservice_restart(

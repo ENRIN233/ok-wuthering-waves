@@ -1,7 +1,7 @@
 import os
 from typing import TypedDict
 
-from PySide6.QtCore import Qt, QRect, QPoint, Signal, QRectF
+from PySide6.QtCore import Qt, QRect, QPoint, QPointF, Signal, QRectF
 from PySide6.QtGui import (QPainter, QPen, QColor, QPixmap, QMouseEvent,
                            QKeyEvent, QBrush, QFont, QWheelEvent)
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLineEdit, QListWidget,
@@ -236,6 +236,8 @@ class AnnotationCanvas(QWidget):
         super().__init__(parent)
         self.markup_window = parent
         self.pixmap = None      # original full-size pixmap
+        self._scaled_pixmap = None
+        self._scaled_pixmap_key = None
         self._image = None      # QImage for pixel color sampling
         self.scale = 1.0        # widget_size / image_size
         self._fit_scale = 1.0   # scale that fits the image to the widget
@@ -274,7 +276,33 @@ class AnnotationCanvas(QWidget):
         self.setMouseTracking(True)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
+    def _invalidate_scaled_pixmap(self):
+        self._scaled_pixmap = None
+        self._scaled_pixmap_key = None
+
+    def _get_scaled_pixmap(self):
+        if not self.pixmap or self.pixmap.isNull():
+            return None
+        dpr = max(1.0, float(self.devicePixelRatioF()))
+        phys_w = max(1, int(round(self.pixmap.width() * self.scale * dpr)))
+        phys_h = max(1, int(round(self.pixmap.height() * self.scale * dpr)))
+        # Avoid allocating multi-gigapixel pixmaps at extreme zoom levels.
+        if phys_w > 8192 or phys_h > 8192:
+            return None
+        key = (self.pixmap.cacheKey(), phys_w, phys_h, dpr)
+        if self._scaled_pixmap is None or self._scaled_pixmap_key != key:
+            scaled = self.pixmap.scaled(
+                phys_w, phys_h,
+                Qt.AspectRatioMode.IgnoreAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            scaled.setDevicePixelRatio(dpr)
+            self._scaled_pixmap = scaled
+            self._scaled_pixmap_key = key
+        return self._scaled_pixmap
+
     def set_image(self, image_path):
+        self._invalidate_scaled_pixmap()
         self.pixmap = QPixmap(image_path)
         if self.pixmap.isNull():
             logger.error(f"Failed to load image: {image_path}")
@@ -404,18 +432,21 @@ class AnnotationCanvas(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setRenderHint(QPainter.SmoothPixmapTransform)
 
         painter.fillRect(self.rect(), theme.color("sidebar"))
         selected_color = theme.color("accent")
         hover_color = theme.color("warning")
 
         if self.pixmap and not self.pixmap.isNull():
-            # Draw scaled image centered
-            dest = QRectF(self.offset_x, self.offset_y,
-                          self.pixmap.width() * self.scale,
-                          self.pixmap.height() * self.scale)
-            painter.drawPixmap(dest, self.pixmap, QRectF(self.pixmap.rect()))
+            cached = self._get_scaled_pixmap()
+            if cached is not None:
+                painter.drawPixmap(QPointF(self.offset_x, self.offset_y), cached)
+            else:
+                painter.setRenderHint(QPainter.SmoothPixmapTransform)
+                dest = QRectF(self.offset_x, self.offset_y,
+                              self.pixmap.width() * self.scale,
+                              self.pixmap.height() * self.scale)
+                painter.drawPixmap(dest, self.pixmap, QRectF(self.pixmap.rect()))
 
         # Draw annotations
         for i, ann in enumerate(self.annotations):
@@ -477,14 +508,28 @@ class AnnotationCanvas(QWidget):
                     elif h == HANDLE_BR:
                         painter.drawEllipse(QPoint(rr, rb), corner_size, corner_size)
 
-            # Draw label
-            painter.setPen(QPen(pen_color))
-            font = QFont()
-            font.setPointSize(9)
-            font.setBold(True)
-            painter.setFont(font)
+            # Draw label with subtle dark backdrop and edge clamping
             label = ann.get('category', '')
-            painter.drawText(rect.x() + 2, rect.y() - 4, label)
+            if label:
+                font = QFont()
+                font.setPointSize(9)
+                font.setBold(True)
+                painter.setFont(font)
+                fm = painter.fontMetrics()
+                pad_x, pad_y = 5, 2
+                bg_w = fm.horizontalAdvance(label) + pad_x * 2
+                bg_h = fm.height() + pad_y * 2
+                bg_x = max(0, min(rect.x(), max(0, self.width() - bg_w)))
+                bg_y = rect.y() - bg_h - 2
+                if bg_y < 0:
+                    bg_y = max(0, rect.y() + 2)
+                bg_rect = QRectF(bg_x, bg_y, bg_w, bg_h)
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(QColor(18, 20, 26, 185))
+                painter.drawRoundedRect(bg_rect, 4.0, 4.0)
+                text_color = pen_color.lighter(135) if pen_color.lightness() < 150 else pen_color
+                painter.setPen(QPen(text_color))
+                painter.drawText(bg_rect, Qt.AlignmentFlag.AlignCenter, label)
 
         # Draw preview while drawing
         if self.mode == self.MODE_DRAW and self.draw_start is not None and self.draw_preview is not None:
@@ -639,6 +684,7 @@ class AnnotationCanvas(QWidget):
         else:
             # Hover detection
             if self.mode == self.MODE_NONE:
+                prev_hover = (self.hovered_ann_index, self.hovered_handle)
                 idx, handle = self._find_handle_at(pos)
                 if handle != HANDLE_NONE:
                     self.hovered_ann_index = idx
@@ -651,15 +697,15 @@ class AnnotationCanvas(QWidget):
                         self.hovered_handle = HANDLE_NONE
                         self.setCursor(Qt.SizeAllCursor)
                     else:
-                        if self.hovered_ann_index != -1:
-                            self.hovered_ann_index = -1
-                            self.hovered_handle = HANDLE_NONE
+                        self.hovered_ann_index = -1
+                        self.hovered_handle = HANDLE_NONE
                         # Show hand cursor if zoomed beyond window
                         if self._is_zoomed_beyond_window():
                             self.setCursor(Qt.OpenHandCursor)
                         else:
                             self.setCursor(Qt.ArrowCursor)
-                self.update()
+                if (self.hovered_ann_index, self.hovered_handle) != prev_hover:
+                    self.update()
             elif self.mode == self.MODE_DRAW:
                 self.setCursor(Qt.CrossCursor)
                 if self.hovered_ann_index != -1:

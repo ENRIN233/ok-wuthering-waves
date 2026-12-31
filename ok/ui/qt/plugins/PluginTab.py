@@ -1,8 +1,10 @@
+import os
+import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal, Slot
-from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSizePolicy,
+from PySide6.QtCore import QObject, QProcess, QRunnable, Qt, QThreadPool, QTimer, Signal, Slot
+from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QScrollArea,
                                QVBoxLayout, QWidget)
 
 from ok import og
@@ -17,9 +19,9 @@ from ok.core.plugin_staging import (
 from ok.core.script_packager import get_ok_import_folder, scan_import_folders
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.cards import Card
+from ok.ui.qt.kit.components import EmptyState, NoticeBanner
 from ok.ui.qt.kit.dialogs import Dialog, confirm
 from ok.ui.qt.kit.feedback import Pill
-from ok.ui.qt.kit.icons import icon
 from ok.ui.qt.kit.inputs import ComboBox
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
@@ -55,6 +57,8 @@ class PluginCard(Card):
 
     def __init__(self, name, version='', parent=None):
         super().__init__(parent)
+        self.delete_button = None
+        self.update_buttons = []
         tile = QLabel(monogram(name), self)
         tile.setObjectName("taskTile")
         tile.setFixedSize(40, 40)
@@ -101,6 +105,9 @@ class PluginTab(QWidget):
         self.setObjectName("PluginTab")
         self._jobs = {}
         self._busy = False
+        self._checking = False
+        self._checking_namespaces = set()
+        self._last_github_url = ''
         self._delete_buttons = []
         self._update_buttons = []
         self._update_timers = {}
@@ -108,9 +115,11 @@ class PluginTab(QWidget):
         self._updates = {}
         self._check_errors = {}
         self._pending = {}
+        self._cards = {}  # namespace -> (signature, PluginCard)
+        self._empty_card = None
 
-        self.local_button = Button(self.tr('Add from ZIP'), "plus", "primary")
-        self.github_button = Button(self.tr('Add from GitHub'), "github")
+        self.github_button = Button(self.tr('Add from GitHub'), "github", "primary")
+        self.local_button = Button(self.tr('Add from ZIP'), "plus", "tonal")
         self.local_button.clicked.connect(self.add_local)
         self.github_button.clicked.connect(self.add_github)
         header = QHBoxLayout()
@@ -121,23 +130,15 @@ class PluginTab(QWidget):
         self.status_label = Label('', "secondary", self, word_wrap=True)
         title.addWidget(self.status_label)
         header.addLayout(title, 1)
-        header.addWidget(self.github_button, 0, Qt.AlignmentFlag.AlignTop)
         header.addWidget(self.local_button, 0, Qt.AlignmentFlag.AlignTop)
+        header.addWidget(self.github_button, 0, Qt.AlignmentFlag.AlignTop)
 
         # Shown while staged changes wait for a restart.
-        self.restart_label = QFrame(self)
-        self.restart_label.setObjectName("noticeBanner")
-        banner_icon = QLabel(self.restart_label)
-        self._banner_icon = banner_icon
-        banner_icon.setPixmap(icon("alert").pixmap(QSize(18, 18), self.devicePixelRatioF()))
-        theme.changed.connect(self._refresh_banner_icon)
-        banner_text = Label(self.tr('Restart the application to apply plugin changes.'), "body", self.restart_label,
-                            word_wrap=True)
-        banner = QHBoxLayout(self.restart_label)
-        banner.setContentsMargins(14, 10, 14, 10)
-        banner.setSpacing(10)
-        banner.addWidget(banner_icon)
-        banner.addWidget(banner_text, 1)
+        self.restart_label = NoticeBanner(
+            "warning", self.tr('Restart the application to apply plugin changes.'), self
+        )
+        self.restart_button = self.restart_label.set_action(self.tr('Restart now'), self.restart_app)
+        self.restart_button.set_icon("refresh")
         self.restart_label.hide()
 
         self.plugins = QWidget()
@@ -146,19 +147,19 @@ class PluginTab(QWidget):
         self.plugins_layout.setContentsMargins(0, 0, 0, 0)
         self.plugins_layout.setSpacing(10)
         self.plugins_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        scroll = QScrollArea(self)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        install_smooth_scroll(scroll)
-        scroll.setWidget(self.plugins)
+        self.scroll = QScrollArea(self)
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        install_smooth_scroll(self.scroll)
+        self.scroll.setWidget(self.plugins)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 18, 28, 20)
         layout.setSpacing(16)
         layout.addLayout(header)
         layout.addWidget(self.restart_label)
-        layout.addWidget(scroll, 1)
+        layout.addWidget(self.scroll, 1)
         theme.install(self)
 
         communicate.task_list_updated.connect(self.refresh)
@@ -170,37 +171,17 @@ class PluginTab(QWidget):
         ))
         self.refresh()
 
-    def _refresh_banner_icon(self):
-        import shiboken6
-        if shiboken6.isValid(self._banner_icon):
-            self._banner_icon.setPixmap(icon("alert").pixmap(QSize(18, 18), self.devicePixelRatioF()))
-
     def showEvent(self, event):
         self.refresh()
         super().showEvent(event)
 
     def _empty_state(self):
-        card = Card(self.plugins, look="inset")
-        card.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        glyph = QLabel(card)
-        glyph.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        glyph.setPixmap(icon("grid").pixmap(QSize(32, 32), self.devicePixelRatioF()))
-        def _refresh_glyph(g=glyph, c=card):
-            import shiboken6
-            if shiboken6.isValid(g) and shiboken6.isValid(c):
-                g.setPixmap(icon("grid").pixmap(QSize(32, 32), c.devicePixelRatioF()))
-        theme.changed.connect(_refresh_glyph)
-        title = Label(self.tr('No plugins installed.'), "strong", card)
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        hint = Label(self.tr('Add a plugin from a ZIP file or a GitHub release.'), "secondary", card)
-        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(24, 36, 24, 36)
-        layout.setSpacing(8)
-        layout.addWidget(glyph)
-        layout.addWidget(title)
-        layout.addWidget(hint)
-        return card
+        return EmptyState(
+            "grid",
+            self.tr('No plugins installed.'),
+            self.tr('Add a plugin from a ZIP file or a GitHub release.'),
+            self.plugins,
+        )
 
     def _change_message(self, change):
         if change['phase'] in ('failed', 'recovery'):
@@ -213,15 +194,38 @@ class PluginTab(QWidget):
             return self.tr('Deletion staged. Restart to apply.'), "warning"
         return self.tr('Update staged: {}. Restart to apply.').format(change.get('version', '')), "warning"
 
+    def _build_card(self, entry, errors, change, source, update_tag, check_error):
+        namespace = entry['file_name']
+        card = PluginCard(entry['script_name'], entry['version'], self.plugins)
+        if errors:
+            card.add_note('\n'.join(errors), "danger")
+        if change is not None:
+            card.add_note(*self._change_message(change))
+        if check_error is not None:
+            card.add_note(self.tr('Update check failed: {}').format(check_error), "warning")
+        if change is None and source is not None:
+            card.add_note(self.tr('From GitHub: {}').format(source['repository']))
+            if update_tag is not None:
+                update = card.add_action(Button(self.tr('Update to {}').format(update_tag), "download", "primary"))
+                update.clicked.connect(lambda _checked=False, entry=entry: self.update_plugin(entry))
+                card.update_buttons.append(update)
+            check = card.add_action(Button(self.tr('Check for updates'), "refresh", "subtle"))
+            check.clicked.connect(lambda _checked=False, entry=entry: self.check_updates(entry))
+            card.update_buttons.append(check)
+        if change is not None:
+            button = card.add_action(Button(self.tr('Cancel pending change'), "x"))
+            button.setProperty('pendingChangeLocked', change['phase'] not in {'pending', 'failed'})
+            button.clicked.connect(lambda _checked=False, namespace=namespace: self.cancel_change(namespace))
+        else:
+            button = card.add_action(Button(self.tr('Delete plugin'), "trash", "subtle"))
+            button.clicked.connect(lambda _checked=False, entry=entry: self.delete_plugin(entry))
+        card.delete_button = button
+        return card
+
     @Slot()
     def refresh(self):
-        while self.plugins_layout.count():
-            item = self.plugins_layout.takeAt(0)
-            if item.widget() is not None:
-                item.widget().hide()
-                item.widget().deleteLater()
-        self._delete_buttons = []
-        self._update_buttons = []
+        vbar = self.scroll.verticalScrollBar()
+        saved_scroll = vbar.value()
         entries = scan_import_folders()
         self._pending = pending_plugin_changes()
         installed = {entry['file_name'] for entry in entries}
@@ -231,64 +235,117 @@ class PluginTab(QWidget):
                                 'folder': str(Path(get_ok_import_folder()) / namespace), 'version': ''})
         self.restart_label.setVisible(any(
             change['phase'] != 'failed' for change in self._pending.values()))
-        self._schedule_update_checks(entries)
+        # Read each plugin's source metadata once per refresh cycle.
+        sources = {entry['file_name']: read_plugin_source(entry['folder']) for entry in entries}
+        self._schedule_update_checks(entries, sources=sources)
+
         if not entries:
-            self.plugins_layout.addWidget(self._empty_state())
+            for _sig, old_card in self._cards.values():
+                self.plugins_layout.removeWidget(old_card)
+                old_card.hide()
+                old_card.deleteLater()
+            self._cards.clear()
+            self._delete_buttons = []
+            self._update_buttons = []
+            if self._empty_card is None:
+                self._empty_card = self._empty_state()
+                self.plugins_layout.addWidget(self._empty_card)
+            self._empty_card.show()
+            return
+
+        if self._empty_card is not None:
+            self.plugins_layout.removeWidget(self._empty_card)
+            self._empty_card.hide()
+            self._empty_card.deleteLater()
+            self._empty_card = None
+
         manager = og.task_manager
+        seen = set()
+        desired_cards = []
+        new_delete_buttons = []
+        new_update_buttons = []
         for entry in entries:
             namespace = entry['file_name']
-            card = PluginCard(entry['script_name'], entry['version'], self.plugins)
+            seen.add(namespace)
             loaded = manager.imported_scripts.get(namespace, {})
-            errors = loaded.get('errors', []) + list(loaded.get('tab_errors', {}).values())
-            if errors:
-                card.add_note('\n'.join(errors), "danger")
+            errors = tuple(loaded.get('errors', []) + list(loaded.get('tab_errors', {}).values()))
             change = self._pending.get(namespace)
-            if change is not None:
-                card.add_note(*self._change_message(change))
-            if namespace in self._check_errors:
-                card.add_note(self.tr('Update check failed: {}').format(self._check_errors[namespace]), "warning")
-            if change is None and read_plugin_source(entry['folder']) is not None:
-                card.add_note(self.tr('From GitHub: {}').format(read_plugin_source(entry['folder'])['repository']))
-                if namespace in self._updates:
-                    version = self._updates[namespace][0]['tag']
-                    update = card.add_action(Button(self.tr('Update to {}').format(version), "download", "primary"))
-                    update.setEnabled(not self._busy)
-                    update.clicked.connect(lambda _checked=False, entry=entry: self.update_plugin(entry))
-                    self._update_buttons.append(update)
-                check = card.add_action(Button(self.tr('Check for updates'), "refresh", "subtle"))
-                check.setEnabled(not self._busy)
-                check.clicked.connect(lambda _checked=False, entry=entry: self.check_updates(entry))
-                self._update_buttons.append(check)
-            if change is not None:
-                button = card.add_action(Button(self.tr('Cancel pending change'), "x"))
-                button.setProperty('pendingChangeLocked', change['phase'] not in {'pending', 'failed'})
-                button.setEnabled(not self._busy and change['phase'] in {'pending', 'failed'})
-                button.clicked.connect(lambda _checked=False, namespace=namespace: self.cancel_change(namespace))
+            change_sig = (
+                (change['phase'], change.get('action'), change.get('version'), change.get('error', ''))
+                if change is not None else None
+            )
+            source = sources.get(namespace)
+            source_sig = (source.get('repository'), source.get('tag', '')) if source is not None else None
+            check_error = self._check_errors.get(namespace)
+            update_tag = self._updates[namespace][0]['tag'] if namespace in self._updates else None
+            sig = (entry['script_name'], entry['version'], entry['folder'],
+                   errors, change_sig, check_error, source_sig, update_tag)
+            existing = self._cards.get(namespace)
+            if existing is not None and existing[0] == sig:
+                card = existing[1]
             else:
-                button = card.add_action(Button(self.tr('Delete plugin'), "trash", "subtle"))
-                button.setEnabled(not self._busy)
-                button.clicked.connect(lambda _checked=False, entry=entry: self.delete_plugin(entry))
-            self._delete_buttons.append(button)
-            self.plugins_layout.addWidget(card)
+                if existing is not None:
+                    old_card = existing[1]
+                    self.plugins_layout.removeWidget(old_card)
+                    old_card.hide()
+                    old_card.deleteLater()
+                card = self._build_card(entry, errors, change, source, update_tag, check_error)
+                self._cards[namespace] = (sig, card)
+            for btn in card.update_buttons:
+                btn.setEnabled(not self._busy)
+                new_update_buttons.append(btn)
+            if card.delete_button is not None:
+                card.delete_button.setEnabled(
+                    not self._busy and not card.delete_button.property('pendingChangeLocked')
+                )
+                new_delete_buttons.append(card.delete_button)
+            desired_cards.append(card)
+
+        for namespace in list(self._cards):
+            if namespace not in seen:
+                _sig, old_card = self._cards.pop(namespace)
+                self.plugins_layout.removeWidget(old_card)
+                old_card.hide()
+                old_card.deleteLater()
+
+        # Reorder only positions that changed so existing cards keep layout & scroll state.
+        for index, card in enumerate(desired_cards):
+            item = self.plugins_layout.itemAt(index)
+            if item is None or item.widget() is not card:
+                self.plugins_layout.insertWidget(index, card)
+
+        self._delete_buttons = new_delete_buttons
+        self._update_buttons = new_update_buttons
+        vbar.setValue(min(saved_scroll, vbar.maximum()))
+
+    def _set_status(self, text, error=False):
+        self.status_label.setText(text)
+        set_style_property(self.status_label, "tone", "danger" if error else "")
+
+    def _sync_job_state(self, show_working=False):
+        busy = any(not meta[2] for meta in self._jobs.values())
+        self._checking = any(meta[2] for meta in self._jobs.values())
+        self._set_busy(busy, quiet=not show_working)
 
     def _set_busy(self, busy, quiet=False):
         self._busy = busy
-        for button in (self.local_button, self.github_button, *self._delete_buttons, *self._update_buttons):
+        for button in (self.local_button, self.github_button, self.restart_button,
+                       *self._delete_buttons, *self._update_buttons):
             button.setEnabled(not busy and not button.property('pendingChangeLocked'))
         if busy and not quiet:
-            self.status_label.setText(self.tr('Working…'))
+            self._set_status(self.tr('Working…'))
 
     def _start_job(self, operation, callback, on_error=None, quiet=False):
-        self._set_busy(True, quiet=quiet)
         worker = _Job(operation)
-        self._jobs[worker] = (callback, on_error)
+        self._jobs[worker] = (callback, on_error, bool(quiet))
+        self._sync_job_state(show_working=not quiet)
         worker.signals.finished.connect(self._job_finished)
         QThreadPool.globalInstance().start(worker)
 
     @Slot(object, object, object)
     def _job_finished(self, worker, result, error):
-        callback, on_error = self._jobs.pop(worker)
-        self._set_busy(bool(self._jobs), quiet=True)
+        callback, on_error, _quiet = self._jobs.pop(worker)
+        self._sync_job_state(show_working=False)
         try:
             if error:
                 if on_error is not None:
@@ -298,7 +355,7 @@ class PluginTab(QWidget):
             callback(result)
         except Exception as failure:
             logger.warning(f'Plugin operation failed: {failure}')
-            self.status_label.setText(self.tr('Plugin operation failed: {}').format(failure))
+            self._set_status(self.tr('Plugin operation failed: {}').format(failure), error=True)
 
     def add_local(self):
         if self._busy or not self._confirm_import():
@@ -315,15 +372,29 @@ class PluginTab(QWidget):
         try:
             repository = QLineEdit(dialog.panel)
             repository.setPlaceholderText('https://github.com/owner/repository')
+            repository.setClearButtonEnabled(True)
+            if self._last_github_url:
+                repository.setText(self._last_github_url)
+                repository.selectAll()
             dialog.body.addWidget(repository)
-            dialog.ok_button.setEnabled(False)
+            dialog.ok_button.setEnabled(bool(repository.text().strip()))
             repository.textChanged.connect(lambda text: dialog.ok_button.setEnabled(bool(text.strip())))
             QTimer.singleShot(0, repository.setFocus)
             if dialog.exec():
-                value = repository.text()
-                self._start_job(lambda: github_release_assets(value), self._select_release)
+                value = repository.text().strip()
+                self._last_github_url = value
+                self._start_job(
+                    lambda: github_release_assets(value),
+                    self._select_release,
+                    on_error=lambda error, url=value: self._on_github_lookup_failed(url, error),
+                )
         finally:
             dialog.deleteLater()
+
+    def _on_github_lookup_failed(self, url, error):
+        self._last_github_url = url
+        logger.warning(f'Plugin operation failed: {error}')
+        self._set_status(self.tr('Plugin operation failed: {}').format(error), error=True)
 
     def _confirm_import(self):
         return ImportWarningDialog.confirm_import(self)
@@ -337,7 +408,7 @@ class PluginTab(QWidget):
                 choices = ComboBox([asset['name'] for asset in assets], dialog.panel)
                 dialog.body.addWidget(choices)
                 if not dialog.exec():
-                    self.status_label.clear()
+                    self._set_status('')
                     return
                 selected = assets[choices.currentIndex()]
             finally:
@@ -372,22 +443,23 @@ class PluginTab(QWidget):
                 prepared.close()
 
         def complete(result):
+            self._last_github_url = ''
             if result['restart_required']:
-                self.status_label.clear()
+                self._set_status('')
             else:
                 manager.load_import_folder(result['folder'])
-                self.status_label.setText(self.tr('Plugin installed.'))
+                self._set_status(self.tr('Plugin installed.'))
             self.refresh()
 
         self._start_job(install, complete)
 
-    def _schedule_update_checks(self, entries):
+    def _schedule_update_checks(self, entries, sources=None):
         now = time.monotonic()
         tokens = {}
         for entry in entries:
             namespace = entry['file_name']
             loaded = og.task_manager.imported_scripts.get(namespace)
-            source = read_plugin_source(entry['folder'])
+            source = sources.get(namespace) if sources is not None else read_plugin_source(entry['folder'])
             if loaded is None or source is None or namespace in self._pending:
                 continue
             token = (id(loaded), entry['version'], source['repository'], source.get('tag', ''))
@@ -418,7 +490,7 @@ class PluginTab(QWidget):
     def _automatic_check(self, namespace, token):
         if self._plugin_tokens.get(namespace) != token:
             return
-        if self._busy:
+        if self._busy or namespace in self._checking_namespaces:
             self._update_timers[namespace].start(1000)
             return
         entry = next((entry for entry in scan_import_folders() if entry['file_name'] == namespace), None)
@@ -429,36 +501,44 @@ class PluginTab(QWidget):
         if self._busy or entry['file_name'] in self._pending:
             return
         namespace = entry['file_name']
+        if automatic and namespace in self._checking_namespaces:
+            return
         token = self._plugin_tokens.get(namespace)
         timer = self._update_timers.get(namespace)
         if timer is not None:
             timer.stop()
+        if automatic:
+            self._checking_namespaces.add(namespace)
 
         def complete(assets):
+            if automatic:
+                self._checking_namespaces.discard(namespace)
             if self._plugin_tokens.get(namespace) != token:
                 return
             self._check_errors.pop(namespace, None)
             if assets:
                 self._updates[namespace] = assets
-                self.status_label.setText(self.tr('Update available for {}: {}').format(
+                self._set_status(self.tr('Update available for {}: {}').format(
                     entry['script_name'], assets[0]['tag']))
             else:
                 self._updates.pop(namespace, None)
                 if not automatic:
-                    self.status_label.setText(self.tr('Plugin is up to date.'))
+                    self._set_status(self.tr('Plugin is up to date.'))
             self.refresh()
 
         def failed(error):
+            if automatic:
+                self._checking_namespaces.discard(namespace)
             if self._plugin_tokens.get(namespace) != token:
                 return
             self._check_errors[namespace] = error
             if not automatic:
-                self.status_label.setText(self.tr('Update check failed: {}').format(error))
+                self._set_status(self.tr('Update check failed: {}').format(error), error=True)
             self.refresh()
 
         self._start_job(lambda: plugin_update_assets(entry), complete, on_error=failed, quiet=automatic)
         if not automatic:
-            self.status_label.setText(self.tr('Checking for updates…'))
+            self._set_status(self.tr('Checking for updates…'))
 
     def update_plugin(self, entry):
         if self._busy or not self._confirm_import():
@@ -476,16 +556,34 @@ class PluginTab(QWidget):
         try:
             og.task_manager.delete_imported_script(entry['file_name'])
             self.refresh()
-            self.status_label.clear()
+            self._set_status('')
         except Exception as error:
-            self.status_label.setText(self.tr('Plugin operation failed: {}').format(error))
+            self._set_status(self.tr('Plugin operation failed: {}').format(error), error=True)
 
     def cancel_change(self, namespace):
         if self._busy:
             return
         try:
             cancel_pending_plugin_change(namespace)
-            self.status_label.clear()
+            self._set_status('')
             self.refresh()
         except Exception as error:
-            self.status_label.setText(self.tr('Plugin operation failed: {}').format(error))
+            self._set_status(self.tr('Plugin operation failed: {}').format(error), error=True)
+
+    def restart_app(self):
+        if self._busy:
+            return
+        if not confirm(self, self.tr('Restart now'),
+                       self.tr('Restart the application now to apply plugin changes?'),
+                       ok_text=self.tr('Restart now')):
+            return
+        try:
+            args = sys.argv[1:] if getattr(sys, 'frozen', False) else sys.argv
+            result = QProcess.startDetached(sys.executable, list(args), os.getcwd())
+            started = result[0] if isinstance(result, tuple) else bool(result)
+            if not started:
+                raise RuntimeError(self.tr('Could not launch a new application instance.'))
+        except Exception as error:
+            self._set_status(self.tr('Plugin operation failed: {}').format(error), error=True)
+            return
+        communicate.quit.emit()

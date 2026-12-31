@@ -1,5 +1,5 @@
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy
 
 from ok.ui.qt.kit.icons import icon as kit_icon
@@ -31,7 +31,7 @@ class Button(QPushButton):
         self._icon_source = None
         self._press_p = 0.0
         self._hover_p = 0.0
-        self._last_margin_sig = None
+        self._last_pad = None
         self._keyboard_focus = False
         self.setProperty("variant", variant)
         self.setProperty("size", size)
@@ -62,7 +62,7 @@ class Button(QPushButton):
 
         self._press_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_press_step, owner=self)
         self._hover_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_hover_step, owner=self)
-        self.pressed.connect(lambda: self._press_spring.set_target(1.0))
+        self.pressed.connect(self._on_pressed)
         self.released.connect(lambda: self._press_spring.set_target(0.0))
 
         self.setText(text)
@@ -70,9 +70,18 @@ class Button(QPushButton):
         self.set_icon(icon)
         theme.changed.connect(self._refresh_icon)
 
+    def _on_pressed(self) -> None:
+        if not self.isEnabled():
+            return
+        # Immediate frame-0 tactile feedback before the first spring tick.
+        if self._press_p < 0.55:
+            self._press_spring.snap(0.55, notify=False)
+            self._press_p = 0.55
+            self.update()
+        self._press_spring.set_target(1.0)
+
     def _on_press_step(self, value: float) -> None:
         self._press_p = float(value)
-        self._sync_press_margins()
         self.update()
 
     def _on_hover_step(self, value: float) -> None:
@@ -82,12 +91,9 @@ class Button(QPushButton):
     def _sync_press_margins(self) -> None:
         icon_only = not self._text_label.text() and self._icon_source is not None
         pad = 0 if icon_only else SIZES[self._size][1]
-        # Subtle 1px physical press-down sink on pointer-down (Apple §1 instant response)
-        sink = 1 if self._press_p >= 0.45 and self.isEnabled() else 0
-        sig = (pad, sink)
-        if sig != self._last_margin_sig:
-            self._last_margin_sig = sig
-            self.layout().setContentsMargins(pad, sink, pad, 0)
+        if pad != self._last_pad:
+            self._last_pad = pad
+            self.layout().setContentsMargins(pad, 0, pad, 0)
 
     def enterEvent(self, event) -> None:
         super().enterEvent(event)
@@ -99,6 +105,12 @@ class Button(QPushButton):
         self._hover_spring.set_target(0.0)
         if not self.isDown():
             self._press_spring.set_target(0.0)
+
+    def mousePressEvent(self, event) -> None:
+        if self._keyboard_focus:
+            self._keyboard_focus = False
+            self.update()
+        super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:
         super().mouseMoveEvent(event)
@@ -138,10 +150,21 @@ class Button(QPushButton):
                 painter.setBrush(sheen)
                 painter.drawRoundedRect(rect, radius, radius)
             if self._press_p > 0.01:
-                shade = QColor(0, 0, 0, round((42 if dark else 22) * self._press_p))
+                clip = QPainterPath()
+                clip.addRoundedRect(rect, radius, radius)
+                painter.save()
+                painter.setClipPath(clip)
+                shade = QColor(0, 0, 0, round((46 if dark else 24) * self._press_p))
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(shade)
                 painter.drawRoundedRect(rect, radius, radius)
+                # Paint-time 1px downward depression avoids triggering child layout recalculation.
+                if self._press_p >= 0.45:
+                    painter.translate(0.0, 1.0)
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    painter.setPen(QPen(QColor(0, 0, 0, round((64 if dark else 28) * self._press_p)), 1.0))
+                    painter.drawLine(rect.topLeft(), rect.topRight())
+                painter.restore()
         if show_focus:
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(theme.accent(), 1.5))
@@ -238,6 +261,7 @@ class Button(QPushButton):
             if event.type() == event.Type.EnabledChange:
                 self.setCursor(Qt.CursorShape.PointingHandCursor if self.isEnabled() else Qt.CursorShape.ArrowCursor)
             if not self.isEnabled():
+                self._keyboard_focus = False
                 self._hover_spring.snap(0.0)
                 self._press_spring.snap(0.0)
             self._refresh_icon()

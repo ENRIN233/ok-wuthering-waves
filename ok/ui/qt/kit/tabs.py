@@ -1,11 +1,12 @@
 import math
 
 from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QFontMetricsF, QIcon
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QFontMetricsF, QIcon, QPainter, QPen
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy
 
 from ok.ui.qt.kit.icons import icon as kit_icon
 from ok.ui.qt.kit.motion import SlidingIndicator, paint_rounded
+from ok.ui.qt.kit.spring import SPRING_MICRO, Spring
 from ok.ui.qt.kit.theme import set_style_property, theme
 
 LOOKS = ("pill", "underline")
@@ -79,10 +80,17 @@ class TabItem(QPushButton):
     def __init__(self, key: str, text: str, count=None, icon=None, look: str = "pill", parent=None):
         super().__init__(parent)
         self.key = key
+        self._look = look
         self._icon_source = icon
+        self._press_p = 0.0
+        self._hover_p = 0.0
+        self._keyboard_focus = False
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setProperty("look", look)
+        if look == "pill":
+            # Concentric inside TabStrip (10px outer - 1px border - 3px inset = 6px).
+            self.setStyleSheet("TabItem { border-radius: 6px; }")
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(30 if look == "pill" else 40)
 
@@ -106,10 +114,93 @@ class TabItem(QPushButton):
         layout.addWidget(self.text_label)
         layout.addWidget(self.count_label, 0, Qt.AlignmentFlag.AlignVCenter)
 
+        self._press_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_press_step, owner=self)
+        self._hover_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_hover_step, owner=self)
+        self.pressed.connect(self._on_pressed)
+        self.released.connect(lambda: self._press_spring.set_target(0.0))
+
         self.set_count(count)
         self._refresh_icon()
         self.toggled.connect(self._on_toggled)
         theme.changed.connect(self._refresh_icon)
+
+    def _on_pressed(self) -> None:
+        if not self.isEnabled():
+            return
+        if self._press_p < 0.5:
+            self._press_spring.snap(0.5, notify=False)
+            self._press_p = 0.5
+            self.update()
+        self._press_spring.set_target(1.0)
+
+    def _on_press_step(self, value: float) -> None:
+        self._press_p = float(value)
+        self.update()
+
+    def _on_hover_step(self, value: float) -> None:
+        self._hover_p = float(value)
+        self.update()
+
+    def enterEvent(self, event) -> None:
+        super().enterEvent(event)
+        if self.isEnabled():
+            self._hover_spring.set_target(1.0)
+
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        self._hover_spring.set_target(0.0)
+        if not self.isDown():
+            self._press_spring.set_target(0.0)
+
+    def mousePressEvent(self, event) -> None:
+        if self._keyboard_focus:
+            self._keyboard_focus = False
+            self.update()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        super().mouseMoveEvent(event)
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            self._press_spring.set_target(1.0 if self.hitButton(event.position().toPoint()) else 0.0)
+
+    def focusInEvent(self, event) -> None:
+        self._keyboard_focus = event.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason)
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event) -> None:
+        self._keyboard_focus = False
+        super().focusOutEvent(event)
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        show_focus = self.hasFocus() and self.focusPolicy() != Qt.FocusPolicy.NoFocus and self._keyboard_focus
+        if (not self.isEnabled() or (self._hover_p <= 0.01 and self._press_p <= 0.01)) and not show_focus:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        dark = theme.is_dark()
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        is_pill = self._look == "pill"
+        radius = 6.0 if is_pill else 4.0
+        fb_rect = rect if is_pill else rect.adjusted(1.5, 3.5, -1.5, -3.5)
+        if self.isEnabled():
+            hover_mix = self._hover_p * max(0.0, 1.0 - self._press_p)
+            if hover_mix > 0.01:
+                alpha = (12 if dark else 16) if not self.isChecked() else (8 if dark else 10)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(255, 255, 255, round(alpha * hover_mix)) if dark else QColor(0, 0, 0, round(alpha * hover_mix)))
+                painter.drawRoundedRect(fb_rect, radius, radius)
+            if self._press_p > 0.01:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(0, 0, 0, round((36 if dark else 18) * self._press_p)))
+                painter.drawRoundedRect(fb_rect, radius, radius)
+        if show_focus:
+            ring_rect = fb_rect.adjusted(0.75, 0.75, -0.75, -0.75)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(theme.accent(), 1.5))
+            painter.drawRoundedRect(ring_rect, max(0.0, radius - 0.75), max(0.0, radius - 0.75))
 
     def text(self) -> str:
         return self.text_label.full_text()
@@ -133,6 +224,10 @@ class TabItem(QPushButton):
         super().changeEvent(event)
         if event.type() == QEvent.Type.DevicePixelRatioChange:
             self._refresh_icon()
+        elif event.type() == QEvent.Type.EnabledChange and not self.isEnabled():
+            self._keyboard_focus = False
+            self._hover_spring.snap(0.0)
+            self._press_spring.snap(0.0)
 
     def keyPressEvent(self, event) -> None:
         parent = self.parentWidget()
@@ -286,7 +381,7 @@ class TabStrip(QFrame):
             fill.setAlphaF(0.20 if dark else 0.14)
             border = QColor(theme.color("accent"))
             border.setAlphaF(0.42 if dark else 0.30)
-            paint_rounded(self, rect, 7, fill, border, specular=0.14 if dark else 0.55)
+            paint_rounded(self, rect, 6, fill, border, specular=0.14 if dark else 0.55)
 
     def eventFilter(self, watched, event) -> bool:
         if event.type() in (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.Hide):
@@ -363,6 +458,7 @@ class TabStrip(QFrame):
             target = visible[(visible.index(current) + step) % len(visible)]
         target.setChecked(True)
         target.setFocus(Qt.FocusReason.TabFocusReason)
+        target.update()
 
     def _on_toggled(self, button, checked: bool) -> None:
         if checked:

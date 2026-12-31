@@ -60,7 +60,7 @@ def _export_sources():
 
 def _export_logs(zip_path: Path, log_folders, image_folders, info_lines) -> None:
     from ok import og
-    from ok.ui.qt.util.Alert import alert_error
+    from ok.ui.qt.util.Alert import alert_error, alert_info
     from ok.util.log_export import build_log_archive
     try:
         started = time.perf_counter()
@@ -68,6 +68,7 @@ def _export_logs(zip_path: Path, log_folders, image_folders, info_lines) -> None
         logger.info(f'export_logs {zip_path} size={result.size} files={len(result.included)} '
                     f'left_out_for_size={len(result.skipped_too_large)} truncated={result.truncated} '
                     f'took={time.perf_counter() - started:.2f}s')
+        alert_info(f"{_tr('Logs exported')}: {zip_path.name}")
         reveal_in_explorer(zip_path)
     except Exception as e:
         logger.error('export_logs exception', e)
@@ -83,6 +84,7 @@ def export_logs() -> None:
     """
 
     from ok import og
+    from ok.ui.qt.util.Alert import alert_error
     from ok.util.file import get_downloads_folder, sanitize_filename
     if not _export_lock.acquire(blocking=False):
         logger.info('export_logs already running')
@@ -95,9 +97,10 @@ def export_logs() -> None:
         info_lines = [f"app: {og.config.get('gui_title')} {og.config.get('version', '')}".rstrip()]
         threading.Thread(target=_export_logs, args=(zip_path, log_folders, image_folders, info_lines),
                          name="ExportLogs", daemon=True).start()
-    except Exception:
+    except Exception as e:
         _export_lock.release()
-        raise
+        logger.error('export_logs start exception', e)
+        alert_error(f"{og.app.tr('Export failed')}: {e}", tray=True)
 
 
 def _ocr_log() -> None:
@@ -107,11 +110,23 @@ def _ocr_log() -> None:
         if og.executor.paused:
             alert_error(_tr("Please Start First"))
             return
-        result = og.executor.get_all_tasks()[0].ocr(log=True, screenshot=True)
-        alert_info(_tr(f"OCR success (Logged): {result}"))
-        folder = og.ok.screenshot.screenshot_folder
+        tasks = og.executor.get_all_tasks()
+        if not tasks:
+            alert_error(_tr("No tasks available for OCR"))
+            return
+        result = tasks[0].ocr(log=True, screenshot=True)
+        if result:
+            preview = str(result)
+            if len(preview) > 200:
+                preview = preview[:200] + "..."
+            alert_info(f"{_tr('OCR success (Logged)')}: {preview}")
+        else:
+            alert_info(_tr("OCR finished: no text detected"))
+        screenshot = getattr(og.ok, 'screenshot', None)
+        folder = getattr(screenshot, 'screenshot_folder', None)
         if folder:
             folder_abs = os.path.abspath(folder)
+            os.makedirs(folder_abs, exist_ok=True)
             if result:
                 with open(os.path.join(folder_abs, 'ocr_result.txt'), 'w', encoding='utf-8') as f:
                     for box in result:
@@ -119,6 +134,7 @@ def _ocr_log() -> None:
             open_explorer_folder(folder_abs)
     except Exception as e:
         logger.error('debug ocr_log exception', e)
+        alert_error(f"{_tr('OCR failed')}: {e}")
 
 
 def ocr_log() -> None:

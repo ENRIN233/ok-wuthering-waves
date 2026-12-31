@@ -64,7 +64,8 @@ def should_skip_motion(widget=None) -> bool:
     """
     from ok.ui.qt.kit.theme import theme
 
-    if theme.reduced_motion():
+    reduced_fn = getattr(theme, "effective_reduced_motion", None)
+    if reduced_fn() if callable(reduced_fn) else theme.reduced_motion():
         return True
     if widget is not None:
         if not shiboken6.isValid(widget) or not widget.isVisible():
@@ -129,11 +130,16 @@ def _solve_spring(x0: float, v0: float, dt: float, damping: float, response: flo
 class _FrameClock(QObject):
     """Single shared high-precision animation clock; auto-stops when idle."""
 
+    _SCREEN_SYNC_INTERVAL_SEC = 0.5
+
     def __init__(self):
         super().__init__()
         self._timer = None
         self._items = []
+        self._throttle: dict[int, list[float]] = {}
         self._last_time = 0.0
+        self._last_screen_sync = 0.0
+        self._watched_handle = None
 
     def _ensure_timer(self) -> QTimer | None:
         app = QGuiApplication.instance()
@@ -145,16 +151,58 @@ class _FrameClock(QObject):
             self._timer.timeout.connect(self._tick)
         return self._timer
 
-    def _sync_interval(self, timer: QTimer) -> None:
-        screen = None
+    def _watch_window_handle(self, handle) -> None:
+        if handle is self._watched_handle:
+            return
+        old = self._watched_handle
+        if old is not None and shiboken6.isValid(old):
+            try:
+                old.screenChanged.disconnect(self._on_screen_changed)
+            except (RuntimeError, TypeError):
+                pass
+        self._watched_handle = None
+        if handle is not None and shiboken6.isValid(handle):
+            try:
+                handle.screenChanged.connect(self._on_screen_changed)
+                self._watched_handle = handle
+            except (RuntimeError, TypeError):
+                self._watched_handle = None
+
+    def _on_screen_changed(self, _screen=None) -> None:
+        if self._timer is not None and shiboken6.isValid(self._timer):
+            self._sync_interval(self._timer)
+
+    def _resolve_active_screen(self):
+        fallback_screen = None
+        fallback_handle = None
+        active_screen = None
+        active_handle = None
         for item in self._items:
             owner = getattr(item, "_owner", None)
-            if owner is not None and shiboken6.isValid(owner) and hasattr(owner, "screen"):
-                screen = owner.screen()
+            if owner is None or not shiboken6.isValid(owner):
+                continue
+            screen = owner.screen() if hasattr(owner, "screen") else None
+            win = owner.window() if hasattr(owner, "window") else None
+            handle = win.windowHandle() if (win is not None and shiboken6.isValid(win) and hasattr(win, "windowHandle")) else None
+            if fallback_screen is None and screen is not None:
+                fallback_screen = screen
+            if fallback_handle is None and handle is not None:
+                fallback_handle = handle
+            if win is not None and shiboken6.isValid(win) and hasattr(win, "isActiveWindow") and win.isActiveWindow():
                 if screen is not None:
-                    break
+                    active_screen = screen
+                if handle is not None:
+                    active_handle = handle
+                break
+        screen = active_screen or fallback_screen
+        handle = active_handle or fallback_handle
         if screen is None and QGuiApplication.instance():
             screen = QGuiApplication.primaryScreen()
+        return screen, handle
+
+    def _sync_interval(self, timer: QTimer) -> None:
+        screen, handle = self._resolve_active_screen()
+        self._watch_window_handle(handle)
         rate = screen.refreshRate() if screen is not None else 0.0
         if not rate or rate <= 0.0:
             rate = 60.0
@@ -162,10 +210,21 @@ class _FrameClock(QObject):
         interval = max(6, min(16, round(1000.0 / target_fps)))
         if timer.interval() != interval:
             timer.setInterval(interval)
+        self._last_screen_sync = time.perf_counter()
 
-    def add(self, stepper) -> None:
+    def add(self, stepper, min_interval_ms: float = 0.0) -> None:
         if stepper not in self._items:
             self._items.append(stepper)
+        min_sec = max(0.0, float(min_interval_ms) / 1000.0)
+        key = id(stepper)
+        if min_sec > 0.0:
+            entry = self._throttle.get(key)
+            if entry is None:
+                self._throttle[key] = [min_sec, 0.0]
+            else:
+                entry[0] = min_sec
+        else:
+            self._throttle.pop(key, None)
         timer = self._ensure_timer()
         if timer is None:
             return
@@ -173,14 +232,19 @@ class _FrameClock(QObject):
             self._sync_interval(timer)
             self._last_time = time.perf_counter()
             timer.start()
+        elif self._watched_handle is None:
+            self._sync_interval(timer)
 
     def remove(self, stepper) -> None:
+        self._throttle.pop(id(stepper), None)
         try:
             self._items.remove(stepper)
         except ValueError:
             pass
-        if not self._items and self._timer is not None and shiboken6.isValid(self._timer):
-            self._timer.stop()
+        if not self._items:
+            self._watch_window_handle(None)
+            if self._timer is not None and shiboken6.isValid(self._timer):
+                self._timer.stop()
 
     def is_active(self) -> bool:
         return bool(self._items) and self._timer is not None and shiboken6.isValid(self._timer) and self._timer.isActive()
@@ -190,17 +254,34 @@ class _FrameClock(QObject):
         dt = min(0.050, max(0.0005, now - self._last_time))
         self._last_time = now
         if not self._items:
+            self._watch_window_handle(None)
             if self._timer is not None and shiboken6.isValid(self._timer):
                 self._timer.stop()
             return
+        if (self._timer is not None and shiboken6.isValid(self._timer)
+                and (now - self._last_screen_sync) >= self._SCREEN_SYNC_INTERVAL_SEC):
+            self._sync_interval(self._timer)
         finished_ids = set()
         for item in list(self._items):
-            if not item._advance(dt) and not getattr(item, "_running", False):
-                finished_ids.add(id(item))
+            key = id(item)
+            step_dt = dt
+            entry = self._throttle.get(key)
+            if entry is not None:
+                entry[1] += dt
+                if entry[1] + 1e-6 < entry[0]:
+                    continue
+                step_dt = entry[1]
+                entry[1] = 0.0
+            if not item._advance(step_dt) and not getattr(item, "_running", False):
+                finished_ids.add(key)
         if finished_ids:
+            for key in finished_ids:
+                self._throttle.pop(key, None)
             self._items = [item for item in self._items if id(item) not in finished_ids]
-        if not self._items and self._timer is not None and shiboken6.isValid(self._timer):
-            self._timer.stop()
+        if not self._items:
+            self._watch_window_handle(None)
+            if self._timer is not None and shiboken6.isValid(self._timer):
+                self._timer.stop()
 
 
 frame_clock = _FrameClock()
@@ -378,7 +459,12 @@ class RectSpring:
         self._targets = list(self._vals)
         self._initialized = True
 
-    def set_target(self, rect: QRectF, *, animate: bool = True) -> None:
+    def _thresholds(self) -> tuple[float, float]:
+        spec = self._spec
+        return max(0.25, spec.epsilon), max(2.0, spec.velocity_epsilon)
+
+    def set_target(self, rect: QRectF, *, animate: bool = True,
+                   velocity: tuple[float, ...] | QPointF | None = None) -> None:
         target = [rect.x(), rect.y(), rect.width(), rect.height()]
         if not self._initialized or not animate or should_skip_motion(self._owner):
             changed = not self._initialized or self._vals != target
@@ -388,8 +474,20 @@ class RectSpring:
             return
 
         self._targets = target
-        spec = self._spec
-        if all(abs(t - v) <= max(0.25, spec.epsilon) and abs(vel) <= max(2.0, spec.velocity_epsilon)
+        if velocity is not None:
+            if isinstance(velocity, QPointF):
+                self._vels[0] = float(velocity.x())
+                self._vels[1] = float(velocity.y())
+            else:
+                vals = tuple(float(v) for v in velocity)
+                if len(vals) == 2:
+                    self._vels[0], self._vels[1] = vals
+                elif len(vals) == 4:
+                    self._vels = list(vals)
+                else:
+                    raise ValueError("velocity must be a QPointF, 2-tuple, or 4-tuple")
+        pos_eps, vel_eps = self._thresholds()
+        if all(abs(t - v) <= pos_eps and abs(vel) <= vel_eps
                for v, t, vel in zip(self._vals, self._targets, self._vels)):
             self.stop()
             if self._vals != target:
@@ -419,8 +517,7 @@ class RectSpring:
             return False
 
         spec = self._spec
-        pos_eps = 0.25
-        vel_eps = 2.0
+        pos_eps, vel_eps = self._thresholds()
         all_settled = True
         for i in range(4):
             disp = self._vals[i] - self._targets[i]

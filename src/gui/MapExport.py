@@ -9,12 +9,13 @@ from pathlib import Path
 
 from PySide6.QtCore import QRectF, QStandardPaths, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QPainter
-from PySide6.QtWidgets import QFileDialog, QGridLayout, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QStackedWidget,
+                               QVBoxLayout, QWidget)
 
 from ok import Config
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.dialogs import Dialog
-from ok.ui.qt.kit.feedback import show_toast
+from ok.ui.qt.kit.feedback import Pill, StatusDot, show_toast
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.theme import theme
 from src.char.TeamDetails import load_export_drafts
@@ -40,7 +41,7 @@ def walk_text(points):
 
 def reveal(path):
     """在文件夹里选中这个文件。"""
-    subprocess.Popen(f'explorer /select,"{path}"')
+    subprocess.Popen(['explorer', '/select,' + str(path)])
 
 
 class SetIcon(QWidget):
@@ -94,6 +95,10 @@ class RouteExport(Dialog):
         super().__init__(parent, '导出' if whole else '导出 / 上传路线', ok_text='导出成文件' if whole else '上传到工坊',
                          cancel_text='取消', width=WIDE)
         self._host, self._number, self._set = host, number, set_id
+        self._whole = whole
+        self._done_mode = False
+        self._uploaded_path = None
+        self._upload_url = '' if whole else workshop.upload_page(set_id)
         self._points = host.points(number)
         self._row = next((row for row in host.trails()[0] if row['id'] == number), {})
         self._last = Config('export', {'author': ''}, folder=str(map_folder().parent))  # 上次填的作者
@@ -104,8 +109,7 @@ class RouteExport(Dialog):
             self.save_button.clicked.connect(lambda: self._save() and self._finish(True, 'file'))
             self._buttons.insertWidget(self._buttons.indexOf(self.ok_button), self.save_button)
 
-        author = self._row.get('author') or self._last['author'] or load_export_drafts().get('author')
-        self.author = Field('作者', one_line(author, MOST_AUTHOR), MOST_AUTHOR)
+        self.author = Field('作者', one_line(self._row.get('author') or self._last['author'] or load_export_drafts().get('author'), MOST_AUTHOR), MOST_AUTHOR)
         self.version = Field('版本', self._row.get('version') or FIRST_VERSION, 12)
         icon = SetIcon(32)
         icon.show_set(set_id)
@@ -114,21 +118,44 @@ class RouteExport(Dialog):
         head.addWidget(icon)
         head.addWidget(Label(name(set_id), 'subtitle'))
         head.addStretch(1)
-        facts = QGridLayout()
-        facts.setHorizontalSpacing(14)
-        facts.setVerticalSpacing(7)
-        facts.setColumnStretch(1, 1)
-        for line, (key, value) in enumerate((('点数', f'{len(self._points)} 个'),
-                                             ('地图', where(spread([{'map': point[4]} for point in self._points])) or '大世界'),
-                                             ('路程', walk_text(self._points)))):
-            if value:
-                facts.addWidget(Label(key, 'caption'), line, 0)
-                facts.addWidget(Label(value, 'body', word_wrap=True), line, 1)
-        right = QVBoxLayout()
-        right.setSpacing(16)
+
+        # 紧凑 2×1 tnum 事实胶囊
+        facts_row = QHBoxLayout()
+        facts_row.setContentsMargins(0, 0, 0, 0)
+        facts_row.setSpacing(8)
+        dist_text = walk_text(self._points)
+        dist_short = dist_text.replace('约 ', '').replace(', 不算传送', '') if dist_text else '—'
+        for key, value, tip in (
+            ('点数', f'{len(self._points)} 个', '路线包含的标记点数量'),
+            ('路程', dist_short, dist_text or '单个标记点无步行路程'),
+        ):
+            cap = QFrame()
+            cap.setObjectName('exportFactCapsule')
+            cap.setStyleSheet(
+                'QFrame#exportFactCapsule { border-radius: 9px; padding: 2px; }'
+            )
+            cap.setToolTip(tip)
+            cbox = QVBoxLayout(cap)
+            cbox.setContentsMargins(12, 8, 12, 8)
+            cbox.setSpacing(2)
+            cbox.addWidget(Label(key, 'caption'))
+            cbox.addWidget(Label(value, 'metric', tabular=True))
+            facts_row.addWidget(cap, 1)
+        self._fact_capsules = [facts_row.itemAt(i).widget() for i in range(facts_row.count())]
+        self._apply_capsule_style()
+        theme.changed.connect(self._apply_capsule_style)
+
+        map_text = where(spread([{'map': point[4]} for point in self._points])) or '大世界'
+        map_label = Label(f'地图：{map_text}', 'caption', word_wrap=True)
+
+        self._form_panel = QWidget()
+        right = QVBoxLayout(self._form_panel)
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(14)
         right.addLayout(head)
-        right.addLayout(facts)
-        right.addSpacing(4)
+        right.addLayout(facts_row)
+        right.addWidget(map_label)
+        right.addSpacing(2)
         for field in (self.author, self.version):
             right.addLayout(field)
             field.edit.textChanged.connect(self._show_title)
@@ -136,17 +163,113 @@ class RouteExport(Dialog):
         if not whole:
             same = host.untouched(number)
             self.ok_button.setEnabled(not same)
-            self.hint = Label('预装的路线大家都有, 改过才能上传' if same else '上传要登录 GitHub: 会打开投稿页, 把文件拖进去, 审核通过后进工坊',
+            self.hint = Label('预装的路线大家都有, 改过才能上传' if same else '上传要登录 GitHub: 会打开投稿页并备好文件，按指引拖入提交',
                               'caption', word_wrap=True)
             right.addWidget(self.hint)
+
+        self._done_panel = self._build_done_panel()
+        self.right_stack = QStackedWidget()
+        self.right_stack.addWidget(self._form_panel)
+        self.right_stack.addWidget(self._done_panel)
+
         self.picture = RoutePicture()
         self.picture.setFixedSize(*PICTURE)
         body = QHBoxLayout()
         body.setSpacing(20)
         body.addWidget(self.picture)
-        body.addLayout(right, 1)
+        body.addWidget(self.right_stack, 1)
         self.body.addLayout(body)
         self.picture.show_route(self._points, self._title())
+
+    def _apply_capsule_style(self):
+        bg = theme.color('inset').name()
+        edge = theme.color('border').name()
+        for cap in getattr(self, '_fact_capsules', ()):
+            cap.setStyleSheet(
+                f'QFrame#exportFactCapsule {{ background: {bg}; border: 1px solid {edge}; border-radius: 9px; }}'
+            )
+
+    def _build_done_panel(self):
+        panel = QWidget()
+        col = QVBoxLayout(panel)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(12)
+        title_row = QHBoxLayout()
+        title_row.setSpacing(8)
+        self._done_dot = StatusDot('success')
+        self._done_title = Label('已备好投稿文件', 'subtitle')
+        title_row.addWidget(self._done_dot)
+        title_row.addWidget(self._done_title)
+        title_row.addStretch(1)
+        col.addLayout(title_row)
+        self._done_file_pill = Pill('', 'neutral')
+        col.addWidget(self._done_file_pill)
+        self._done_browser_note = Label('', 'caption', word_wrap=True)
+        self._done_browser_note.setProperty('tone', 'warning')
+        self._done_browser_note.hide()
+        col.addWidget(self._done_browser_note)
+        col.addSpacing(4)
+        for badge, heading, desc in (
+            ('①', '文件已导出并选中', '已在文件夹中定位到生成的 JSON 文件'),
+            ('②', '拖入 GitHub 投稿页', '在浏览器打开的页面中，把文件拖入输入框'),
+            ('③', '提交等待审核', '审核通过后会自动收录到路线工坊'),
+        ):
+            step_row = QHBoxLayout()
+            step_row.setSpacing(8)
+            num = Label(badge, 'strong')
+            num.setFixedWidth(18)
+            text_col = QVBoxLayout()
+            text_col.setSpacing(1)
+            text_col.addWidget(Label(heading, 'strong'))
+            text_col.addWidget(Label(desc, 'caption', word_wrap=True))
+            step_row.addWidget(num, 0, Qt.AlignmentFlag.AlignTop)
+            step_row.addLayout(text_col, 1)
+            col.addLayout(step_row)
+        col.addStretch(1)
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        self.reopen_folder_button = Button('重新打开文件夹', icon='folder')
+        self.reopen_folder_button.clicked.connect(self._reopen_folder)
+        self.copy_link_button = Button('复制投稿页链接', icon='link')
+        self.copy_link_button.clicked.connect(self._copy_upload_link)
+        btn_row.addWidget(self.reopen_folder_button)
+        btn_row.addWidget(self.copy_link_button)
+        btn_row.addStretch(1)
+        col.addLayout(btn_row)
+        return panel
+
+    def _enter_done_state(self, path, opened_browser):
+        self._done_mode = True
+        self._uploaded_path = path
+        self._done_file_pill.setText(path.name)
+        self._done_file_pill.setToolTip(str(path))
+        if opened_browser:
+            self._done_dot.set_tone('success')
+            self._done_title.setText('已备好投稿文件')
+            self._done_browser_note.hide()
+        else:
+            self._done_dot.set_tone('warning')
+            self._done_title.setText('文件已备好，请手动打开网页')
+            self._done_browser_note.setText('没有能用的浏览器，请点击「复制投稿页链接」手动访问。')
+            self._done_browser_note.show()
+        self.right_stack.setCurrentWidget(self._done_panel)
+        self.cancel_button.hide()
+        if not self._whole:
+            self.save_button.hide()
+        self.ok_button.setText('完成')
+        self.ok_button.setEnabled(True)
+        self.ok_button.setFocus()
+
+    def _reopen_folder(self):
+        if self._uploaded_path is not None and self._uploaded_path.exists():
+            reveal(self._uploaded_path)
+        else:
+            show_toast(self, '文件已不在原位置', title='没找到文件', tone='warning')
+
+    def _copy_upload_link(self):
+        if self._upload_url:
+            QApplication.clipboard().setText(self._upload_url)
+            show_toast(self, '已复制投稿页链接', tone='success')
 
     def _who(self):
         """填的 {author, version}, 不对的那项是空的。"""
@@ -166,11 +289,16 @@ class RouteExport(Dialog):
             self.save_button.setFocus()
 
     def keyPressEvent(self, event):
-        """填完按回车只是填完了, 不替他选导出还是上传。"""
+        """填完按回车只是填完了, 不替他选导出还是上传; 完成态下回车/Esc 关闭。"""
+        if self._done_mode and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Escape):
+            self.accept()
+            return
         if event.key() not in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             super().keyPressEvent(event)
 
     def validate(self):
+        if self._done_mode:
+            return True
         return self._act()
 
     def _filled(self):
@@ -224,9 +352,9 @@ class RouteExport(Dialog):
             return False
         if not self._write(path, who, '没备好文件'):
             return False
-        if not QDesktopServices.openUrl(QUrl(workshop.upload_page(self._set))):
-            show_toast(self, '没有能用的浏览器', title='投稿页没打开', tone='danger')
-            return False
+        opened = QDesktopServices.openUrl(QUrl(self._upload_url))
         reveal(path)
-        show_toast(self, f'把 {path.name} 拖进去提交, 审核通过后进工坊', title='投稿页打开了', tone='success', duration=15000)
-        return True
+        self._enter_done_state(path, opened)
+        if not opened:
+            show_toast(self, '没有能用的浏览器，可点击「复制投稿页链接」手动打开', title='投稿页没打开', tone='warning')
+        return False  # 留在完成指引态, 等用户点「完成」

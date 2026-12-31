@@ -1,12 +1,82 @@
-from PySide6.QtCore import QCoreApplication
+import copy
+import re
+
+import shiboken6
+from PySide6.QtCore import QCoreApplication, QEvent, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from ok import og
 from ok.ui.qt.kit.buttons import Button
+from ok.ui.qt.kit.cards import SettingRow
+from ok.ui.qt.kit.feedback import show_toast
 from ok.ui.qt.kit.labels import Label
+from ok.ui.qt.kit.spring import should_skip_motion
+from ok.ui.qt.kit.theme import theme
+from ok.ui.qt.tasks.config_editors import DropDownEditor, LineEditEditor
 from ok.ui.qt.tasks.config_form import ConfigForm
 
 OTHER_GROUP = 'Other'
+INPUT_CONTROL_WIDTH = 260
+_EXPAND_KEY_RE = re.compile(r'(url|webhook|endpoint|api_base|server_url|notify)', re.IGNORECASE)
+
+
+class _HighlightOverlay(QWidget):
+    """Temporary border/wash pulse painted over a target row without QGraphicsEffect."""
+
+    def __init__(self, target: QWidget):
+        super().__init__(target)
+        self._alpha = 1.0
+        self._steps = 0
+        self._max_steps = 12
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setGeometry(target.rect())
+        target.installEventFilter(self)
+        self._timer = QTimer(self)
+        self._timer.setInterval(75)
+        self._timer.timeout.connect(self._tick)
+        self.show()
+        self.raise_()
+        if should_skip_motion(target):
+            QTimer.singleShot(900, self._finish)
+        else:
+            self._timer.start()
+
+    def eventFilter(self, watched, event):
+        if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
+            self.setGeometry(watched.rect())
+        return super().eventFilter(watched, event)
+
+    def _tick(self):
+        self._steps += 1
+        self._alpha = max(0.0, 1.0 - self._steps / self._max_steps)
+        if self._steps >= self._max_steps:
+            self._finish()
+            return
+        self.update()
+
+    def _finish(self):
+        self._timer.stop()
+        parent = self.parentWidget()
+        if parent is not None and shiboken6.isValid(parent):
+            parent.removeEventFilter(self)
+        self.hide()
+        self.deleteLater()
+
+    def paintEvent(self, _event):
+        if self._alpha <= 0.0:
+            return
+        accent = theme.accent()
+        fill = QColor(accent)
+        fill.setAlphaF(0.16 * self._alpha)
+        border = QColor(accent)
+        border.setAlphaF(0.65 * self._alpha)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setBrush(fill)
+        painter.setPen(QPen(border, 1.5))
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5), 8.0, 8.0)
 
 
 def _app_tr(text):
@@ -142,8 +212,89 @@ class ConfigSection(QWidget):
     def _create_form(self, config_type):
         form = ConfigForm(None, self.config, self.option.default_config, self.option.config_description,
                           config_type, self)
+        self._normalize_form_controls(form, config_type)
         self.forms.append(form)
         return form
+
+    def _normalize_form_controls(self, form, config_type):
+        for key, widget in form.config_widget_by_key.items():
+            if not isinstance(widget, SettingRow) or widget.control is None:
+                continue
+            options = _type_of(config_type, key)
+            if isinstance(widget, LineEditEditor):
+                if options.get('keycap'):
+                    continue
+                default_val = self.option.default_config.get(key)
+                is_url_like = bool(_EXPAND_KEY_RE.search(str(key))) or (
+                    isinstance(default_val, str) and default_val.strip().lower().startswith(('http://', 'https://'))
+                )
+                if is_url_like:
+                    widget._expand_control = True
+                    widget.set_control(widget.control)
+                elif not options.get('maximum_width'):
+                    widget._control_width = INPUT_CONTROL_WIDTH
+                    widget.set_control(widget.control)
+            elif isinstance(widget, DropDownEditor):
+                widget._control_width = INPUT_CONTROL_WIDTH
+                widget.set_control(widget.control)
+
+    def _row_matches(self, key: str, row: QWidget, query: str) -> bool:
+        if not query:
+            return True
+        hay = [str(key)]
+        if isinstance(row, SettingRow):
+            hay.append(row.title_label.text())
+            hay.append(row.description_label.text())
+        return any(query in text.lower() for text in hay if text)
+
+    def filter_rows(self, query: str):
+        """Filter rows by ``query`` (case-insensitive) and return ``(matched, first_widget)``."""
+        needle = (query or "").strip().lower()
+        if not needle:
+            for form in self.forms:
+                form._ConfigContentMixin__apply_sub_config_visibility()
+            for gw in self.group_widgets.values():
+                gw.setVisible(True)
+            self.setVisible(not self.is_empty)
+            return (not self.is_empty), None
+
+        section_text_hit = any(
+            needle in (text or "").lower()
+            for text in (
+                self.title_label.text(),
+                self.description_label.text() if not self.description_label.isHidden() else "",
+                self.group or "",
+                self.option.name or "",
+            )
+        )
+        matched = False
+        first_widget = None
+        for form in self.forms:
+            form_matched = False
+            for key, widget in form.config_widget_by_key.items():
+                allowed = form._ConfigContentMixin__is_config_visible(key, set())
+                show = allowed and (section_text_hit or self._row_matches(key, widget, needle))
+                widget.setVisible(show)
+                if show:
+                    form_matched = True
+                    matched = True
+                    if first_widget is None:
+                        first_widget = widget
+            form.setVisible(form_matched)
+            form._adjust_config_content_size()
+        for gw in self.group_widgets.values():
+            gw.setVisible(any(not f.isHidden() for f in gw.findChildren(ConfigForm)))
+        self.setVisible(matched)
+        return matched, first_widget
+
+    def highlight_row(self, key):
+        """Briefly highlight the row for ``key`` (or the section itself) without QGraphicsEffect."""
+        target = self.config_widget_by_key.get(key) or self
+        if target is None or not shiboken6.isValid(target):
+            return None
+        for old in target.findChildren(_HighlightOverlay):
+            old._finish()
+        return _HighlightOverlay(target)
 
     @property
     def is_empty(self) -> bool:
@@ -163,10 +314,36 @@ class ConfigSection(QWidget):
 
     def reset_clicked(self) -> None:
         if self.keys is None:
+            snapshot = copy.deepcopy(dict(self.config))
             self.config.reset_to_default()
         else:
+            snapshot = {key: copy.deepcopy(self.config[key]) for key in self.keys if key in self.config}
             for key in self.keys:
                 if key in self.option.default_config:
                     self.config[key] = self.option.default_config[key]
+        self._last_reset_snapshot = snapshot
         for form in self.forms:
             form.update_config()
+
+        def _undo_reset():
+            if self.keys is None:
+                if hasattr(self.config, 'save_file'):
+                    dict.clear(self.config)
+                    dict.update(self.config, copy.deepcopy(snapshot))
+                    self.config.save_file()
+                else:
+                    self.config.clear()
+                    self.config.update(copy.deepcopy(snapshot))
+            else:
+                for k, v in snapshot.items():
+                    self.config[k] = copy.deepcopy(v)
+            if shiboken6.isValid(self):
+                for form in self.forms:
+                    form.update_config()
+
+        title = _app_tr(self.group if self.group is not None else self.option.name)
+        message = QCoreApplication.translate("ConfigCard", "Configuration reset to defaults.")
+        undo_text = QCoreApplication.translate("ConfigCard", "Undo")
+        self._last_undo_toast = show_toast(
+            self, message, title, tone="neutral", duration=6000, action=(undo_text, _undo_reset),
+        )

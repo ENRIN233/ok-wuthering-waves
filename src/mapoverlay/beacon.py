@@ -26,6 +26,10 @@ EDGE, TEAM = 70, 300  # 不在画面里时离画面边这么远; 右边让开队
 UPPER = 330  # 不知道多高时, 序号放在画面顶上往下这么多
 SLIGHT = 1.5  # 高低差不到这么多米就不写
 AHEAD = .006  # 现在挪的, 大约这么多秒以后才显示出来
+ACTIVE_INTERVAL = max(0.012, 1.0 / 82.0)  # 移动/旋转时 <=82Hz / 12ms
+IDLE_INTERVAL = 1.0 / 15.0  # 静止时降至 15Hz
+ACTIVE_HOLD = 0.25  # 停下来后短暂保持高帧率
+ANGLE_EASE = 0.06  # OUTSIDE 箭头角度平滑时间常数(秒)
 NAILED, SIDEWAYS, OUTSIDE = 'nailed', 'sideways', 'outside'
 
 _flush = ctypes.WinDLL('dwmapi').DwmFlush  # 等到下一次屏幕刷新
@@ -44,6 +48,10 @@ class Beacon(QWidget):
         self._worker = worker
         self._looks = None  # 现在画的样子
         self._scale = 1.0
+        self._active_until = 0.0
+        self._last_pose = None
+        self._smooth_angle = None
+        self._angle_at = None
         self._beating, self._waiting, self._closed = threading.Event(), False, False
         self._beat.connect(self._follow)
         self._timer = QTimer(self)
@@ -70,14 +78,15 @@ class Beacon(QWidget):
             self.setVisible(False)
 
     def _keep_beat(self):
-        """每次屏幕刷新叫一声; 上一声还没忙完就跳过。"""
-        last = 0
+        """自适应限频: 移动/旋转时 <=82Hz(12ms), 静止时降到 15Hz; 上一声还没忙完就跳过。"""
+        last = 0.0
         while not self._closed:
             self._beating.wait()
             if _flush():  # 没有桌面合成(远程桌面)
                 time.sleep(.015)
             now = time.perf_counter()
-            if not self._waiting and now - last > .004 and not self._closed:
+            interval = ACTIVE_INTERVAL if now < self._active_until else IDLE_INTERVAL
+            if not self._waiting and now - last >= interval and not self._closed:
                 last, self._waiting = now, True
                 self._beat.emit()
 
@@ -89,8 +98,15 @@ class Beacon(QWidget):
         if goal and rect and not worker.in_map and not worker.editing and self._beating.is_set():
             seen = self.aim.place(goal[1:4], time.perf_counter() + AHEAD, rect[3] / TALL)
         if not seen:
+            self._last_pose = self._smooth_angle = self._angle_at = None
             self.setVisible(False)
             return
+        pose = (round(seen[0], 1), round(seen[1], 1),
+                round(worker.heading, 1) if worker.heading is not None else None,
+                goal[0], tuple(round(v, 1) for v in worker.position) if worker.position is not None else None)
+        if pose != self._last_pose:
+            self._last_pose = pose
+            self._active_until = time.perf_counter() + ACTIVE_HOLD
         scale = self._scale = rect[3] / HEIGHT
         at, looks = self._arrange(goal, seen, rect[2] / scale, scale)
         size = round(WIDE * scale), round(HIGH * scale)
@@ -119,8 +135,10 @@ class Beacon(QWidget):
         inner = QRectF(EDGE, EDGE, wide - EDGE - TEAM, HEIGHT - 2 * EDGE - 30)
         across = before and inner.left() < spot.x() < wide - EDGE
         if across and not exact:
+            self._smooth_angle = self._angle_at = None
             return QPointF(spot.x(), UPPER + STEM), (SIDEWAYS, number, text)
         if across and inner.top() + STEM < spot.y() < inner.bottom():
+            self._smooth_angle = self._angle_at = None
             return spot, (NAILED, number, text)
         away = QPointF(right, down if exact and before else 0)  # 在身后: 只说往哪边转
         length = math.hypot(away.x(), away.y()) or 1
@@ -128,7 +146,25 @@ class Beacon(QWidget):
         share = min((inner.width() / 2 / abs(away.x())) if away.x() else math.inf,
                     (inner.height() / 2 / abs(away.y())) if away.y() else math.inf)
         at = inner.center() + away * share
-        return at, (OUTSIDE, number, text, round(math.degrees(math.atan2(away.y(), away.x())) / 3) * 3)
+        raw_angle = math.degrees(math.atan2(away.y(), away.x()))
+        angle = self._smooth_outside_angle(raw_angle)
+        return at, (OUTSIDE, number, text, round(angle, 1))
+
+    def _smooth_outside_angle(self, raw_angle):
+        """OUTSIDE 箭头最短弧平滑插值, 消除 3° 阶梯感。"""
+        now = time.perf_counter()
+        if self._smooth_angle is None or self._angle_at is None:
+            angle = raw_angle
+        else:
+            dt = min(0.25, max(0.0, now - self._angle_at))
+            delta = (raw_angle - self._smooth_angle + 180.0) % 360.0 - 180.0
+            if abs(delta) < 0.08:
+                angle = raw_angle
+            else:
+                angle = self._smooth_angle + delta * (1.0 - math.exp(-dt / ANGLE_EASE))
+                self._active_until = max(self._active_until, now + ACTIVE_HOLD)
+        self._smooth_angle, self._angle_at = angle, now
+        return angle
 
     @staticmethod
     def _cut(at):
@@ -188,7 +224,8 @@ class Beacon(QWidget):
         painter.drawPolygon(QPolygonF([QPointF(RADIUS + 22, 0), QPointF(RADIUS + 3, -17), QPointF(RADIUS + 3, 17)]))
         painter.restore()
         _disc(painter, FOOT, RADIUS, str(number), GOLD, INK, WHITE, 3)
-        side = -1 if abs(angle) < 90 else 1  # 字写在画面里面那一侧
+        norm = (angle + 180.0) % 360.0 - 180.0
+        side = -1 if abs(norm) < 90 else 1  # 字写在画面里面那一侧
         _beside(painter, FOOT + QPointF(side * (RADIUS + 14), 0), text, side)
 
 

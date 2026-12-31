@@ -14,7 +14,7 @@ SHOW_SEARCH_OPTIONS_THRESHOLD = 20
 class ModifyListDialog(Dialog):
     """Edit an ordered list of strings, free-form or picked from ``options_available``.
 
-    ``list_modified`` carries the new list on Confirm and the original list on Cancel.
+    ``list_modified`` carries the new list on Confirm and is not emitted on Cancel.
     """
 
     list_modified = Signal(list)
@@ -190,7 +190,7 @@ class ModifyListDialog(Dialog):
         self.list_modified.emit(self.items())
 
     def cancel(self):
-        self.list_modified.emit(self.original_items)
+        return
 
 
 class AddTextMessageBox(Dialog):

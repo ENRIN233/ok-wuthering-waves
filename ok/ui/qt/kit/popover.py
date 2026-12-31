@@ -18,6 +18,7 @@ class _FloatingShadow(QWidget):
         self._target = target
         self._radius = radius
         self._opacity = 1.0
+        self._has_geo = False
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.hide()
@@ -27,19 +28,32 @@ class _FloatingShadow(QWidget):
             self.hide()
             return
         parent = self._target.parentWidget()
+        reparented = False
         if parent is not None and self.parentWidget() is not parent:
             self.setParent(parent)
-        self._opacity = max(0.0, min(1.0, opacity))
+            reparented = True
+            self._has_geo = False
+        new_opacity = max(0.0, min(1.0, opacity))
+        opacity_changed = abs(new_opacity - self._opacity) > 1e-4
+        self._opacity = new_opacity
+        if not self._target.isVisible() or self._opacity <= 0.02:
+            self.hide()
+            return
         pad = self.PAD
         geo = self._target.geometry().adjusted(-pad, -pad, pad, pad + 6)
-        self.setGeometry(geo)
-        if self._target.isVisible() and self._opacity > 0.02:
-            if not self.isVisible():
-                self.show()
+        was_hidden = not self.isVisible()
+        size_changed = (not self._has_geo) or (self.size() != geo.size())
+        if size_changed:
+            self.setGeometry(geo)
+            self._has_geo = True
+        elif self.pos() != geo.topLeft():
+            self.move(geo.topLeft())
+        if was_hidden:
+            self.show()
+        if was_hidden or reparented:
             self.stackUnder(self._target)
+        if was_hidden or reparented or size_changed or opacity_changed:
             self.update()
-        else:
-            self.hide()
 
     def paintEvent(self, _event) -> None:
         if not shiboken6.isValid(self._target) or self._opacity <= 0.02:
@@ -78,6 +92,7 @@ class Popover(QFrame):
         self._gap = 8
         self._target_y = 0
         self._closing = False
+        self._filter_installed = False
         self._shadow = _FloatingShadow(self, radius=14.0)
         self._spring = Spring(
             1.0,
@@ -89,11 +104,28 @@ class Popover(QFrame):
         theme.install(self)
         self.hide()
 
+    def _install_event_filter(self) -> None:
+        if self._filter_installed:
+            return
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
+            self._filter_installed = True
+
+    def _remove_event_filter(self) -> None:
+        if not self._filter_installed:
+            return
+        self._filter_installed = False
+        app = QApplication.instance()
+        if app is not None and shiboken6.isValid(self):
+            app.removeEventFilter(self)
+
     def _on_spring_step(self, value: float) -> None:
         progress = max(0.0, min(1.15, float(value)))
         direction = 1 if self._active_above else -1
-        self.move(self.x(), round(self._target_y + direction * (1.0 - progress) * 10.0))
-        self._shadow.sync(progress)
+        self.move(self.x(), round(self._target_y + direction * (1.0 - progress) * 6.0))
+        if shiboken6.isValid(self._shadow):
+            self._shadow.sync(progress)
 
     def _on_spring_rest(self) -> None:
         if self._closing:
@@ -112,19 +144,22 @@ class Popover(QFrame):
         window = anchor.window()
         if self.parentWidget() is not window:
             self.setParent(window)
-            self._shadow.setParent(window)
+            if shiboken6.isValid(self._shadow):
+                self._shadow.setParent(window)
+                self._shadow._has_geo = False
         self.reposition()
         self._target_y = self.y()
         self.show()
         self.raise_()
-        self._shadow.stackUnder(self)
+        if shiboken6.isValid(self._shadow):
+            self._shadow.stackUnder(self)
         self.setFocus()
         self._spring.set_spec(SPRING_SNAPPY)
         if not was_closing:
             self._spring.snap(0.0, notify=False)
             self._on_spring_step(0.0)
         self._spring.set_target(1.0)
-        QApplication.instance().installEventFilter(self)
+        self._install_event_filter()
 
     def reposition(self) -> None:
         """Re-measure and re-place the popover, e.g. after its content changed."""
@@ -201,19 +236,23 @@ class Popover(QFrame):
 
     def _finalize_close(self) -> None:
         self._closing = False
-        self._shadow.hide()
+        self._remove_event_filter()
+        if shiboken6.isValid(self._shadow):
+            self._shadow.hide()
         if not self.isVisible():
             return
-        app = QApplication.instance()
-        if app is not None:
-            app.removeEventFilter(self)
         self.hide()
         self.closed.emit()
 
     def hideEvent(self, event) -> None:
         super().hideEvent(event)
+        self._remove_event_filter()
         if shiboken6.isValid(self._shadow):
             self._shadow.hide()
+
+    def closeEvent(self, event) -> None:
+        self._remove_event_filter()
+        super().closeEvent(event)
 
     def eventFilter(self, watched, event) -> bool:
         if not self.isVisible() or self._closing:

@@ -407,8 +407,8 @@ class ImageCard(QFrame):
         self.features_label.setText(features_text)
         self.set_card_width(self.width())
         parent = self.parentWidget()
-        if parent is not None and hasattr(parent, "layout_timer"):
-            parent.layout_timer.start(20)
+        if parent is not None and hasattr(parent, "_relayout_timer"):
+            parent._relayout_timer.start(20)
 
     def _apply_style(self):
         set_style_property(self, "selected", self.selected)
