@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## v4.0.5 (2026-12-31)
+- 정식 릴리스: `4.0.4-beta.1`~`4.0.4-beta.2`, `4.0.5-beta.1`~`4.0.5-beta.7` 및 개편된 `README.md`를 통합(CI 포터블 패키지 빌드 트리거): 이중 업스트림 델타 동기화(`coco-ww v4.0.16` 算力支援·실사 카드 46장·1080p 피로도 확대·드래그 정렬·#18 수정 및 `okww #2002/#2006`), Liquid Glass·`0.5×+4×` 가우시안 블러(재오픈 `2.50ms`)·단일 외곽선·라이트 2색상(`Ice Porcelain`/`Wuthering Mist`)·`468px` 동일 폭 `RunBar`+축소/잘림 해결 `ConnectionPopover`·`ComboBox` 높이 수정, `165 Hz` 티슈 인출형 연속 스프링(`ENTER 314.2ms/160.9 FPS`, `EXIT 148.2ms/159.6 FPS`, `delta=0.0000`), 4단계 Apple Design 감사, `EndgameTab` 안 A 지연 셸(콜드 **`68×`** 가속), `AxisRecorderTab` 3열 및 소폭 가독성 개선, 워크숍 미리보기, 툴박스 권한/안전 복원, 가챠 UI 복원, `docs/images/` 8종 포함 `README.md` 개편을 수록합니다.
+
 ## 4.0.5-beta.7 (2026-12-31)
 - `Popover` / `ConnectionPopover` 열림·닫힘 곡선을 연속 최적화해 끝부분 멈칫감과 갑작스러운 사라짐을 제거한 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `popover.py` 닫힘을 오버타깃 스프링(`damping=1.0, response=0.30s → -0.22`, `p<=0.015` 종료, `dy=-32px`)과 `C¹` `smoothstep` 페이드아웃(`0.000`까지 소멸, `220→148.2ms`, `159.6 FPS`)으로 개선하고, 열림을 `damping=0.74, response=0.24s, epsilon=0.004, velocity_epsilon=0.08`(**`419.1→314.2ms`**, `160.9 FPS`, 피크 `1.031`) 및 `0.52→1.00` `smoothstep`으로 다듬었습니다. 중간 반전 시 투명도 연속성(`delta=0.0000`)과 `run_bar.py` `closing` 신호 연동 화살표 회전을 추가했습니다.
 

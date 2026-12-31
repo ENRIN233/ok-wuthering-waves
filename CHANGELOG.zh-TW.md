@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## v4.0.5 (2026-12-31)
+- 正式版發布：彙總 `4.0.4-beta.1`–`4.0.4-beta.2`、`4.0.5-beta.1`–`4.0.5-beta.7` 及新版圖文 `README.md`（觸發 GitHub Actions CI 建置可攜包）：整合雙上游增量（`coco-ww v4.0.15 → v4.0.16` 算力支援/46 張實拍卡面/1080p 疲勞放大/拖曳換序/`WinError 5` 修復與 `okww #2002/#2006`）；重構 Liquid Glass 質感、`0.5× + 4×` 高斯模糊（復開 `2.50ms`）、單線圓角、淺色雙配色預設（`冰瓷青灰` / `鳴潮嵐青`，深色不變）、`468px` 等寬 `RunBar`＋零收縮/零裁切 `ConnectionPopover` 及全站 `ComboBox` 高度修復；上線 `165 Hz` 抽紙式彈性縮放與無停頓 `C¹` 連續回縮（`ENTER 314.2ms / 160.9 FPS`、`EXIT 148.2ms / 159.6 FPS`、`delta=0.0000`）；收斂四批次 Apple Design 審查、`EndgameTab` 方案 A 玻璃駕駛艙懶殼（冷啟動快 **`68×`**）、`AxisRecorderTab` 窄寬最佳化三欄工作台、工坊分欄預覽、工具箱目錄權限/安全還原與「抽卡紀錄」原樣式回退；同步重寫 `README.md` 並新增 `8` 張中文實機截圖至 `docs/images/`。
+
 ## 4.0.5-beta.7 (2026-12-31)
 - 全鏈路連貫銜接的 `Popover` / `ConnectionPopover` 喚出與回縮動畫曲線最佳化，消除末尾停頓與硬切消失（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`popover.py` 退出改用過目標點彈簧（`damping=1.0, response=0.30s → target=-0.22`、`p<=0.015` 收口、`dy=-32px`）與 `C¹` `smoothstep` 淡出至 `0.000`（`220→148.2ms`、`25` 幀、**`159.6 FPS`**）；進入調優為 `damping=0.74, response=0.24s, epsilon=0.004, velocity_epsilon=0.08`（**`419.1→314.2ms`**、`45` 幀、**`160.9 FPS`**、峰值 `1.031`）並以 `0.52→1.00` `smoothstep` 防重影顯影；補齊中途反轉零跳變（`delta=0.0000`），`run_bar.py` 綁定 `Popover.closing` 使箭頭於回縮首幀同步旋轉。
 

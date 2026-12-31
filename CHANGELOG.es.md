@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## v4.0.5 (2026-12-31)
+- Lanzamiento formal que consolida `4.0.4-beta.1`–`4.0.4-beta.2`, `4.0.5-beta.1`–`4.0.5-beta.7` y el nuevo `README.md` ilustrado (dispara la compilación CI de paquetes portables): sincronización delta dual (`coco-ww v4.0.16` con `算力支援`, 46 tarjetas reales, fatiga 1080p→2K, arrastre de filas, arreglo #18 y `okww #2002/#2006`); Liquid Glass con desenfoque `0.5×+4×` (`2.50ms` reapertura), borde único `snap_hairline`, 2 paletas claras (`Ice Porcelain` / `Wuthering Mist`), `RunBar` y `ConnectionPopover` de `468px` sin encogimiento ni recorte y altura corregida en `ComboBox`; animación elástica continua a `165 Hz` (`ENTER 314.2ms / 160.9 FPS`, `EXIT 148.2ms / 159.6 FPS`, `delta=0.0000`); auditoría Apple Design de 4 lotes, `EndgameTab` Plan A con carga diferida (**`68×`** más rápido), `AxisRecorderTab` de 3 columnas legible en ventanas estrechas, taller con vista previa, pestaña de permisos/restauración segura, UI previa de gacha restaurada y `README.md` renovado con 8 capturas en `docs/images/`.
+
 ## 4.0.5-beta.7 (2026-12-31)
 - Beta que optimiza de forma simétrica y continua las curvas de apertura y cierre de `Popover` / `ConnectionPopover`, eliminando el parón final y el corte abrupto (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `popover.py` reemplaza el cierre por un resorte con objetivo sobrepasado (`damping=1.0, response=0.30s → -0.22`, corte en `p<=0.015`, `dy=-32px`) y fundido `C¹` `smoothstep` hasta **`0.000`** (`220→148.2ms`, **`159.6 FPS`**); ajusta la apertura a `damping=0.74, response=0.24s, epsilon=0.004, velocity_epsilon=0.08` (**`419.1→314.2ms`**, **`160.9 FPS`**, pico `1.031`) con `smoothstep` `0.52→1.00`; mantiene continuidad exacta en interrupciones (`delta=0.0000`) y conecta `Popover.closing` en `run_bar.py` para girar la flecha al instante.
 

@@ -1,25 +1,174 @@
 <div align="center">
   <h1 align="center">
-    <img src="icons/icon.png" width="200" alt="ok-ww logo"/>
+    <img src="icons/icon.png" width="160" alt="ok-ww logo"/>
     <br/>
     ok-ww
   </h1>
 
   <p>
-    一个独立维护的《鸣潮》图像识别自动化工具，支持后台运行与多模式高难自动配队打本。
-    <br />
-    An independently maintained image-recognition automation tool for Wuthering Waves, featuring background mode, endgame auto-clear, axis recording, and hot-swappable team code.
+    <strong>融合双上游生态 · 浅色双配色 UI 重构 · 全站功能集成的《鸣潮》自动化工作台</strong>
+    <br/>
+    An independently maintained Wuthering Waves automation workbench combining dual-upstream deltas, Liquid Glass UI, endgame auto-clear, character code hot-swap, gacha analytics, floating map overlay, and toolbox backups.
   </p>
 
-  <p><i>通过 Windows 接口模拟用户进行操作，无内存读取、无文件修改</i></p>
+  <p><i>通过 Windows 接口模拟用户操作，无内存读取、无游戏文件修改</i></p>
+
+  <p>
+    <img src="https://img.shields.io/badge/platform-Windows-0F6CE8?style=flat-square" alt="Windows"/>
+    <img src="https://img.shields.io/badge/python-3.12-0E7490?style=flat-square" alt="Python 3.12"/>
+    <img src="https://img.shields.io/badge/ok--script-3.0.37-6347E8?style=flat-square" alt="ok-script 3.0.37"/>
+    <a href="https://github.com/ENRIN233/ok-wuthering-waves/releases/latest"><img src="https://img.shields.io/github/v/release/ENRIN233/ok-wuthering-waves?style=flat-square&label=release&color=0F6CE8" alt="Latest Release"/></a>
+  </p>
 </div>
 
-<div align="center">
+<p align="center">
+  <img src="docs/images/hero_themes.png" width="96%" alt="ok-ww 三套主题实机渲染：冰瓷青灰、鸣潮岚青、深色曜石"/>
+</p>
 
-![平台](https://img.shields.io/badge/platform-Windows-blue)
-![Python](https://img.shields.io/badge/python-3.12-blue)
+---
 
-</div>
+## 🌟 与原上游分支的核心差异
+
+本项目（`ENRIN233/ok-wuthering-waves`）长期以 **增量 delta 人工审核移植** 同步双上游，同时独立维护一整套增强功能与重构后的界面：
+
+| 维度 | `ok-oldking/ok-wuthering-waves`（原上游） | `wk321425/coco-ww`（生态上游） | **ok-ww（本项目）** |
+| :--- | :--- | :--- | :--- |
+| **同步基线** | 单线演进（`v4.0.3` / `ok-script 3.0.37`） | 聚焦打本与跑轴（`v4.0.16`） | **双上游融合**：`okww v4.0.3`（含 `#2002`/`#2006`）+ `coco-ww v4.0.16` + 自有补丁 |
+| **自动打本 (`EndgameTab`)** | 无内置排班工作台 | 6 列控件表格 | **方案 A 玻璃驾驶舱 + 无框清单 + 类内懒加载**（含「算力支援」与拖拽换序） |
+| **角色代码 & 工坊** | 原版角色代码入口 | 独立 `MacroKit` 路线 | **恢复完整角色代码热切换**（`TEAM_CODE_OVERRIDE_BUILTIN` + 预设/筛选/diff + 分栏工坊 + ACL 修复） |
+| **抽卡分析 (`GachaPanel`)** | 无内置 | — | **内置抽卡记录与出金预期**（链接读取/导入导出/补录、大小保底与分布色标） |
+| **悬浮大地图 (`MapPanel`)** | 无内置 | 基础叠加 | **全声骸套装路线规划 + 游戏内光标/路线工坊 + 快捷键总控** |
+| **跑轴复盘 (`AxisRecorder`)** | 无内置 | 基础复盘面板 | **三栏工作台**（侧栏记录筛选、HUD 诊断检视器、倍速回放与反馈打包） |
+| **工具箱 (`ToolboxTab`)** | 无内置 | — | **三合一运维中心**：工坊离线缓存 / 队伍整包备份一键恢复 / 目录权限修复 |
+| **UI 配色与材质** | 默认 Fluent 浅/深 | 基础表单样式 | **浅色双配色预设**（`冰瓷青灰` / `鸣潮岚青`）+ `468px` 等宽灵动岛 + 真实高斯模糊与单线圆角 |
+| **打包与测试通道** | 官方发布 | 单独分支 | 保留 **`plugin=True`**、**`TacetEliminationTask`**、托盘通知、测试版开关与 GitHub Actions 便携包 |
+
+> 所有上游增量均通过 `verify_sync.py` 黑名单与边界哨兵检验后合入，不盲目整树覆盖。
+
+---
+
+## 🧩 核心功能与界面展示
+
+### 1. 自动打本（EndgameTab · 方案 A 玻璃驾驶舱）
+
+一站式覆盖 **深境再临（深塔）**、**终焉矩阵（矩阵）** 与 **冥歌海墟（海墟）**，顶部统一驾驶舱配合可折叠「用人」抽屉与零 `setCellWidget` 无框四列清单，界面紧凑且切换轻快：
+
+* **特殊回路「算力支援」**（同步 `coco-ww v4.0.16`）：自动识别最终增伤 `45%` 支援，全自动开打前弹出推荐确认窗（`MatrixAidDialog`），按配队表模式支持独立选择（`AidPickDialog`）与 `增幅` 列 3 头像缩略条。
+* **智能估分与稳健重试**：剔除打崩局估分、6 链角色保底校准、优先保住现成队、进阶/轮椅轴分开计数、照表打奇点扩张、重打每步 `3×` 重试并写卡点日志、结算页防误触左下「重新挑战」。
+* **实拍认人与拖拽换序**：内置 **46 张角色实拍卡面**与 `CARD_BACK` 合成、`1080p → 2K` 疲劳数字放大识别；矩阵配队行支持六点把手整行拖拽换序（全自动分析下自动禁用），并保留本地自定义配队优先加权。
+
+<p align="center">
+  <img src="docs/images/endgame_plan_a.png" width="94%" alt="自动打本 EndgameTab 方案 A 玻璃驾驶舱实机截图"/>
+  <br/>
+  <sub><em>实机截图：「自动打本」方案 A 驾驶舱（深塔 / 矩阵 / 海墟一体切换、可折叠「用人」抽屉、两级精简设置）</em></sub>
+</p>
+
+### 2. 角色代码热切换与工坊
+
+完整保留并恢复了用户高频使用的 **角色代码热切换** 工作流，不重启游戏即可切换、编辑、导入和回滚队伍代码：
+
+* **队伍分类与检索**：支持按「全部 / 导入 / 漂移」快速筛选，按队伍或角色名搜索，支持一键将全部队伍切换为导入代码或重置为内置代码。
+* **编辑器增强与工坊联动**：提供预设菜单、队伍信息、`Ask AI` 提示入口、代码查找（`Ctrl+F`）、一键复制与视口级差异高亮（diff）；内置 **工坊（Workshop）** 宽屏右侧分栏预览，支持仅看当前队伍、排序与「已存在」徽章。
+* **Windows 目录兼容修复**：保留 `make_work_folder` 与 `_remove_work_folder`（修复只读存档目录换代码报 `WinError 5`）及 `TEAM_CODE_OVERRIDE_BUILTIN`。
+
+<p align="center">
+  <img src="docs/images/feature_character_code.png" width="94%" alt="角色代码热切换页面实机截图"/>
+  <br/>
+  <sub><em>实机截图：「角色代码」工作区（支持筛选、预设、热切换、工坊直达、代码编辑与内置对比恢复）</em></sub>
+</p>
+
+### 3. 抽卡记录与出金分析（GachaPanel）
+
+位于「其他 → 抽卡记录」，完整保留经典清晰的统计排版与数据工具链：
+
+* **多来源读取与备份**：支持一键「读取」、粘贴抽卡链接、本地 JSON/CSV 导入导出及手动「补录」。
+* **清晰的概率与保底统计**：左侧累计抽数圆环总览，右侧分列展示小保底状态、限定角色/武器/全部平均出金抽数。
+* **五星记录与抽卡预期**：内置「五星记录 / 抽卡预期」双视图切换，按 **`1–40`（欧）/ `41–65`（常）/ `66+`（非）** 三色标示每金位置，方便一眼复盘运势与规划抽数。
+
+<p align="center">
+  <img src="docs/images/feature_gacha.png" width="94%" alt="抽卡记录与出金分析页面实机截图"/>
+  <br/>
+  <sub><em>实机截图：「抽卡记录」面板（累计抽数圆环、保底与平均抽数卡片、五星记录 / 抽卡预期视图）</em></sub>
+</p>
+
+### 4. 悬浮大地图与全套装路线工坊（MapPanel）
+
+位于「其他 → 悬浮大地图」，为大世界锄地与声骸刷取提供游戏内叠加导航：
+
+* **实时路由与叠加控制**：自动串联编号点位并计算最近重排路径，支持切换游戏内光标（测试中）、保留标记（突破 100 点上限）、自由调节地图缩放倍率与透明度。
+* **30+ 声骸套装一键切线**：涵盖全套声骸属性图标，支持单选/多选套装路线、导入/导出路线包及打开 **路线工坊**。
+* **纯快捷键无打扰操作**：内建 `Ctrl+Alt+H`（显隐）、`Ctrl+Alt+E`（标点）、`Ctrl+Alt+G`（路线）、`Alt+J`（就地记录）、`Ctrl+Alt+↑↓`（缩放）、`Ctrl+Alt+←→`（透明度）等完整热键一览。
+
+<p align="center">
+  <img src="docs/images/feature_map.png" width="94%" alt="悬浮大地图与声骸套装路线工坊实机截图"/>
+  <br/>
+  <sub><em>实机截图：「悬浮大地图」（实时路线图、全套声骸路线切换、路线工坊与快捷键一览）</em></sub>
+</p>
+
+### 5. 工具箱：工坊离线缓存 · 队伍备份 · 目录权限
+
+把高频维护动作集中在「工具箱」三合一页签内，搭配右上角状态指示灯，一眼掌握环境健康度：
+
+* **工坊离线缓存**：优先读取本地索引与已缓存压缩包（直链优先、GitHub API 兜底），弱网/离线环境也能流畅导入配队。
+* **队伍整包备份**：异步刷新存档快照、查看历史备份，并支持恢复前自动生成 `pre-restore-` 安全备份，避免误覆盖。
+* **目录权限检查与修复**：自动检测 Windows ACL 拒绝访问的自定义队伍目录（`WinError 5`）并提供排查引导。
+
+<p align="center">
+  <img src="docs/images/feature_toolbox.png" width="94%" alt="工具箱页面实机截图"/>
+  <br/>
+  <sub><em>实机截图：「工具箱」（工坊离线缓存 / 队伍备份 / 目录权限三合一运维面板）</em></sub>
+</p>
+
+### 6. 更多实用能力
+
+* **内置跑轴记录与复盘（Axis Recorder）**：HUD 感知的切人时机诊断、A/B 对比、倍速/慢放回放、`LapStrip` 状态条与反馈包一键导出，方便调轴排错。
+* **2K 原生适配与多分辨率**：流畅运行于 `4K` / **`2560×1440`（2K）** / `1080p` / `1280×720` 等 16:9 分辨率及部分 21:9 超宽屏，支持自动调整分辨率菜单一键切至 2K。
+* **后台运行与云游戏**：支持 **WGC / WGC_HDR / BitBlt_RenderFull / Windows 子会话（`ChildSession`）** 后台运行不占键鼠，支持通过 WebRTC / CDP 驱动云游戏与自动静音。
+* **日常、声骸与通知**：覆盖日常任务、特定无音区（`TacetEliminationTask`）、副本/大世界声骸刷取、培养目标（区分窗口标题语言与未加载提示）、限时活动、多账号配置与系统托盘通知。
+* **测试版更新通道**：支持在启动器或软件内开启「检查测试版本」及时体验新功能预览构建。
+
+---
+
+## 🎨 UI 配色重构与轻盈交互
+
+* **告别“大片平白”**：重写 `LIGHT_TOKENS`，拉开「框架 `sidebar` → 画布 `window` → 凹槽 `inset` → 浮卡 `surface`」四级明度阶梯（从 `~3–4%` 提至 `12–16%`），提供 **冰瓷青灰（默认）** 与 **鸣潮岚青** 两套浅色配色即时切换（深色曜石模式保持独立）。
+* **清晰克制的玻璃质感**：顶部 **`468px` 等宽一体 `RunBar` + `ConnectionPopover`**，采用真实 `0.5× + 4×` 降采样高斯模糊与单线物理像素圆角，彻底修复点击选项收缩、右侧裁切与全站下拉框仅显示 1 项的问题。
+* **轻快不抢资源的过渡体验**：支持 `60↔165 Hz` 自适应平滑弹性展开/回缩与页面渐入渐出；可在设置中切至「简约轻量」无动画模式，且后台运行自动战斗宏时自动跳过动效零竞争。
+
+<p align="center">
+  <img src="docs/images/light_palettes.png" width="94%" alt="浅色主体 UI 配色设计方案对比图"/>
+  <br/>
+  <sub><em>配色设计对比图（现已内置「冰瓷青灰」与「鸣潮岚青」双预设；「晨雾暖砂」与「霁紫星云」为参考方案）</em></sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/settings_light_palette.png" width="88%" alt="设置页浅色配色即时切换与材质选项截图"/>
+  <br/>
+  <sub><em>实机截图：设置页提供应用主题、浅色配色双预设、窗口材质（云母/亚克力/无）、界面动效与语言即时切换</em></sub>
+</p>
+
+---
+
+## 📥 获取与运行
+
+### 方式一：便携版（推荐）
+
+前往本仓库的 [Releases](https://github.com/ENRIN233/ok-wuthering-waves/releases/latest) 页面下载便携压缩包，解压后即可直接运行，无需单独配置 Python 环境。
+
+### 方式二：从源码运行
+
+仓库已内置核心运行时框架目录 `ok/`，安装 `requirements.txt` 中的依赖后即可启动：
+
+```powershell
+# 启动图形界面
+python main.py
+
+# 命令行自动化示例：启动后自动执行第 1 个任务并在完成后退出
+python main.py -t 1 -e
+```
+
+* `-t` / `--task`：启动后自动执行任务列表中的第 N 个任务（`1` 代表第一个）。
+* `-e` / `--exit`：任务执行完毕后自动退出程序。
 
 ---
 
@@ -38,40 +187,6 @@
 
 ---
 
-## ✨ 主要功能
-
-* **高分辨率与超宽屏支持**：流畅运行于 4K 及以下所有 16:9 分辨率（最低 1280x720），部分功能兼容 21:9 等超宽屏。
-* **后台与云游戏支持**：支持游戏窗口最小化或被遮挡时后台运行（WGC / Windows 子会话），并支持通过 WebRTC / CDP 驱动云游戏；支持运行时自动静音。
-* **日常与养成自动化**：覆盖日常任务、特定无音区（`TacetEliminationTask`）、副本/大世界声骸刷取、培养目标以及各类限时活动（如拉海洛方块、GalGame 等）。
-* **自动打本与配队（Endgame）**：内置「自动打本」页面，覆盖深境再临（深塔）、冥歌海墟（海墟）与终焉矩阵（矩阵）；支持角色库链数配置、本地自定义配队优先、工坊缓存与离线镜像接入、推荐配队与一键自动挑战。
-* **内置跑轴记录（Axis Recorder）**：提供 HUD 感知的切人时机诊断、A/B 跑轴对比、影院式回放（倍速、慢放、事件跳转、每轮状态条）与可调录制画质。
-* **角色代码热切换与增强托盘通知**：内置「角色代码」与「工具箱」页面，支持队伍代码不重启热切换与面积法协奏检测，并支持任务开始、完成、中断事件的系统托盘通知。
-
----
-
-## 📥 获取与运行
-
-### 方式一：便携版（推荐）
-
-前往本仓库的 [Releases](https://github.com/ENRIN233/ok-wuthering-waves/releases/latest) 页面下载便携压缩包，解压后即可直接运行，无需单独配置 Python 环境。
-
-### 方式二：从源码运行
-
-仓库已内置核心运行时框架目录 `ok/`，安装 `requirements.txt` 中的依赖后即可直接启动：
-
-```powershell
-# 启动图形界面
-python main.py
-
-# 命令行自动化示例：启动后自动执行第 1 个任务并在完成后退出
-python main.py -t 1 -e
-```
-
-* `-t` / `--task`：启动后自动执行任务列表中的第 N 个任务（`1` 代表第一个）。
-* `-e` / `--exit`：任务执行完毕后自动退出程序。
-
----
-
 ## 🔧 疑难解答 (Troubleshooting)
 
 1. **杀毒软件**：请将软件所在目录添加到杀毒软件（包括 Windows Defender）的**信任区或白名单**中，避免组件被误删或拦截。
@@ -87,29 +202,11 @@ python main.py -t 1 -e
 
 ---
 
-## 💻 开发者与 AI 技能
-
-在支持项目技能的编码代理中打开本仓库，即可调用以下内置技能协助开发与调轴（使用队伍评估或改进技能前，请先选好队伍并进入「深境再临」或「终焉矩阵」）：
-
-| 技能 | 简介 |
-| --- | --- |
-| [evaluate-team](.agents/skills/evaluate-team/SKILL.md) | 通过多次战斗评估当前队伍的自动战斗循环并提出建议。 |
-| [improve-team](.agents/skills/improve-team/SKILL.md) | 根据队伍评估结果提出并验证角色自动战斗改进。 |
-| [ok-script-develop](.agents/skills/ok-script-develop/SKILL.md) | 使用 ok-script 开发和验证游戏自动化功能。 |
-| [ok-script-tasks](.agents/skills/ok-script-tasks/SKILL.md) | 创建、修改或审查自动化任务。 |
-| [ok-ww-characters](.agents/skills/ok-ww-characters/SKILL.md) | 开发、审查和测试角色自动战斗逻辑。 |
-| [ok-script-i18n](.agents/skills/ok-script-i18n/SKILL.md) | 添加、同步和编译任务界面翻译。 |
-| [pr-review](.agents/skills/pr-review/SKILL.md) | 审查或合并本项目的 GitHub PR。 |
-| [deploy](.agents/skills/deploy/SKILL.md) | 提交已完成的修改，创建版本标签并发布。 |
-| [use-local-venv](.agents/skills/use-local-venv/SKILL.md) | 运行 Python 命令时优先使用仓库的本地虚拟环境。 |
-
----
-
 ## ❤️ 致谢 (Acknowledgments)
 
 本项目得以成形与持续演进，离不开以下开源项目与作者的卓越贡献，在此一并致以诚挚感谢：
 
-* **特别致谢 `coco-ww` 项目**：感谢 `coco-ww`（v2.0.0）在自动配队与自动打本（深境再临 / 冥歌海墟 / 终焉矩阵）以及新一代跑轴记录器（Axis Recorder）方面的设计与实现，本项目已整合其核心能力并在此基础上持续适配演进。
+* **特别致谢 [`coco-ww`](https://github.com/wk321425/coco-ww) 项目**：感谢 `coco-ww`（现已同步至 `v4.0.16`）在自动配队与自动打本（深境再临 / 冥歌海墟 / 终焉矩阵「算力支援」与实拍卡面识别）以及新一代跑轴记录器（Axis Recorder）方面的设计与实现，本项目已整合其核心能力并在此基础上持续适配演进。
 * **致谢原上游项目**：感谢 [ok-oldking/ok-wuthering-waves](https://github.com/ok-oldking/ok-wuthering-waves) 与 [ok-script](https://ok-script.com) 框架提供的底层图像识别、窗口捕获、任务调度引擎与《鸣潮》基础自动化体系。
 * **其他开源依赖与项目致谢**：
   * [lazydog28/mc_auto_boss](https://github.com/lazydog28/mc_auto_boss)
