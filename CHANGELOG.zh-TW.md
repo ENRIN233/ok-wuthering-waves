@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.7-beta.1 (2026-12-31)
+- 修復雲遊戲視窗內「隱藏系統游標」被官方 `.custom-cursor * !important` 樣式覆蓋失效的問題（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`src/cloud_input.py` 將 `HIDE_CURSOR_JS`（`version: 2`）升級為 `:root:not(#__okww_no_cursor)` 並覆蓋 `::before`/`::after`（權重 `(1,1,0)` 壓過 `.custom-cursor *` `(0,1,0)`），支援舊版無縫升級與即時恢復；`_evaluate()` 改為遍歷 `page.frames` 並跳過尚無 `execution context` 的子框架以避免 `30s` 等待。
+
 ## v4.0.6 (2026-12-31)
 - 正式版熱修：修復雲遊戲視窗拉起後立即自動關閉的問題（觸發 GitHub Actions CI 建置可攜包）：於純 CDP `ok/device/browser_cdp.py` 的 `Page` 類補齊 `on(event, handler)`（含去重保護），並在 `Page._on_lifecycle()` 主框架 `'load'` 事件中安全派發回呼（單回呼異常隔離），根治 `browser.py:354` 呼叫 `self.page.on('load', self._on_page_load)` 拋出 `'Page' object has no attribute 'on'` 引發的拉起即關、重試迴圈與關閉觸發 `ExitWatchdog` 問題，完整恢復 `pointer_lock_epoch` 重載復位；同時將 `docs/images/`（`8` 張中文實機圖，`481fd24`）一併納入 `v4.0.6` 發布標籤。
 

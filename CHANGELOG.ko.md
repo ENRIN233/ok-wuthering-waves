@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.7-beta.1 (2026-12-31)
+- 클라우드 게임 창에서 '시스템 커서 숨기기'가 공식 `.custom-cursor * !important` 규칙에 덮여 무효화되던 문제를 수정한 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `src/cloud_input.py`의 `HIDE_CURSOR_JS`(`version: 2`)를 `:root:not(#__okww_no_cursor)`(명시도 `1,1,0`, `::before`/`::after` 포함)로 상향해 구버전 자동 업그레이드와 해제 시 복원을 지원하고, `_evaluate()`가 `execution context`가 없는 iframe을 건너뛰며 `page.frames` 전체에 적용·복원하도록 개선했습니다.
+
 ## v4.0.6 (2026-12-31)
 - 정식 핫픽스: 클라우드 게임 브라우저 창이 실행 직후 즉시 닫히는 문제를 수정(CI 포터블 패키지 빌드 트리거): `ok/device/browser_cdp.py`의 `Page`에 중복 방지 `on(event, handler)`를 구현하고 `Page._on_lifecycle()`의 메인 프레임 `'load'` 이벤트에서 예외 격리 디스패치를 추가하여, `browser.py:354`의 `self.page.on('load', self._on_page_load)` `AttributeError`(실행 즉시 종료·5초 강제 종료 재시도 루프·종료 시 `ExitWatchdog`)를 해결하고 `pointer_lock_epoch` 초기화를 복구했습니다. `docs/images/`의 스크린샷 8장(`481fd24`)도 포함됩니다.
 

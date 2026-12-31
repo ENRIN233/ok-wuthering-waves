@@ -4,6 +4,11 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.7-beta.1 (2026-12-31)
+- 修复云游戏窗口内「隐藏系统光标」被官方 `.custom-cursor * !important` 样式覆盖失效的问题（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **提升注入 CSS 权重至 `(1, 1, 0)`**（`src/cloud_input.py`）：`HIDE_CURSOR_JS`（`version: 2`）由 `* { cursor: none !important; }` 升级为 `:root:not(#__okww_no_cursor)` 并覆盖 `::before`/`::after`，彻底压过 `mc.kurogames.com/cloud/#/` 进入会话后挂载的 `.custom-cursor * { cursor: url(...), auto !important }`（`0, 1, 0`）；支持从旧版 `v1` 无缝升级，关闭 `设置 → 云游戏 → 隐藏系统光标` 或切换设备后即时恢复原光标。
+  - **覆盖子 `<iframe>` 且防阻塞**（`src/cloud_input.py`）：`_evaluate()` 遍历 `page.frames` 同步应用/恢复样式，跳过尚无 `execution context` 的 frame 以避免触发 `30s` 超时等待。
+
 ## v4.0.6 (2026-12-31)
 - 正式版热修：彻底修复云游戏窗口拉起后立即自动关闭的问题（触发 GitHub Actions CI 构建便携包）：
   - **修复云游戏启动崩溃 `'Page' object has no attribute 'on'`**（`ok/device/browser_cdp.py`）：为纯 CDP 的 `Page` 类补齐 `on(event, handler)` 事件注册（含去重保护），并在 `Page._on_lifecycle()` 收到主框架 `'load'` 生命周期事件时逐个安全派发回调（单回调异常隔离），完整修复 `4.0.3-beta.1`（`3d8b410`）合入 `ok-script 3.0.37` `#159` 后因 [browser.py:354](ok/device/capture_methods/browser.py) 调用 `self.page.on('load', self._on_page_load)` 导致的「拉起 → 秒关 → 5 秒强杀重试循环 → 退出触发 `ExitWatchdog`」问题，并恢复指针锁定重载复位（`pointer_lock_epoch`）。同步全量排查 `ok/device/` 与 `src/`，确认无其他 `browser_cdp` 接口缺失。

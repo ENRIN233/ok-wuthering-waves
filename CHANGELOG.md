@@ -4,6 +4,11 @@ Release history starts at v3.0.0.
 
 > v3.9.x is this project's own version line; it continues after upstream v3.8.21.
 
+## 4.0.7-beta.1 (2026-12-31)
+- Fix cloud game cursor auto-hide being overridden by the official `.custom-cursor * !important` rule (no release package built, appears in launcher under prerelease/test versions):
+  - **Higher-specificity cursor hiding (`src/cloud_input.py`)**: upgraded `HIDE_CURSOR_JS` (`version: 2`) from `* { cursor: none !important; }` (`0,0,0`) to `:root:not(#__okww_no_cursor)` (`1,1,0`) covering elements and `::before`/`::after`, defeating `mc.kurogames.com/cloud/#/`'s `.custom-cursor * { cursor: url(...), auto !important }` (`0,1,0`). Auto-upgrades any legacy `v1` style and cleanly restores `.custom-cursor` when `Hide System Cursor` is turned off or devices change.
+  - **Safe iframe coverage (`src/cloud_input.py`)**: `_evaluate()` now applies/restores the style across all live child `page.frames` while skipping frames without an execution context (avoiding `browser_cdp._execution_context()`'s 30s wait).
+
 ## v4.0.6 (2026-12-31)
 - Formal hotfix release fixing immediate cloud-game browser shutdown after launch (triggers GitHub Actions CI portable package build):
   - **Fix `AttributeError: 'Page' object has no attribute 'on'` on cloud game launch** (`ok/device/browser_cdp.py`): implemented `Page.on(event, handler)` with duplicate registration guard and dispatched `'load'` listeners (with per-handler exception isolation) inside `Page._on_lifecycle()` for main-frame load events, fixing the immediate launch-and-close crash loop introduced when `ok-script 3.0.37` (`#159`) added `self.page.on('load', self._on_page_load)` in `ok/device/capture_methods/browser.py:354` (which also caused 5s exit timeouts and `ExitWatchdog` forced termination when closing OK-WW mid-retry). Audited all `ok/device/` and `src/` calls — no other `browser_cdp` API gaps exist.

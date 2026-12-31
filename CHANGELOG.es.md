@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## 4.0.7-beta.1 (2026-12-31)
+- Beta que corrige la ocultación automática del cursor en la nube cuando la regla oficial `.custom-cursor * !important` la sobrescribía (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `src/cloud_input.py` eleva `HIDE_CURSOR_JS` (`version: 2`) a `:root:not(#__okww_no_cursor)` (especificidad `1,1,0`, incluyendo `::before`/`::after`), actualiza estilos previos y restaura al desactivar la opción; `_evaluate()` recorre `page.frames` omitiendo iframes sin contexto de ejecución para evitar esperas de 30s.
+
 ## v4.0.6 (2026-12-31)
 - Lanzamiento formal de corrección urgente: soluciona el cierre inmediato de la ventana del juego en la nube tras abrirse (dispara la compilación CI de paquetes portables): implementa `Page.on(event, handler)` con deduplicación en `ok/device/browser_cdp.py` y despacha los listeners de `'load'` (con aislamiento de excepciones) dentro de `Page._on_lifecycle()` para el frame principal, corrigiendo el `AttributeError` provocado por `self.page.on('load', self._on_page_load)` en `browser.py:354` (bucle de apertura/cierre, esperas de 5s y cierre forzado por `ExitWatchdog`) y restaurando el reinicio de `pointer_lock_epoch`. También incluye las 8 imágenes de `docs/images/` (`481fd24`).
 

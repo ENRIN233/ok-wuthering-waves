@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.7-beta.1 (2026-12-31)
+- クラウドゲームで「システムカーソルを隠す」が公式の `.custom-cursor * !important` に上書きされて効かない不具合を修正したベータ（リリースビルドなし、ランチャーのテスト版チェックで表示）：`src/cloud_input.py` の `HIDE_CURSOR_JS`（`version: 2`）を `:root:not(#__okww_no_cursor)`（詳細度 `1,1,0`、`::before`/`::after` 含む）へ強化し、旧版からの自動更新・オフ時の復元に対応。`_evaluate()` は `page.frames` を巡回し、`execution context` 未準備の iframe をスキップして 30 秒待機を回避します。
+
 ## v4.0.6 (2026-12-31)
 - 正式版ホットフィックス：クラウドゲーム起動直後にブラウザウィンドウが即閉じる不具合を修正（CI ポータブルパッケージをビルド）：`ok/device/browser_cdp.py` の `Page` に `on(event, handler)`（重複登録防止付き）を追加し、`Page._on_lifecycle()` のメインフレーム `'load'` イベントで例外隔離つきディスパッチを実装。`browser.py:354` の `self.page.on('load', self._on_page_load)` による `AttributeError`（起動即終了・5秒強制終了リトライ・終了時 `ExitWatchdog`）を解消し、`pointer_lock_epoch` リセットを復旧。`docs/images/` のスクリーンショット 8 枚（`481fd24`）も本リリースに含みます。
 

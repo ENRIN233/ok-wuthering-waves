@@ -10,11 +10,24 @@ KEY_MIDDLE_NO_MOVE = 'Middle Click Without Moving'
 
 # Affect only the current game document. No context init script, persistent
 # storage or inline cursor changes survive a device switch or navigation.
+# Use an ID-level :not() guard so specificity (1, 1, 0) beats the cloud page's
+# `.custom-cursor * { cursor: url(...), auto !important }` rule (0, 1, 0).
+HIDE_CURSOR_VERSION = 2
 HIDE_CURSOR_JS = """() => {
   if (!document.documentElement) return false;
-  if (window.__okWWCursor) return true;
+  const css = ':root:not(#__okww_no_cursor), :root:not(#__okww_no_cursor) *, :root:not(#__okww_no_cursor) *::before, :root:not(#__okww_no_cursor) *::after { cursor: none !important; }';
+  const existing = window.__okWWCursor;
+  if (existing && existing.version === 2) {
+    if (existing.style && existing.style.textContent !== css) {
+      existing.style.textContent = css;
+    }
+    return true;
+  }
+  if (existing && typeof existing.restore === 'function') {
+    existing.restore();
+  }
   const style = document.createElement('style');
-  style.textContent = '* { cursor: none !important; }';
+  style.textContent = css;
   const install = () => {
     if (!style.isConnected && document.documentElement) {
       (document.head || document.documentElement).appendChild(style);
@@ -31,7 +44,7 @@ HIDE_CURSOR_JS = """() => {
   };
   // A document in the back/forward cache may outlive this tab's selection.
   window.addEventListener('pagehide', restore);
-  window.__okWWCursor = {style, restore};
+  window.__okWWCursor = {version: 2, style, restore};
   return true;
 }"""
 
@@ -48,7 +61,28 @@ def _enabled(key):
 
 def _evaluate(capture, page, script):
     async def evaluate():
-        return page.is_closed() or await page.evaluate(script)
+        if page.is_closed():
+            return True
+        frames = list(getattr(page, 'frames', None) or ())
+        if not frames:
+            return await page.evaluate(script)
+        contexts = getattr(page, '_contexts', None)
+        main_frame = getattr(page, 'main_frame', None)
+        ok = True
+        for frame in frames:
+            if frame.is_detached():
+                continue
+            if contexts is not None and frame.id not in contexts:
+                if frame is main_frame:
+                    ok = False
+                continue
+            try:
+                await frame.evaluate(script)
+            except Exception as exc:
+                logger.debug(f'Cloud cursor frame eval skipped ({frame.url}): {exc}')
+                if frame is main_frame:
+                    ok = False
+        return ok
 
     if page.is_closed():
         return True
