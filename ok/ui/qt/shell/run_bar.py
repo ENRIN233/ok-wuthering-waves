@@ -373,6 +373,7 @@ class RunBar(QFrame):
         self.connection_pill = ConnectionPill(self)
         self.popover = ConnectionPopover(self)
         self.connection_pill.clicked.connect(self.toggle_popover)
+        self.popover.closing.connect(lambda: self.connection_pill.set_open(False))
         self.popover.closed.connect(lambda: self.connection_pill.set_open(False))
         self.popover.changed.connect(self.refresh)
 

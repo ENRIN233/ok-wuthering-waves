@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## 4.0.5-beta.7 (2026-12-31)
+- Beta que optimiza de forma simétrica y continua las curvas de apertura y cierre de `Popover` / `ConnectionPopover`, eliminando el parón final y el corte abrupto (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `popover.py` reemplaza el cierre por un resorte con objetivo sobrepasado (`damping=1.0, response=0.30s → -0.22`, corte en `p<=0.015`, `dy=-32px`) y fundido `C¹` `smoothstep` hasta **`0.000`** (`220→148.2ms`, **`159.6 FPS`**); ajusta la apertura a `damping=0.74, response=0.24s, epsilon=0.004, velocity_epsilon=0.08` (**`419.1→314.2ms`**, **`160.9 FPS`**, pico `1.031`) con `smoothstep` `0.52→1.00`; mantiene continuidad exacta en interrupciones (`delta=0.0000`) y conecta `Popover.closing` en `run_bar.py` para girar la flecha al instante.
+
 ## 4.0.5-beta.6 (2026-12-31)
 - Beta con desenfoque gaussiano translúcido real, borde único en esquinas redondeadas y animación elástica tipo «pañuelo» a `165 Hz` en `Popover` / `ConnectionPopover` (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `glass.py`/`connection.py`/`inputs.py` reajustan `blur_sigma=8.0, wash_alpha=0.60/0.58, sat_boost=1.24` y usan captura `0.5×` + desenfoque `4×` (reapertura **`30.41→2.50ms`**); `paint_glass_rim()` elimina el anillo interior dejando una sola línea `snap_hairline` (verificado a `4×`); `popover.py` añade `_PopoverRevealOverlay` (`damping=0.76, response=0.28s`, rebote `~2.5%`, inversión en vuelo y desenfoque desde el fotograma 0) recortando el área repintada en **`-79.5%`** hasta **`168.6 FPS` (mediana `5.93ms`, apertura `10.39ms`)**.
 
