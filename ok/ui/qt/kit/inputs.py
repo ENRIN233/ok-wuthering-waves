@@ -5,25 +5,25 @@ styled by the kit stylesheet and are used directly. This module adds the
 inputs that need structure beyond a stylesheet.
 """
 
-import time
-
 import shiboken6
-from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt, Signal
-from PySide6.QtGui import QFont, QPainter, QPalette
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPalette, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QListView, QSpinBox,
                                QStyle, QStyledItemDelegate, QStyleOptionComboBox,
                                QStyleOptionViewItem, QStylePainter, QWidget)
 
 from ok.ui.qt.kit.buttons import Button
-from ok.ui.qt.kit.spring import SPRING_SNAPPY, Spring, should_skip_motion
+from ok.ui.qt.kit.glass import grab_frosted_backdrop, paint_glass_rim, reduced_transparency
+from ok.ui.qt.kit.spring import SPRING_MICRO, SPRING_SNAPPY, Spring, should_skip_motion
 from ok.ui.qt.kit.surface import paint_ambient_shadow
 from ok.ui.qt.kit.theme import set_style_property, theme
 
-POPUP_ANIMATION_DURATION = 160
-POPUP_FADE_DURATION = 120
-POPUP_SLIDE_DISTANCE = 10
-POPUP_GAP = 2
+POPUP_ANIMATION_DURATION = 180
+POPUP_FADE_DURATION = 140
+POPUP_SLIDE_DISTANCE = 6
+POPUP_GAP = 3
 POPUP_SCREEN_WIDTH_INSET = 100
+_POPUP_RADIUS = 10.0
 _SHADOW_PAD_X = 12
 _SHADOW_PAD_T = 12
 _SHADOW_PAD_B = 14
@@ -67,44 +67,158 @@ def _drop_wheel_filter() -> None:
 
 
 class _ComboItemDelegate(QStyledItemDelegate):
+    """Paints rows over frosted glass with a gliding luminous hover pill and accent marker."""
+
+    def __init__(self, view: QListView):
+        super().__init__(view)
+        self._view = view
+        self._hover_row = -1
+        self._pill_y = 0.0
+        self._pill_h = 30.0
+        self._pill_alpha = 0.0
+        self._pill_init = False
+        self._spring = Spring(0.0, SPRING_MICRO, on_update=self._on_pill_y, owner=view)
+        self._fade_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_pill_alpha, owner=view)
+
+    def reset_hover(self) -> None:
+        self._hover_row = -1
+        self._pill_init = False
+        self._pill_alpha = 0.0
+        self._spring.stop()
+        self._fade_spring.stop()
+
+    def set_hover_row(self, row: int, rect: QRect | None = None) -> None:
+        if row == self._hover_row:
+            return
+        self._hover_row = row
+        if row < 0 or rect is None or not rect.isValid():
+            self._fade_spring.set_target(0.0)
+            return
+        target_y = float(rect.top() + 2)
+        self._pill_h = float(max(20, rect.height() - 4))
+        if should_skip_motion(self._view) or not self._pill_init:
+            self._pill_init = True
+            self._pill_y = target_y
+            self._spring.snap(target_y, notify=False)
+            self._pill_alpha = 1.0
+            self._fade_spring.snap(1.0, notify=False)
+            self._view.viewport().update()
+        else:
+            self._spring.set_target(target_y)
+            self._fade_spring.set_target(1.0)
+
+    def _on_pill_y(self, value: float) -> None:
+        self._pill_y = float(value)
+        if shiboken6.isValid(self._view):
+            self._view.viewport().update()
+
+    def _on_pill_alpha(self, value: float) -> None:
+        self._pill_alpha = max(0.0, min(1.0, float(value)))
+        if shiboken6.isValid(self._view):
+            self._view.viewport().update()
+
+    def paint_hover_pill(self, painter: QPainter, vp_rect: QRect) -> None:
+        if self._pill_alpha <= 0.02 or not self._pill_init:
+            return
+        dark = theme.is_dark()
+        rr = QRectF(vp_rect.left() + 6.0, self._pill_y, max(0.0, vp_rect.width() - 12.0), self._pill_h)
+        fill = QColor(theme.accent())
+        fill.setAlphaF((0.20 if dark else 0.11) * self._pill_alpha)
+        rim = QColor(255, 255, 255, round((58 if dark else 210) * self._pill_alpha))
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setBrush(QBrush(fill))
+        painter.setPen(QPen(rim, 1.0))
+        painter.drawRoundedRect(rr, 7.0, 7.0)
+        painter.restore()
+
     def paint(self, painter, option, index) -> None:
         option = QStyleOptionViewItem(option)
-        # Some styles give rows their natural width even when the viewport is narrower.
         rect = option.rect
-        viewport = self.parent().viewport().rect()
+        viewport = self._view.viewport().rect()
         rect.setLeft(max(rect.left(), viewport.left()))
         rect.setRight(min(rect.right(), viewport.right()))
         option.rect = rect
-        selected = option.state & QStyle.StateFlag.State_Selected
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        dark = theme.is_dark()
         if selected:
-            # The Windows 11 style uses Accent for its native selection marker.
-            option.palette.setColor(QPalette.ColorRole.Accent, Qt.GlobalColor.transparent)
-        super().paint(painter, option, index)
-        if selected:
-            # Align the marker with the leading edge of the selected background.
-            marker = QRectF(rect.left() + 6, rect.y() + (rect.height() - 15) / 2, 3, 15)
-            if option.direction == Qt.LayoutDirection.RightToLeft:
-                marker.moveRight(rect.right() + 1 - 6)
+            rr = QRectF(rect.left() + 6.0, rect.top() + 2.0, max(0.0, rect.width() - 12.0), max(0.0, rect.height() - 4.0))
             painter.save()
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(theme.accent())
+            painter.setBrush(QBrush(QColor(255, 255, 255, 22) if dark else QColor(15, 23, 42, 11)))
+            painter.drawRoundedRect(rr, 7.0, 7.0)
+            marker = QRectF(rr.left() + 5.0, rr.center().y() - 7.5, 3.0, 15.0)
+            if option.direction == Qt.LayoutDirection.RightToLeft:
+                marker.moveRight(rr.right() - 5.0)
+            painter.setBrush(QBrush(theme.accent()))
             painter.drawRoundedRect(marker, 1.5, 1.5)
             painter.restore()
 
+        text = str(index.data(Qt.ItemDataRole.DisplayRole) or "")
+        painter.save()
+        font = QFont(option.font)
+        if selected:
+            font.setWeight(QFont.Weight.DemiBold)
+        painter.setFont(font)
+        painter.setPen(theme.color("text") if (option.state & QStyle.StateFlag.State_Enabled) else theme.color("text_disabled"))
+        text_rect = rect.adjusted(20, 0, -14, 0)
+        elided = painter.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, max(0, text_rect.width()))
+        painter.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, elided)
+        painter.restore()
+
+
+class _GlassComboListView(QListView):
+    """Transparent QListView that paints the gliding liquid hover pill beneath rows."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMouseTracking(True)
+        self.viewport().setMouseTracking(True)
+        self.viewport().setAutoFillBackground(False)
+
+    def paintEvent(self, event) -> None:
+        delegate = self.itemDelegate()
+        if isinstance(delegate, _ComboItemDelegate):
+            painter = QPainter(self.viewport())
+            delegate.paint_hover_pill(painter, self.viewport().rect())
+            painter.end()
+        super().paintEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        delegate = self.itemDelegate()
+        if isinstance(delegate, _ComboItemDelegate):
+            idx = self.indexAt(event.position().toPoint())
+            if idx.isValid() and (idx.flags() & Qt.ItemFlag.ItemIsEnabled):
+                delegate.set_hover_row(idx.row(), self.visualRect(idx))
+            else:
+                delegate.set_hover_row(-1)
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        delegate = self.itemDelegate()
+        if isinstance(delegate, _ComboItemDelegate):
+            delegate.set_hover_row(-1)
+        super().leaveEvent(event)
+
 
 class _ComboPopupShadow(QWidget):
-    """Mouse-transparent underlay inside the combo popup painting a cached 9-slice ambient shadow."""
+    """Underlay painting cached 9-slice shadow, frosted Gaussian-blur backdrop, and Liquid Glass rim."""
 
-    def __init__(self, popup: QWidget, view: QWidget, radius: float = 8.0):
+    def __init__(self, popup: QWidget, view: QWidget, radius: float = _POPUP_RADIUS):
         super().__init__(popup)
         self._popup = popup
         self._view = view
         self._radius = radius
+        self._frosted: QPixmap | None = None
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.show()
         self.stackUnder(view)
+
+    def set_frosted(self, pixmap: QPixmap | None) -> None:
+        self._frosted = pixmap
+        self.update()
 
     def sync(self) -> None:
         if not shiboken6.isValid(self._popup) or not shiboken6.isValid(self._view):
@@ -127,15 +241,79 @@ class _ComboPopupShadow(QWidget):
         if card_rect.width() <= 2.0 or card_rect.height() <= 2.0:
             return
         painter = QPainter(self)
+        dark = theme.is_dark()
         paint_ambient_shadow(
             painter,
             card_rect,
             self._radius,
             spread=10,
-            alpha=88 if theme.is_dark() else 42,
+            alpha=92 if dark else 40,
             opacity=1.0,
-            y_offset=3.0,
+            y_offset=4.0,
         )
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        clip = QPainterPath()
+        clip.addRoundedRect(card_rect, self._radius, self._radius)
+        painter.setClipPath(clip)
+        if self._frosted is not None and not self._frosted.isNull() and not reduced_transparency():
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            painter.drawPixmap(card_rect, self._frosted, QRectF(self._frosted.rect()))
+        else:
+            painter.fillRect(card_rect, theme.color("surface_alt"))
+        painter.restore()
+        paint_glass_rim(painter, card_rect, self._radius, dark, prism_alpha=24 if dark else 20, line_w=1.35)
+
+
+class _ComboRevealOverlay(QWidget):
+    """Ephemeral snapshot overlay driving anchored unfold + materialize (0 QGraphicsOpacityEffect)."""
+
+    def __init__(self, popup: QWidget):
+        super().__init__(popup)
+        self._snap: QPixmap | None = None
+        self._card_rect = QRectF()
+        self._progress = 1.0
+        self._from_top = True
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.hide()
+
+    def start(self, snap: QPixmap, card_rect: QRectF, *, from_top: bool) -> None:
+        self._snap = snap
+        self._card_rect = QRectF(card_rect)
+        self._from_top = bool(from_top)
+        self._progress = 0.0
+        self.setGeometry(self.parentWidget().rect())
+        self.show()
+        self.raise_()
+        self.update()
+
+    def set_progress(self, progress: float) -> None:
+        self._progress = max(0.0, min(1.0, float(progress)))
+        self.update()
+
+    def clear(self) -> None:
+        self._snap = None
+        self.hide()
+
+    def paintEvent(self, _event) -> None:
+        if self._snap is None or self._snap.isNull():
+            return
+        t = self._progress
+        sx = 0.96 + 0.04 * t
+        sy = 0.90 + 0.10 * t
+        op = 0.18 + 0.82 * t
+        anchor_y = self._card_rect.top() if self._from_top else self._card_rect.bottom()
+        anchor_x = self._card_rect.center().x()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        painter.setOpacity(op)
+        painter.translate(anchor_x, anchor_y)
+        painter.scale(sx, sy)
+        painter.translate(-anchor_x, -anchor_y)
+        painter.drawPixmap(0, 0, self._snap)
+        painter.end()
 
 
 class ComboBox(QComboBox):
@@ -146,10 +324,8 @@ class ComboBox(QComboBox):
         require_focus_for_wheel(self)
         self._configured_popup = None
         self._popup_shadow = None
-        self._popup_rest_position = None
-        self._popup_start_offset = 0.0
-        self._popup_fade_start = None
-        self._last_popup_opacity = 1.0
+        self._reveal_overlay = None
+        self._animating_popup = False
         self._popup_spring = Spring(
             1.0,
             SPRING_SNAPPY,
@@ -157,7 +333,7 @@ class ComboBox(QComboBox):
             on_rest=self._finish_popup_animation,
             owner=self,
         )
-        view = QListView(self)
+        view = _GlassComboListView(self)
         view.setObjectName("comboPopupList")
         view.setViewportMargins(0, 4, 0, 4)
         self.setView(view)
@@ -190,7 +366,10 @@ class ComboBox(QComboBox):
             popup.layout().setContentsMargins(_SHADOW_PAD_X, _SHADOW_PAD_T, _SHADOW_PAD_X, _SHADOW_PAD_B)
         if self._popup_shadow is not None and shiboken6.isValid(self._popup_shadow):
             self._popup_shadow.deleteLater()
-        self._popup_shadow = _ComboPopupShadow(popup, view, radius=8.0)
+        if self._reveal_overlay is not None and shiboken6.isValid(self._reveal_overlay):
+            self._reveal_overlay.deleteLater()
+        self._popup_shadow = _ComboPopupShadow(popup, view, radius=_POPUP_RADIUS)
+        self._reveal_overlay = _ComboRevealOverlay(popup)
         popup.installEventFilter(self)
         self._configured_popup = popup
 
@@ -200,21 +379,18 @@ class ComboBox(QComboBox):
         popup = view.window()
         if popup.isVisible():
             return
+        delegate = view.itemDelegate()
+        if isinstance(delegate, _ComboItemDelegate):
+            delegate.reset_hover()
 
         effect = Qt.UIEffect.UI_AnimateCombo
         effect_enabled = QApplication.isEffectEnabled(effect)
-        # Decoupled from Windows UI_AnimateCombo; follows only kit motion policy.
         animate = (
             self.count() > 0
             and self.isVisible()
             and not should_skip_motion(self)
         )
-        if animate:
-            # Keep the window near-transparent during ShowWindow so stale backing-store
-            # pixels cannot flash before the slide + 120ms opacity ramp starts.
-            popup.setWindowOpacity(0.0)
-            self._last_popup_opacity = 0.0
-        # Bypass Qt's QRollEffect: it uses a temporary window and flashes on handoff.
+        popup.setWindowOpacity(0.0)
         if effect_enabled:
             QApplication.setEffectEnabled(effect, False)
         try:
@@ -222,15 +398,35 @@ class ComboBox(QComboBox):
             super().showPopup()
             if popup.isVisible():
                 self._adjust_popup_geometry(view, popup)
+                self._capture_popup_blur(view, popup)
                 if animate and view.height() > 0:
                     self._animate_popup(view, popup)
+                else:
+                    popup.setWindowOpacity(1.0)
         finally:
             if effect_enabled:
                 QApplication.setEffectEnabled(effect, True)
-            if animate and self._popup_rest_position is None:
-                # No slide running (not shown, overlapping, or an exception): never leave it transparent.
+            if popup.isVisible() and not self._animating_popup:
                 popup.setWindowOpacity(1.0)
-                self._last_popup_opacity = 1.0
+
+    def _capture_popup_blur(self, view, popup) -> None:
+        if self._popup_shadow is None or not shiboken6.isValid(self._popup_shadow):
+            return
+        if reduced_transparency():
+            self._popup_shadow.set_frosted(None)
+            return
+        card_geo = view.geometry()
+        global_rect = QRect(popup.mapToGlobal(card_geo.topLeft()), card_geo.size())
+        frosted = grab_frosted_backdrop(
+            self,
+            global_rect,
+            dark=theme.is_dark(),
+            blur_sigma=5.0,
+            wash_alpha=0.62 if theme.is_dark() else 0.72,
+            sat_boost=1.42,
+            exclude_widget=popup,
+        )
+        self._popup_shadow.set_frosted(frosted)
 
     def _adjust_popup_geometry(self, view, popup) -> None:
         scr = self.screen() or QApplication.primaryScreen()
@@ -249,13 +445,38 @@ class ComboBox(QComboBox):
         anchor = self.rect().translated(self.mapToGlobal(QPoint()))
         x = anchor.left() + (anchor.width() - (width - pad_l - pad_r)) // 2 - pad_l
         x = max(screen.left() - pad_l, min(x, screen.right() - width + 1 + pad_r))
-        # Keep Qt's chosen side and height. Align the visible view edge with POPUP_GAP.
+        # Keep Qt's chosen side, recomputing height so shadow margins and viewport margins
+        # never steal vertical space from visible rows (otherwise 2-item popups show 1 row + scrollbar).
+        view_h_want = 0
+        row_count = self.count()
+        visible_rows = min(row_count, max(1, self.maxVisibleItems()))
+        if row_count > 0:
+            spacing = max(0, view.spacing())
+            for row in range(visible_rows):
+                rh = view.sizeHintForRow(row)
+                if rh <= 0:
+                    rh = max(30, view.fontMetrics().height() + 12)
+                view_h_want += rh
+            if visible_rows > 1:
+                view_h_want += spacing * (visible_rows - 1)
+            vm = view.viewportMargins()
+            view_chrome = view.frameWidth() * 2 + vm.top() + vm.bottom()
+            height = view_h_want + view_chrome + pad_t + pad_b
+            height_limit = max(1, screen.height() - 16 + pad_t + pad_b)
+            height = min(height, height_limit)
+        else:
+            height = popup.height()
+
+        anchor_top_vis = popup.geometry().top() + pad_t
+        anchor_bot_vis = popup.geometry().bottom() - pad_b
         y = popup.y()
-        if popup.geometry().top() + pad_t >= anchor.bottom():
-            y = min(anchor.bottom() + 1 + POPUP_GAP - pad_t, screen.bottom() - popup.height() + 1 + pad_b)
-        elif popup.geometry().bottom() - pad_b <= anchor.top():
-            y = max(anchor.top() - popup.height() - POPUP_GAP + pad_b, screen.top() - pad_t)
-        popup.setGeometry(x, y, width, popup.height())
+        if anchor_top_vis >= anchor.bottom():
+            y = min(anchor.bottom() + 1 + POPUP_GAP - pad_t, screen.bottom() - height + 1 + pad_b)
+        elif anchor_bot_vis <= anchor.top():
+            y = max(anchor.top() - height - POPUP_GAP + pad_b, screen.top() - pad_t)
+        else:
+            y = min(max(y, screen.top() - pad_t), screen.bottom() - height + 1 + pad_b)
+        popup.setGeometry(x, y, width, height)
         if self._popup_shadow is not None and shiboken6.isValid(self._popup_shadow):
             self._popup_shadow.sync()
 
@@ -290,75 +511,82 @@ class ComboBox(QComboBox):
         painter.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option)
 
     def _animate_popup(self, view, popup) -> None:
+        if self._reveal_overlay is None or not shiboken6.isValid(self._reveal_overlay):
+            popup.setWindowOpacity(1.0)
+            return
         combo_top = self.mapToGlobal(QPoint(0, 0)).y()
         view_center_y = popup.y() + view.y() + view.height() / 2
         if view_center_y >= combo_top + self.height():
-            offset = -POPUP_SLIDE_DISTANCE
+            from_top = True
         elif view_center_y <= combo_top:
-            offset = POPUP_SLIDE_DISTANCE
+            from_top = False
         else:
-            # The style centered the popup over the combo; there is no side to slide in from.
+            popup.setWindowOpacity(1.0)
             return
-        rest = view.pos()
-        start = rest + QPoint(0, offset)
-        self._popup_rest_position = rest
-        self._popup_start_offset = float(offset)
-        self._popup_fade_start = time.perf_counter()
-        self._last_popup_opacity = 0.004
-        if popup.layout() is not None:
-            popup.layout().setEnabled(False)
-        view.move(start)
+
+        dpr = max(1.0, float(popup.devicePixelRatioF() or 1.0))
+        snap = QPixmap(max(1, round(popup.width() * dpr)), max(1, round(popup.height() * dpr)))
+        snap.setDevicePixelRatio(dpr)
+        snap.fill(Qt.GlobalColor.transparent)
         if self._popup_shadow is not None and shiboken6.isValid(self._popup_shadow):
             self._popup_shadow.sync()
-        popup.setWindowOpacity(0.004)
+        was_hidden = not self._reveal_overlay.isHidden()
+        self._reveal_overlay.hide()
+        popup.render(snap, QPoint(0, 0), QRegion(popup.rect()), QWidget.RenderFlag.DrawChildren)
+        if was_hidden:
+            self._reveal_overlay.show()
+        if snap.isNull():
+            popup.setWindowOpacity(1.0)
+            return
+
+        self._animating_popup = True
+        if self._popup_shadow is not None and shiboken6.isValid(self._popup_shadow):
+            self._popup_shadow.hide()
+        view.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        view.hide()
+        self._reveal_overlay.start(snap, QRectF(view.geometry()), from_top=from_top)
+        popup.setWindowOpacity(1.0)
         self._popup_spring.snap(0.0, notify=False)
         self._popup_spring.set_target(1.0)
 
     def _step_popup(self, progress: float) -> None:
-        rest = self._popup_rest_position
-        view = self.view()
-        if rest is None or view is None or not view.window().isVisible():
+        if not self._animating_popup or self._reveal_overlay is None or not shiboken6.isValid(self._reveal_overlay):
             self._finish_popup_animation()
             return
-        popup = view.window()
-        dy = round(self._popup_start_offset * (1.0 - float(progress)))
-        view.move(rest.x(), rest.y() + dy)
-        if self._popup_shadow is not None and shiboken6.isValid(self._popup_shadow):
-            self._popup_shadow.sync()
-        if self._popup_fade_start is not None:
-            elapsed = time.perf_counter() - self._popup_fade_start
-            t = min(1.0, max(0.0, elapsed / (POPUP_FADE_DURATION / 1000.0)))
-            opacity = max(0.004, min(1.0, t * (2.0 - t)))
-            if abs(opacity - self._last_popup_opacity) > 0.002 or opacity >= 1.0:
-                self._last_popup_opacity = opacity
-                popup.setWindowOpacity(opacity)
+        view = self.view()
+        if view is None or not view.window().isVisible():
+            self._finish_popup_animation()
+            return
+        self._reveal_overlay.set_progress(progress)
 
     def _finish_popup_animation(self) -> None:
-        rest = self._popup_rest_position
-        if rest is None:
+        if not self._animating_popup:
             return
-        self._popup_rest_position = None
-        self._popup_fade_start = None
-        self._last_popup_opacity = 1.0
+        self._animating_popup = False
         self._popup_spring.stop()
         view = self.view()
-        popup = view.window()
-        view.move(rest)
-        if popup.layout() is not None:
-            popup.layout().setEnabled(True)
+        if self._reveal_overlay is not None and shiboken6.isValid(self._reveal_overlay):
+            self._reveal_overlay.clear()
+        if view is not None and shiboken6.isValid(view):
+            view.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
+            view.show()
+            popup = view.window()
+            popup.setWindowOpacity(1.0)
         if self._popup_shadow is not None and shiboken6.isValid(self._popup_shadow):
             self._popup_shadow.sync()
-        popup.setWindowOpacity(1.0)
 
     def eventFilter(self, obj, event) -> bool:
         view = self.view()
         if view is not None and obj is view.window():
             event_type = event.type()
-            if event_type in (QEvent.Type.Show, QEvent.Type.Resize):
+            if event_type in (QEvent.Type.Show, QEvent.Type.Resize) and not self._animating_popup:
                 if self._popup_shadow is not None and shiboken6.isValid(self._popup_shadow):
                     self._popup_shadow.sync()
             elif event_type == QEvent.Type.Hide:
                 self._finish_popup_animation()
+                delegate = view.itemDelegate()
+                if isinstance(delegate, _ComboItemDelegate):
+                    delegate.reset_hover()
         return super().eventFilter(obj, event)
 
 

@@ -4,6 +4,13 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.5-beta.4 (2026-12-31)
+- 静态 Liquid Glass 灵动岛、紧凑磨砂 `ConnectionPopover`（修复右侧整列裁切）与高斯模糊 `ComboBox`（修复全站下拉框仅显示 1 项 + 动效升级）（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **共享液态玻璃与一次性磨砂底座**（`ok/ui/qt/kit/glass.py`）：纯 `QPainter` + 可选 OpenCV/NumPy 实现（零 `QGraphics*Effect`、零桌面截屏、零闪黑）；`grab_frosted_backdrop` 支持跨浮层叠加抓取窗口底层内容，`2×` 降采样高斯模糊 + `140–142%` 鲜活度提亮（仅打开一瞬 `~4–5 ms`，静止/悬停/滚动均为 `0 ms`）；`reduced_transparency` 下自动降级实底。
+  - **顶栏灵动岛 · 静态 Liquid Glass 升级版**（`ok/ui/qt/shell/run_bar.py`、`ok/ui/qt/kit/qss.py`）：瓷白/曜石一体底座叠加立体双高光湿润唇边、微色散棱镜边、底部内暗槽与左侧状态微光晕（`0 ms` 运行开销）；去掉 `WGC`/`PostMessage` 灰色套娃小框改为清爽中点排版（`2560×1440 · WGC · PM`）；未连接自动隐去 `.exe`/捕获/交互噪音（`● 鸣潮 · 未连接 ⌄`）；遥测分隔线仅展开时对称显示；主按钮 `F9` 键帽圆角调优为 `7px`。
+  - **紧凑 `ConnectionPopover` + 修复右侧整列裁切**（`ok/ui/qt/shell/connection.py`）：严格锁定 `scroll_content.setFixedWidth(inner_w)`（实测 `446px` 下 `vp_w=408, sc_w=408, ref_r=cap_r=sw_r=426`），彻底修复刷新按钮、`截图` 按钮、`启用标记框` 开关及 6 张卡片右边框被裁切的问题；`截图方式` 改为单一分组内嵌清单（发丝线分隔 + 主题色勾选 `✓`），`交互方式` 改为左右并排双卡片；删去重复 `.exe` 副行，接入磨砂玻璃外框与 4 格等宽底部工具栏（使用 Kit 矢量图标）。
+  - **高斯模糊 `ComboBox` + 全站 1 项高度修复 + 4 项动效美化**（`ok/ui/qt/kit/inputs.py`、`ok/ui/qt/kit/qss.py`）：重算弹出高度计入阴影边距与 `viewportMargins`（`2` 项 `vp_h 46 → 72`、`3` 项 `108`、`5` 项 `180`、`12` 项 `360` 仅超 `10` 项才出滚动条，彻底修复 `按配队表` 与 `目标窗口` 下拉框）；新增一次性背景高斯模糊与 Liquid Glass 唇边、锚定触发边展开 + 凝聚显影（`scaleY 0.90 → 1.00`、`scaleX 0.96 → 1.00`、`α 0.18 → 1.00`）以及 `SPRING_MICRO` 液态滑移悬停胶囊。
+
 ## 4.0.5-beta.3 (2026-12-31)
 - 同步双上游增量（`coco-ww v4.0.15 → v4.0.16` 及 `okww` `v4.0.3` 后 2 个修复提交 `#2002` / `#2006`）并无缝适配本项目「自动打本」方案 A 架构（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **自动矩阵「算力支援」、估分重排与照表打**（`src/endgame/matrix_aid.py`、`matrix_cards.py`、`matrix_model.py`、`matrix_run.py`、`planner.py`、`settings.py`、`axis_overrides.json`、`src/task/MatrixTask.py`、`src/gui/MatrixAidDialog.py`）：新增特殊回路「算力支援」（最终增伤 `45%`、全自动分析开打前 `MatrixAidDialog` 建议/确认、按配队表打 `AidPickDialog` 与 `增幅` 列 3 头像缩略条）；剔除打崩局估分、6 链绯洛穗下限 `25,000`、先保住现成队、椰果/轮椅轴分开计数、按配队表照表打奇点扩张；凑分队固定增幅 1 且倒人最多重开 1 次、重打每步最多重试 3 次并写卡点日志、结算页左下「重新挑战」防误触；深塔/矩阵/海墟开跑自动将鸣潮切至前台（刷 4C 不切）。完整保留全部自有补丁（`build_overrides_with_fallback`、`read_boosts_once`、`LOCAL_BONUS=10`/`LIVE_BONUS=20`、类内懒壳）。

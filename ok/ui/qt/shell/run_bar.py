@@ -20,6 +20,7 @@ from ok import Handler
 from ok.ui.qt.Communicate import communicate
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.feedback import Pill, ProgressRing, StatusDot
+from ok.ui.qt.kit.glass import paint_static_glass_capsule
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.motion import RotatingChevron
 from ok.ui.qt.kit.spring import SPRING_FLUID, SPRING_MICRO, Spring
@@ -103,8 +104,29 @@ def compute_run_state(executor, device_manager, starting: bool = False, game_nam
     return RunState("pause", pause_app, _t("StartCard", "Waiting for task to be enabled"))
 
 
+_INTERACTION_SHORT = {
+    'PostMessage': 'PM',
+    'SendInput': 'SI',
+    'Foreground': 'FG',
+    'Genshin': 'GI',
+    'Browser': '云端',
+    'ADB': 'ADB',
+}
+
+
+def _short_interaction(name: str) -> str:
+    return _INTERACTION_SHORT.get(name, name)
+
+
+def _friendly_game_name(raw_name: str, config) -> str:
+    if raw_name and not raw_name.lower().endswith('.exe'):
+        return raw_name
+    display = game_display_name(config)
+    return display if display else (raw_name[:-4] if raw_name.lower().endswith('.exe') else raw_name)
+
+
 class ConnectionPill(QPushButton):
-    """Concentric left capsule: live pulsing dot, game title, resolution, chips and rotating chevron."""
+    """Unified borderless left section: status dot, smart state text, quiet dot-separated metadata & chevron."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -114,51 +136,39 @@ class ConnectionPill(QPushButton):
         self.setFixedHeight(30)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         self._raw_name = ""
+        self._raw_tooltip = ""
+        self._connected = False
+        self._resolution = ""
+        self._capture = ""
+        self._interaction = ""
         self._pressed = False
         self._press_p = 0.0
         self._width_tier = "full"
-        self._has_resolution = False
-        self._has_capture = False
-        self._has_interaction = False
         self.dot = StatusDot("neutral", self)
         self.name_label = Label("", "strong", self)
-        self.resolution_label = Label("", "caption", self, tabular=True)
-        self.capture_chip = Label("", "chip", self)
-        self.capture_chip.setObjectName("islandChip")
-        self.interaction_chip = Label("", "chip", self)
-        self.interaction_chip.setObjectName("islandChip")
+        self.meta_label = Label("", "caption", self, tabular=True)
         self.chevron = RotatingChevron(expanded=False, parent=self, collapsed_angle=0.0, expanded_angle=180.0)
-        for widget in (self.dot, self.name_label, self.resolution_label, self.capture_chip, self.interaction_chip):
+        for widget in (self.dot, self.name_label, self.meta_label):
             widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 0, 10, 0)
-        layout.setSpacing(8)
-        layout.addWidget(self.dot)
-        layout.addWidget(self.name_label)
-        layout.addWidget(self.resolution_label)
-        layout.addWidget(self.capture_chip, 0, Qt.AlignmentFlag.AlignVCenter)
-        layout.addWidget(self.interaction_chip, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.setContentsMargins(10, 0, 8, 0)
+        layout.setSpacing(6)
+        layout.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(self.name_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(self.meta_label, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.chevron, 0, Qt.AlignmentFlag.AlignVCenter)
         self._press_spring = Spring(0.0, SPRING_MICRO, on_update=self._on_press_step, owner=self)
         self.pressed.connect(self._on_pressed)
         self.released.connect(lambda: self._press_spring.set_target(0.0))
-        theme.changed.connect(self._refresh_chip_styles)
-        self._refresh_chip_styles()
+        theme.changed.connect(self._refresh_meta_style)
+        self._refresh_meta_style()
         self.set_open(False)
 
-    def _refresh_chip_styles(self) -> None:
-        if not shiboken6.isValid(self):
+    def _refresh_meta_style(self) -> None:
+        if not shiboken6.isValid(self) or not shiboken6.isValid(self.meta_label):
             return
-        dark = theme.is_dark()
-        bg = "rgba(255, 255, 255, 18)" if dark else "rgba(0, 0, 0, 13)"
-        fg = theme.color("text_secondary").name()
-        style = (
-            f"QLabel#islandChip {{ background: {bg}; color: {fg}; "
-            f"border: 0; border-radius: 6px; padding: 1px 7px; font-size: 11px; }}"
-        )
-        for chip in (self.capture_chip, self.interaction_chip):
-            if shiboken6.isValid(chip):
-                chip.setStyleSheet(style)
+        fg = theme.color("text_tertiary").name()
+        self.meta_label.setStyleSheet(f"color: {fg}; font-size: 11.5px; letter-spacing: 0.1px;")
 
     def _on_pressed(self) -> None:
         if not self.isEnabled():
@@ -177,30 +187,46 @@ class ConnectionPill(QPushButton):
         if tier == self._width_tier:
             return
         self._width_tier = tier
-        self._sync_name_elide()
-        self._apply_chip_visibility()
+        self._sync_labels()
         self.updateGeometry()
-
-    def _apply_chip_visibility(self) -> None:
-        tier = self._width_tier
-        self.resolution_label.setVisible(self._has_resolution and tier != "minimal")
-        show_chips = tier == "full"
-        self.capture_chip.setVisible(self._has_capture and show_chips)
-        self.interaction_chip.setVisible(self._has_interaction and show_chips)
 
     def set_open(self, open_: bool) -> None:
         set_style_property(self, "open", open_)
         self.chevron.set_expanded(open_)
 
-    def _sync_name_elide(self) -> None:
+    def _sync_labels(self) -> None:
         if not self._raw_name:
             self.name_label.setText("")
+            self.meta_label.setText("")
+            self.meta_label.setVisible(False)
             self.setToolTip("")
             return
-        max_w = {"full": 220, "compact": 160, "minimal": 100}.get(self._width_tier, 220)
-        elided = self.name_label.fontMetrics().elidedText(self._raw_name, Qt.TextElideMode.ElideRight, max_w)
-        self.name_label.setText(elided)
-        self.setToolTip(self._raw_name if elided != self._raw_name else "")
+        tier = self._width_tier
+        if self._connected:
+            # Connected: spotlight crisp tabular resolution; keep capture/input quiet and dot-separated.
+            primary = self._resolution if (self._resolution and tier != "minimal") else self._raw_name
+            max_w = {"full": 160, "compact": 140, "minimal": 92}.get(tier, 160)
+            elided = self.name_label.fontMetrics().elidedText(primary, Qt.TextElideMode.ElideRight, max_w)
+            self.name_label.setText(elided)
+            parts = []
+            if tier == "full":
+                if self._capture:
+                    parts.append(self._capture)
+                if self._interaction:
+                    parts.append(_short_interaction(self._interaction))
+            meta = " · ".join(parts)
+            self.meta_label.setText(f"· {meta}" if meta else "")
+            self.meta_label.setVisible(bool(meta))
+        else:
+            # Disconnected: calm friendly title + status; hide raw .exe / capture / interaction noise.
+            max_w = {"full": 160, "compact": 130, "minimal": 88}.get(tier, 160)
+            elided = self.name_label.fontMetrics().elidedText(self._raw_name, Qt.TextElideMode.ElideRight, max_w)
+            self.name_label.setText(elided)
+            show_status = tier != "minimal"
+            status_text = _t("StartTab", "Disconnected") if show_status else ""
+            self.meta_label.setText(f"· {status_text}" if status_text else "")
+            self.meta_label.setVisible(bool(status_text))
+        self.setToolTip(self._raw_tooltip)
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -242,16 +268,17 @@ class ConnectionPill(QPushButton):
         return QSize(self.layout().sizeHint().width(), self.height())
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(min(self.sizeHint().width(), 120), self.height())
+        return QSize(min(self.sizeHint().width(), 112), self.height())
 
     def update_from(self, device_manager, *, active_running: bool = False) -> None:
+        from ok import og
         device = device_manager.get_preferred_device() if device_manager else None
         if device is None:
             state_key = None
         else:
             connected = bool(device.get('connected'))
-            name = str(device.get('nick') or device.get('address') or '')
-            resolution = str((device.get('resolution') if connected else _t("StartTab", "Disconnected")) or '')
+            raw_name = str(device.get('nick') or device.get('address') or '')
+            resolution = str((device.get('resolution') if connected else '') or '')
             is_win = device.get('device') == 'windows'
             capture = str((device_manager.get_preferred_capture() if is_win else None) or '')
             interaction = str((
@@ -260,7 +287,7 @@ class ConnectionPill(QPushButton):
                  else device_manager.config.get('interaction'))
                 if is_win else None
             ) or '')
-            state_key = (connected, name, resolution, capture, interaction)
+            state_key = (connected, raw_name, resolution, capture, interaction)
 
         pulsing = bool(state_key and state_key[0] and active_running)
         self.dot.set_pulsing(pulsing)
@@ -271,24 +298,27 @@ class ConnectionPill(QPushButton):
         self._last_device_state = state_key
         if state_key is None:
             self.dot.set_tone("neutral")
+            self._connected = False
             self._raw_name = _t("RunBar", "No game selected")
-            self._sync_name_elide()
-            self._has_resolution = False
-            self._has_capture = False
-            self._has_interaction = False
-            self._apply_chip_visibility()
+            self._resolution = self._capture = self._interaction = ""
+            self._raw_tooltip = ""
+            self._sync_labels()
             return
-        connected, name, resolution, capture, interaction = state_key
+        connected, raw_name, resolution, capture, interaction = state_key
         self.dot.set_tone("success" if connected else "neutral")
-        self._raw_name = name
-        self._sync_name_elide()
-        self.resolution_label.setText(resolution)
-        self.capture_chip.setText(capture)
-        self.interaction_chip.setText(interaction)
-        self._has_resolution = bool(resolution)
-        self._has_capture = bool(capture)
-        self._has_interaction = bool(interaction)
-        self._apply_chip_visibility()
+        self._connected = connected
+        self._raw_name = _friendly_game_name(raw_name, getattr(og, 'config', None))
+        self._resolution = resolution
+        self._capture = capture
+        self._interaction = interaction
+        tip_parts = [raw_name or self._raw_name]
+        tip_parts.append(resolution if (connected and resolution) else _t("StartTab", "Disconnected"))
+        if capture:
+            tip_parts.append(capture)
+        if interaction:
+            tip_parts.append(interaction)
+        self._raw_tooltip = " · ".join(tip_parts)
+        self._sync_labels()
 
 
 class RunBar(QFrame):
@@ -313,6 +343,7 @@ class RunBar(QFrame):
         self._last_layout_sig = None
         self._last_max_telemetry = None
         self._last_message_tone = object()
+        self._glow_tone = "neutral"
         self._watched_window = None
         self._watched_title_label = None
 
@@ -323,14 +354,15 @@ class RunBar(QFrame):
         self.popover.changed.connect(self.refresh)
 
         self._divider = QFrame(self)
-        self._divider.setObjectName("navSeparator")
-        self._divider.setFixedSize(1, 18)
+        self._divider.setObjectName("islandDivider")
+        self._divider.setFixedSize(1, 14)
+        self._divider.hide()
 
         # Spring-morphing center telemetry chamber
         self._telemetry_clip = QWidget(self)
         self._telemetry_inner = QWidget(self._telemetry_clip)
         t_layout = QHBoxLayout(self._telemetry_inner)
-        t_layout.setContentsMargins(6, 0, 4, 0)
+        t_layout.setContentsMargins(2, 0, 2, 0)
         t_layout.setSpacing(8)
 
         self.ring = ProgressRing(16, parent=self._telemetry_inner)
@@ -365,7 +397,7 @@ class RunBar(QFrame):
         self.toggle_requested.connect(self.toggle_executor)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setContentsMargins(4, 3, 4, 5)
         layout.setSpacing(6)
         layout.addWidget(self.connection_pill, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self._divider, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -478,17 +510,28 @@ class RunBar(QFrame):
         own_chrome = 0
         if own_layout is not None:
             om = own_layout.contentsMargins()
-            own_chrome = om.left() + om.right() + max(0, own_layout.spacing()) * 3 + self._divider.width()
+            div_w = self._divider.width() if self._divider.isVisible() else 0
+            own_chrome = om.left() + om.right() + max(0, own_layout.spacing()) * 3 + div_w
         avail = (
             win.width() - nav_w - page_title_w - caption_w - bar_margins_spacing
             - own_chrome - self.connection_pill.sizeHint().width() - self.executor_button.sizeHint().width()
         )
         return max(0, min(420, avail))
 
+    def paintEvent(self, event) -> None:
+        # Static Liquid Glass capsule (0 ms runtime): dual specular wet lip, subtle prism edge,
+        # bottom thickness crease, contact shadow, and faint status radial glow.
+        painter = QPainter(self)
+        capsule = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -1.5)
+        paint_static_glass_capsule(painter, capsule, theme.is_dark(), glow_tone=self._glow_tone)
+        painter.end()
+
     def _on_telemetry_width(self, value: float) -> None:
         w = max(0, round(value))
         self._telemetry_clip.setFixedWidth(w)
-        self._telemetry_clip.setVisible(w > 1)
+        visible = w > 1
+        self._telemetry_clip.setVisible(visible)
+        self._divider.setVisible(visible)
         inner_w = max(w, self._telemetry_inner.layout().sizeHint().width())
         self._telemetry_inner.setGeometry(0, 0, inner_w, self.HEIGHT - 8)
         self.updateGeometry()
@@ -556,6 +599,17 @@ class RunBar(QFrame):
         running_task = state.task is not None
         active_running = state.button == "pause" and state.tone != "danger"
         self.connection_pill.update_from(og.device_manager, active_running=active_running)
+        if state.tone in ("danger", "warning"):
+            new_glow = state.tone
+        elif active_running:
+            new_glow = "accent"
+        elif self.connection_pill._connected:
+            new_glow = "success"
+        else:
+            new_glow = "neutral"
+        if new_glow != self._glow_tone:
+            self._glow_tone = new_glow
+            self.update()
 
         elapsed_str = ""
         task_name = ""
@@ -629,6 +683,7 @@ class RunBar(QFrame):
         self._last_message_tone = object()
         self._last_render_sig = None
         self._last_layout_sig = None
+        self.update()
         self.refresh()
 
     def _on_timer_tick(self) -> None:

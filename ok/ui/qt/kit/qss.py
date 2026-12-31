@@ -196,14 +196,23 @@ QComboBox QAbstractItemView, QListView#comboPopupList {{
 QComboBox QAbstractItemView::item {{ min-height: 30px; padding: 0 8px; border-radius: 6px; }}
 QComboBox QAbstractItemView::item:hover, QListView#comboPopupList::item:hover {{ background: {control_hover}; }}
 QListView#comboPopupList {{
+    background: transparent;
+    border: 0;
     padding: 0;
-    selection-background-color: {combo_selection};
+    outline: 0;
+    selection-background-color: transparent;
+    selection-color: {text};
 }}
 QListView#comboPopupList::item {{
-    min-height: 29px; margin: 2px 6px; padding: 0 10px; border-radius: 5px;
+    min-height: 29px; margin: 2px 6px; padding: 0 10px; border-radius: 6px;
+    background: transparent;
 }}
-QListView#comboPopupList::item:selected {{
-    background: {combo_selection}; color: {text};
+QListView#comboPopupList::item:hover, QListView#comboPopupList::item:selected {{
+    background: transparent; color: {text};
+}}
+ConnectionPopover {{
+    background: transparent;
+    border: 0;
 }}
 
 QToolButton#optionChip {{
@@ -363,24 +372,30 @@ RunBar {{
     border-bottom: 1px solid {frame_separator};
 }}
 RunBar[island="true"] {{
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {island_top}, stop:1 {island_bg});
-    border: 1px solid {island_border};
-    border-top: 1px solid {float_specular};
-    border-radius: 19px;
+    background: transparent;
+    border: 0;
+}}
+RunBar[island="true"] QFrame#islandDivider {{
+    background: {separator};
 }}
 RunBar[island="true"] Button {{
     border-radius: 15px;
+}}
+RunBar[island="true"] Button QLabel[role="kbd"] {{
+    border-radius: 7px;
+    padding: 0 5px;
+    font-size: 10.5px;
 }}
 RunBar[island="true"] Button#islandCancelBtn {{
     border-radius: 12px;
 }}
 ConnectionPill {{
     background: transparent;
-    border: 1px solid transparent;
+    border: 0;
     border-radius: 15px;
 }}
 ConnectionPill:hover {{ background: {control_hover}; }}
-ConnectionPill[open="true"] {{ background: {control_hover}; border-color: {border_strong}; }}
+ConnectionPill[open="true"] {{ background: {control_hover}; }}
 QFrame#loadingPanel {{
     background: {surface_alt};
     border: 1px solid {border_strong};

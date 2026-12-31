@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.5-beta.4 (2026-12-31)
+- 정적 Liquid Glass `RunBar`, 컴팩트 프로스트 `ConnectionPopover`(우측 잘림 수정), 가우시안 블러 `ComboBox`(1개 항목만 보이던 버그 수정 + 모션 개선) 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): 공용 `ok/ui/qt/kit/glass.py`(`QGraphics*Effect` 미사용·데스크톱 비캡처·`2×` 다운샘플 블러)를 추가하고, `RunBar`를 안 A 정적 액체 유리 캡슐로 업그레이드하며 중첩 칩을 제거했습니다. `ConnectionPopover`는 `scroll_content` 폭을 고정해 우측 잘림을 해소하고 그룹 인셋 리스트와 2열 상호작용 카드로 재구성했습니다. `ComboBox`는 그림자 여백을 포함해 높이를 재계산(`≤10`개 스크롤바 없음)하고 블러 배경·앵커 전개 모션·슬라이딩 호버 필을 적용했습니다.
+
 ## 4.0.5-beta.3 (2026-12-31)
 - 이중 업스트림 델타 동기화(`coco-ww v4.0.15 → v4.0.16` 및 `okww` `v4.0.3` 이후 `#2002` / `#2006`) 및 안 A `EndgameTab` 통합 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): 자동 매트릭스 「算力支援」(`MatrixAidDialog`/`AidPickDialog` + 3아바타 표시), 점수 예측 개선(붕괴 판 제외·6돌 하한 `25,000`·기존 조합 우선·재도전 분리·표대로 실행), 재도전 단계별 3회 재시도, 하단 재도전 오클릭 방지, 시작 시 창 전면화; 실사 카드 이미지 46장, `CARD_BACK` 합성, 1080p 피로도 확대 OCR 및 조기 종료; `TableRowDrag` 드래그 순서 변경, `TeamVariants` 읽기 전용 폴더 `WinError 5` 수정(#18); `BaseWWTask.walk_to_treasure` `WaitFailedException` 전환 및 `DailyTask` 경고 구분(5개 언어 i18n 증분 병합). `CustomCharLoader.py`·`config.py`·`HomeTab.py`·`tests/*`는 제외.
 

@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.5-beta.4 (2026-12-31)
+- 靜態 Liquid Glass 靈動島、緊湊磨砂 `ConnectionPopover`（修復右側裁切）與高斯模糊 `ComboBox`（修復僅顯示 1 項 + 動效升級）（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：新增 `ok/ui/qt/kit/glass.py` 共用零 `QGraphics*Effect`、零桌面截圖的 `2×` 降採樣高斯模糊與靜態雙高光唇邊工具；`RunBar` 升級為方案 A 靜態液態玻璃並去除 `WGC`/`PostMessage` 灰框（未連線精簡為 `● 鳴潮 · 未連線 ⌄`）；`ConnectionPopover` 鎖定 `scroll_content.setFixedWidth(inner_w)` 徹底解決右側裁切，改為單一分組內嵌清單與雙欄互動卡片、去除重複 `.exe` 副行與 4 格等寬工具列；`ComboBox` 重算彈出高度（`2/3/5` 項皆無捲軸）並加入背景高斯模糊、錨定展開凝結顯影與液態滑移懸停膠囊。
+
 ## 4.0.5-beta.3 (2026-12-31)
 - 同步雙上游增量（`coco-ww v4.0.15 → v4.0.16` 及 `okww` `v4.0.3` 後 2 個修復提交 `#2002` / `#2006`）並適配方案 A「自動打本」架構（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：新增自動矩陣特殊迴路「算力支援」（開打前 `MatrixAidDialog` 與配隊表 `AidPickDialog` + 3 頭像縮略條）、估分剔除打崩局與 6 鏈緋洛穗下限 `25,000`、先保住現成隊、椰果/輪椅軸分開計數、照表打奇點擴張、重打每步 3 次重試與結算頁左下「重新挑戰」防誤觸、深塔/矩陣/海墟開跑切前台（保留 `build_overrides_with_fallback`、`read_boosts_once` 與本地加權）；新增 46 張實拍卡面、`CARD_BACK` 合成、1080p 疲勞放大與早停提速；`TableRowDrag` 適配無框清單六點把手拖曳換序；`TeamVariants._remove_work_folder` 修復唯讀存檔目錄 `WinError 5`；`BaseWWTask.walk_to_treasure` 改拋 `WaitFailedException`、`DailyTask` 區分培養目標提示並增量合併 5 語系 i18n；跳過黑名單 `CustomCharLoader.py`、`config.py`、`HomeTab.py` 與 `tests/*`。
 

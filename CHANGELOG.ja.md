@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.5-beta.4 (2026-12-31)
+- 静的 Liquid Glass `RunBar`、コンパクトな磨りガラス `ConnectionPopover`（右端見切れ修正）、背景ガウスぼかし `ComboBox`（1 項目のみ表示される不具合修正＋モーション刷新）ベータ（リリースビルドなし、ランチャーのテスト版チェックで表示）：共通 `ok/ui/qt/kit/glass.py`（`QGraphics*Effect` 不使用・デスクトップ非キャプチャ・`2×` ダウンサンプルぼかし、`reduced_transparency` フォールバック）を追加；`RunBar` を案 A 静的 Liquid Glass 化しチップの入れ子を解消（未接続時は `.exe` 非表示）；`ConnectionPopover` の `scroll_content` 幅を厳密固定して右端見切れを解消し、グループリストと 2 列インタラクションカードへ再設計；`ComboBox` の高さ計算に影パディングを含め（`≤10` 項目スクロールバーなし）、ぼかし背景・アンカー展開＆凝縮表示・スライディングホバーピルを実装。
+
 ## 4.0.5-beta.3 (2026-12-31)
 - デュアル上流デルタ同期（`coco-ww v4.0.15 → v4.0.16` および `okww` `v4.0.3` 後の `#2002` / `#2006`）と案 A `EndgameTab` 統合ベータ（リリースビルドなし、ランチャーのテスト版チェックで表示）：自動マトリックス「算力支援」（`MatrixAidDialog` / `AidPickDialog` + 3 アバター表示）、スコア予測改善（崩れ局除外・6 凸緋洛穗下限 `25,000`・既存編成優先・再挑戦回数分離・表通り実行）、リトライ 3 回再試行、左下「重新挑战」誤クリック防止、開戦時ウィンドウ前面化；実写カード画像 46 枚、`CARD_BACK` 合成、1080p 疲労 OCR 拡大と早期打ち切り；`TableRowDrag` による枠なしリストのドラッグ並べ替え、`TeamVariants` の読み取り専用フォルダ削除修正（#18）；`BaseWWTask.walk_to_treasure` の `WaitFailedException` 化と `DailyTask` 警告文言の切り分け（5 言語 i18n 増分マージ）。`CustomCharLoader.py`・`config.py`・`HomeTab.py`・`tests/*` は境界ルールによりスキップ。
 

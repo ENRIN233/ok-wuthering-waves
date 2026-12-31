@@ -1,28 +1,35 @@
 """The game connection popover opened from the run bar.
 
-It replaces the old Capture page: pick the target window, refresh, take a
-screenshot, choose the capture and interaction methods, and reach the log
-and folder tools.
+Compact Liquid Glass redesign:
+- One-time Gaussian-blurred backdrop behind the panel (cached while open, 0 ms idle).
+- Strictly clamped scroll content width (eliminates right-edge clipping at any DPR/width).
+- Grouped inset list for Capture Method (hairline dividers + crisp accent checkmark).
+- Side-by-side 2-column cards for Interaction Method (compact direct comparison).
+- Equal-width 4-slot diagnostic toolbar with kit SVG icons and visible Switch row.
 """
 
-from PySide6.QtCore import QCoreApplication, QPoint, Qt, Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QScrollArea, QVBoxLayout, QWidget
+import shiboken6
+from PySide6.QtCore import QCoreApplication, QPoint, QPointF, QRect, QRectF, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from ok.core.capture_labels import capture_method_label
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.feedback import Pill
+from ok.ui.qt.kit.glass import grab_frosted_backdrop, paint_glass_rim, reduced_transparency
+from ok.ui.qt.kit.icons import icon as kit_icon
 from ok.ui.qt.kit.inputs import ComboBox
 from ok.ui.qt.kit.labels import Label
-from ok.ui.qt.kit.options import OptionGroup
 from ok.ui.qt.kit.popover import Popover
 from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
 from ok.ui.qt.kit.switch import Switch
+from ok.ui.qt.kit.theme import theme
 from ok.ui.qt.shell import diagnostics
 from ok.util.logger import Logger
 
 logger = Logger.get_logger(__name__)
 
-POPOVER_WIDTH = 460
+POPOVER_WIDTH = 446
 
 
 def _t(context: str, text: str) -> str:
@@ -112,14 +119,307 @@ def interaction_options(device_manager, device: dict):
     return [(_t("SelectInteractionListView", "Default Interaction"), "", None)], 0, [None]
 
 
+def _draw_accent_check(painter: QPainter, cx: float, cy: float, color: QColor) -> None:
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setPen(QPen(color, 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    painter.drawLine(QPointF(cx - 4.5, cy + 0.2), QPointF(cx - 1.2, cy + 3.5))
+    painter.drawLine(QPointF(cx - 1.2, cy + 3.5), QPointF(cx + 4.8, cy - 3.5))
+    painter.restore()
+
+
+class _InsetOptionRow(QPushButton):
+    """Single borderless row inside the grouped Capture Method container."""
+
+    def __init__(self, title: str, desc: str, selected: bool, *, show_divider: bool, parent=None):
+        super().__init__(parent)
+        self._title = title
+        self._desc = desc
+        self._selected = selected
+        self._show_divider = show_divider
+        self._hovered = False
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setMinimumHeight(38)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setToolTip(f"{title}\n{desc}" if desc else title)
+
+    def enterEvent(self, event) -> None:
+        self._hovered = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self._hovered = False
+        self.update()
+        super().leaveEvent(event)
+
+    def set_selected(self, selected: bool) -> None:
+        if selected != self._selected:
+            self._selected = selected
+            self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        dark = theme.is_dark()
+        rect = QRectF(self.rect())
+
+        if self._show_divider:
+            hair = QColor(255, 255, 255, 20) if dark else QColor(15, 23, 42, 16)
+            painter.setPen(QPen(hair, 1.0))
+            painter.drawLine(QPointF(rect.left() + 14.0, rect.top() + 0.5),
+                             QPointF(rect.right() - 14.0, rect.top() + 0.5))
+
+        if self._selected or (self._hovered and self.isEnabled()):
+            pill = rect.adjusted(3.0, 3.0, -3.0, -3.0)
+            if self._selected:
+                fill = QColor(theme.accent())
+                fill.setAlphaF(0.18 if dark else 0.09)
+            else:
+                fill = QColor(255, 255, 255, 16) if dark else QColor(15, 23, 42, 10)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(fill))
+            painter.drawRoundedRect(pill, 8.0, 8.0)
+
+        enabled = self.isEnabled()
+        fg = theme.color("text" if enabled else "text_disabled")
+        muted = theme.color("text_tertiary" if enabled else "text_disabled")
+
+        title_font = QFont(self.font())
+        title_font.setPointSizeF(9.0)
+        title_font.setWeight(QFont.Weight.DemiBold if self._selected else QFont.Weight.Normal)
+        painter.setFont(title_font)
+        painter.setPen(fg)
+        title_w = min(140, max(76, int(rect.width() * 0.36)))
+        title_rect = QRect(14, 0, title_w, int(rect.height()))
+        fm_t = painter.fontMetrics()
+        painter.drawText(title_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                         fm_t.elidedText(self._title, Qt.TextElideMode.ElideRight, title_w))
+
+        if self._desc:
+            desc_font = QFont(self.font())
+            desc_font.setPointSizeF(8.0)
+            painter.setFont(desc_font)
+            painter.setPen(muted)
+            dx = 14 + title_w + 8
+            dw = max(0, int(rect.width()) - dx - 32)
+            if dw > 16:
+                fm_d = painter.fontMetrics()
+                painter.drawText(QRect(dx, 0, dw, int(rect.height())),
+                                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                                 fm_d.elidedText(self._desc, Qt.TextElideMode.ElideRight, dw))
+
+        if self._selected:
+            _draw_accent_check(painter, rect.right() - 18.0, rect.center().y(),
+                               theme.accent() if enabled else muted)
+        painter.end()
+
+
+class _InsetOptionList(QFrame):
+    """Single grouped inset rounded list replacing bulky stacked radio cards."""
+
+    selected = Signal(int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._rows = []
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(0)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        theme.changed.connect(self.update)
+
+    def set_options(self, options, current_index: int = 0) -> None:
+        while self._layout.count():
+            item = self._layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+        self._rows.clear()
+        for idx, opt in enumerate(options):
+            title = opt[0] if len(opt) > 0 else ""
+            desc = opt[1] if len(opt) > 1 else ""
+            row = _InsetOptionRow(title, desc, idx == current_index, show_divider=(idx > 0), parent=self)
+            row.setEnabled(self.isEnabled())
+            row.clicked.connect(lambda _c=False, i=idx: self._pick(i))
+            self._layout.addWidget(row)
+            self._rows.append(row)
+        self.setVisible(bool(options))
+        self.updateGeometry()
+
+    def _pick(self, idx: int) -> None:
+        for i, row in enumerate(self._rows):
+            row.set_selected(i == idx)
+        self.selected.emit(idx)
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == event.Type.EnabledChange:
+            en = self.isEnabled()
+            for row in self._rows:
+                row.setEnabled(en)
+                row.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        dark = theme.is_dark()
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        fill = QColor(255, 255, 255, 14) if dark else QColor(255, 255, 255, 165)
+        border = QColor(255, 255, 255, 26) if dark else QColor(15, 23, 42, 22)
+        painter.setBrush(QBrush(fill))
+        painter.setPen(QPen(border, 1.0))
+        painter.drawRoundedRect(rect, 11.0, 11.0)
+        painter.end()
+
+
+class _CompactOptionCard(QPushButton):
+    """Compact card for side-by-side 2-column Interaction Method selection."""
+
+    def __init__(self, title: str, desc: str, selected: bool, parent=None):
+        super().__init__(parent)
+        self._title = title
+        self._desc = desc
+        self._selected = selected
+        self._hovered = False
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setMinimumHeight(48)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setToolTip(f"{title}\n{desc}" if desc else title)
+
+    def enterEvent(self, event) -> None:
+        self._hovered = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self._hovered = False
+        self.update()
+        super().leaveEvent(event)
+
+    def set_selected(self, selected: bool) -> None:
+        if selected != self._selected:
+            self._selected = selected
+            self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        dark = theme.is_dark()
+        enabled = self.isEnabled()
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        if self._selected:
+            fill = QColor(theme.accent())
+            fill.setAlphaF(0.18 if dark else 0.09)
+            border = QColor(theme.accent())
+            border.setAlphaF(0.68 if dark else 0.52)
+        else:
+            fill = QColor(255, 255, 255, (24 if self._hovered and enabled else 14)) if dark else \
+                QColor(255, 255, 255, (220 if self._hovered and enabled else 165))
+            border = QColor(255, 255, 255, 26) if dark else QColor(15, 23, 42, 22)
+        painter.setBrush(QBrush(fill))
+        painter.setPen(QPen(border, 1.0))
+        painter.drawRoundedRect(rect, 10.0, 10.0)
+
+        fg = theme.color("text" if enabled else "text_disabled")
+        muted = theme.color("text_tertiary" if enabled else "text_disabled")
+        tf = QFont(self.font())
+        tf.setPointSizeF(9.0)
+        tf.setWeight(QFont.Weight.DemiBold)
+        painter.setFont(tf)
+        painter.setPen(fg)
+        tw = max(0, int(rect.width()) - 38)
+        painter.drawText(QRect(12, 6, tw, 20), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                         painter.fontMetrics().elidedText(self._title, Qt.TextElideMode.ElideRight, tw))
+
+        if self._desc:
+            df = QFont(self.font())
+            df.setPointSizeF(7.8)
+            painter.setFont(df)
+            painter.setPen(muted)
+            dw = max(0, int(rect.width()) - 24)
+            painter.drawText(QRect(12, 25, dw, 17), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                             painter.fontMetrics().elidedText(self._desc, Qt.TextElideMode.ElideRight, dw))
+
+        if self._selected:
+            _draw_accent_check(painter, rect.right() - 16.0, 16.0,
+                               theme.accent() if enabled else muted)
+        painter.end()
+
+
+class _PairOptionGroup(QWidget):
+    """Uses 2 side-by-side cards for exactly 2 options, falling back to an inset list otherwise."""
+
+    selected = Signal(int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._cards = []
+        self._outer = QVBoxLayout(self)
+        self._outer.setContentsMargins(0, 0, 0, 0)
+        self._outer.setSpacing(0)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        theme.changed.connect(self.update)
+
+    def set_options(self, options, current_index: int = 0) -> None:
+        while self._outer.count():
+            item = self._outer.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+            elif item.layout() is not None:
+                sub = item.layout()
+                while sub.count():
+                    sw = sub.takeAt(0).widget()
+                    if sw is not None:
+                        sw.deleteLater()
+        self._cards.clear()
+        if len(options) == 2:
+            row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(8)
+            for idx, opt in enumerate(options):
+                card = _CompactOptionCard(opt[0], opt[1] if len(opt) > 1 else "", idx == current_index, self)
+                card.setEnabled(self.isEnabled())
+                card.clicked.connect(lambda _c=False, i=idx: self._pick(i))
+                row.addWidget(card, 1)
+                self._cards.append(card)
+            self._outer.addLayout(row)
+        elif options:
+            inset = _InsetOptionList(self)
+            inset.setEnabled(self.isEnabled())
+            inset.set_options(options, current_index)
+            inset.selected.connect(self.selected.emit)
+            self._outer.addWidget(inset)
+        self.setVisible(bool(options))
+        self.updateGeometry()
+
+    def _pick(self, idx: int) -> None:
+        for i, card in enumerate(self._cards):
+            card.set_selected(i == idx)
+        self.selected.emit(idx)
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == event.Type.EnabledChange:
+            en = self.isEnabled()
+            for card in self._cards:
+                card.setEnabled(en)
+                card.update()
+            for child in self.findChildren(_InsetOptionList):
+                child.setEnabled(en)
+
+
 class ConnectionPopover(Popover):
-    """Target window, capture and interaction settings plus diagnostics."""
+    """Target window, capture and interaction settings plus diagnostics in frosted Liquid Glass."""
 
     changed = Signal()
     capture_finished = Signal(object)
 
     def __init__(self, parent: QWidget):
         super().__init__(parent)
+        self._frosted_pix: QPixmap | None = None
+        self._frosted_key = None
         self.setFixedWidth(self._compute_popover_width())
         self._devices = []
         self._capture_names = []
@@ -132,34 +432,40 @@ class ConnectionPopover(Popover):
         self._header_widget = QWidget(self)
         header = QHBoxLayout(self._header_widget)
         header.setContentsMargins(0, 0, 0, 0)
-        header.setSpacing(10)
+        header.setSpacing(8)
         header.addWidget(Label(self.tr("Game window"), "subtitle"))
         header.addWidget(self.status_pill)
         header.addStretch(1)
         header.addWidget(close_button)
 
         self.window_combo = ComboBox()
+        self.window_combo.setMinimumWidth(0)
+        self.window_combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.window_combo.activated.connect(self._on_window_picked)
         self.refresh_button = Button(icon="refresh")
+        self.refresh_button.setFixedSize(34, 34)
         self.refresh_button.setToolTip(_t("StartTab", "Refresh"))
         self.refresh_button.clicked.connect(self._refresh_devices)
         pick_row = QHBoxLayout()
+        pick_row.setContentsMargins(0, 0, 0, 0)
         pick_row.setSpacing(8)
         pick_row.addWidget(self.window_combo, 1)
         pick_row.addWidget(self.refresh_button)
+
         self.details_label = Label("", "caption", tabular=True)
+        self.details_label.setMinimumWidth(0)
+        self.details_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.screenshot_button = Button(_t("StartCard", "Capture"), "camera", size="small")
         self.screenshot_button.clicked.connect(self._capture)
-        self.capture_finished.connect(self._on_capture_finished)
 
-        self.capture_group = OptionGroup()
+        self.capture_group = _InsetOptionList()
         self.capture_group.selected.connect(self._on_capture_picked)
-        self.interaction_group = OptionGroup()
+        self.interaction_group = _PairOptionGroup()
         self.interaction_group.selected.connect(self._on_interaction_picked)
 
         export_button = Button(_t("StartTab", "Export Logs"), "export", "subtle", "small")
-        export_button.clicked.connect(diagnostics.export_logs)
-        folders_button = Button(self.tr("Open folder") + " ▾", "folder", "subtle", "small")
+        folders_button = Button(self.tr("Open folder"), "folder", "subtle", "small")
+        self._folders_button = folders_button
         folders_menu = QMenu(folders_button)
         folders_menu.addAction(_t("StartTab", "Install Folder"), diagnostics.open_install_folder)
         folders_menu.addAction(_t("StartTab", "Screenshot Folder"), diagnostics.open_screenshot_folder)
@@ -170,15 +476,20 @@ class ConnectionPopover(Popover):
         log_button.clicked.connect(self._view_log)
         ocr_button = Button("OCR", "text", "subtle", "small")
         ocr_button.clicked.connect(diagnostics.ocr_log)
+        export_button.clicked.connect(diagnostics.export_logs)
+
         tools = QHBoxLayout()
-        tools.setSpacing(2)
+        tools.setContentsMargins(0, 0, 0, 0)
+        tools.setSpacing(6)
         for button in (export_button, folders_button, log_button, ocr_button):
-            tools.addWidget(button)
-        tools.addStretch(1)
+            button.setMinimumWidth(0)
+            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            tools.addWidget(button, 1)
 
         self.boxes_switch = Switch()
         self.boxes_switch.toggled.connect(self._on_boxes_toggled)
         boxes_row = QHBoxLayout()
+        boxes_row.setContentsMargins(2, 0, 0, 0)
         boxes_row.addWidget(Label(_t("StartTab", "Enable Boxes"), "secondary"))
         boxes_row.addStretch(1)
         boxes_row.addWidget(self.boxes_switch)
@@ -195,14 +506,21 @@ class ConnectionPopover(Popover):
         hint_layout.addWidget(self.pause_now_button)
         self.running_hint_row.hide()
 
+        self._tool_sep = QFrame()
+        self._tool_sep.setFixedHeight(1)
+        self._tool_sep.setObjectName("popoverHairline")
+
         self.scroll_content = QWidget()
         self.scroll_content.setObjectName("scrollContents")
+        self.scroll_content.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         body_layout = QVBoxLayout(self.scroll_content)
         body_layout.setContentsMargins(0, 0, 0, 0)
-        body_layout.setSpacing(10)
+        body_layout.setSpacing(8)
         body_layout.addLayout(pick_row)
         body_layout.addWidget(self.running_hint_row)
         detail_row = QHBoxLayout()
+        detail_row.setContentsMargins(2, 0, 0, 0)
+        detail_row.setSpacing(8)
         detail_row.addWidget(self.details_label, 1)
         detail_row.addWidget(self.screenshot_button)
         body_layout.addLayout(detail_row)
@@ -213,6 +531,7 @@ class ConnectionPopover(Popover):
         body_layout.addWidget(Label(_t("StartTab", "Choose Interaction"), "section"))
         body_layout.addWidget(self.interaction_group)
         body_layout.addSpacing(4)
+        body_layout.addWidget(self._tool_sep)
         body_layout.addLayout(boxes_row)
         body_layout.addLayout(tools)
 
@@ -224,10 +543,78 @@ class ConnectionPopover(Popover):
         install_smooth_scroll(self.scroll_area)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 14)
+        layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(10)
         layout.addWidget(self._header_widget)
         layout.addWidget(self.scroll_area, 1)
+
+        theme.changed.connect(self._on_theme_changed)
+        self._refresh_tool_styles()
+
+    def _on_theme_changed(self) -> None:
+        self._frosted_pix = None
+        self._frosted_key = None
+        self._refresh_tool_styles()
+        if self.isVisible():
+            self._capture_frosted()
+            self.update()
+
+    def _refresh_tool_styles(self) -> None:
+        if not shiboken6.isValid(self):
+            return
+        dark = theme.is_dark()
+        hair = "rgba(255, 255, 255, 22)" if dark else "rgba(15, 23, 42, 16)"
+        if shiboken6.isValid(self._tool_sep):
+            self._tool_sep.setStyleSheet(f"QFrame#popoverHairline {{ background: {hair}; border: 0; }}")
+        if shiboken6.isValid(self._folders_button):
+            self._folders_button.set_icon(kit_icon("folder", "text_secondary"))
+
+    def _capture_frosted(self) -> None:
+        host = self.parentWidget()
+        if host is None or not shiboken6.isValid(host) or not host.isVisible():
+            self._frosted_pix = None
+            return
+        if reduced_transparency():
+            self._frosted_pix = None
+            return
+        target_global = QRect(host.mapToGlobal(QPoint(self.x(), self._target_y)), self.size())
+        key = (target_global.x(), target_global.y(), target_global.width(), target_global.height(), theme.is_dark())
+        if key == self._frosted_key and self._frosted_pix is not None:
+            return
+        self._frosted_key = key
+        self._frosted_pix = grab_frosted_backdrop(
+            host,
+            target_global,
+            dark=theme.is_dark(),
+            blur_sigma=6.2,
+            wash_alpha=0.72 if theme.is_dark() else 0.80,
+            sat_boost=1.38,
+            exclude_widget=self,
+        )
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        dark = theme.is_dark()
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        clip = QPainterPath()
+        clip.addRoundedRect(rect, 16.0, 16.0)
+        painter.save()
+        painter.setClipPath(clip)
+        if self._frosted_pix is not None and not self._frosted_pix.isNull() and not reduced_transparency():
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            painter.drawPixmap(rect, self._frosted_pix, QRectF(self._frosted_pix.rect()))
+        else:
+            painter.fillRect(rect, theme.color("surface_alt"))
+        painter.restore()
+        paint_glass_rim(painter, rect, 16.0, dark, prism_alpha=24 if dark else 20, line_w=1.4)
+        painter.end()
+
+    def popup(self, anchor: QWidget, above: bool = True, gap: int = 8) -> None:
+        self._frosted_key = None
+        super().popup(anchor, above=above, gap=gap)
+        self._capture_frosted()
+        self.update()
 
     def _compute_popover_width(self, host=None) -> int:
         win = host if host is not None else self.parentWidget()
@@ -251,15 +638,19 @@ class ConnectionPopover(Popover):
         outer = self.layout()
         inner = self.scroll_content.layout()
         if outer is not None and inner is not None:
-            self._activate_subtree(self.scroll_content)
-            self._activate_subtree(self)
             margins = outer.contentsMargins()
             inner_w = max(1, target_w - margins.left() - margins.right() - 2)
+            self.scroll_content.setFixedWidth(inner_w)
+            self._activate_subtree(self.scroll_content)
+            self._activate_subtree(self)
             content_h = inner.totalHeightForWidth(inner_w) if inner.hasHeightForWidth() \
                 else inner.totalSizeHint().height()
             header_h = self._header_widget.sizeHint().height()
             desired_h = margins.top() + margins.bottom() + header_h + outer.spacing() + content_h + 2
-            max_h = max(120, window.height() - 16)
+            max_h = max(140, window.height() - 16)
+            if desired_h > max_h:
+                sb_w = max(10, self.scroll_area.verticalScrollBar().sizeHint().width())
+                self.scroll_content.setFixedWidth(max(1, inner_w - sb_w))
             self.resize(target_w, min(desired_h, max_h))
             top_left = self._anchor.mapTo(window, QPoint(0, 0))
             x = max(8, min(top_left.x(), window.width() - self.width() - 8))
@@ -275,6 +666,9 @@ class ConnectionPopover(Popover):
                 else (top_left.y() + self._anchor.height() + self._gap)
             self.move(x, max(8, min(y, window.height() - self.height() - 8)))
             self._target_y = self.y()
+            if self.isVisible():
+                self._capture_frosted()
+                self.update()
             if self.isVisible() and not self._spring.is_running():
                 self._shadow.sync(1.0)
             return
@@ -316,14 +710,17 @@ class ConnectionPopover(Popover):
         if device is None:
             self.status_pill.setText(_t("StartTab", "Disconnected"))
             self.status_pill.set_tone("neutral")
-            self.details_label.setText("")
+            self.details_label.setText(self.tr("Launch the game to connect automatically"))
             self.capture_group.set_options([])
             self.interaction_group.set_options([])
             return
         connected = bool(device.get('connected'))
         self.status_pill.setText(_t("StartTab", "Connected") if connected else _t("StartTab", "Disconnected"))
         self.status_pill.set_tone("success" if connected else "neutral")
-        self.details_label.setText(device_details(device))
+        if connected:
+            self.details_label.setText(device_details(device))
+        else:
+            self.details_label.setText("未检测到运行中的窗口，启动游戏后自动连接")
         options, index, self._capture_names = capture_options(device_manager, device)
         self.capture_group.set_options(options, index)
         options, index, self._interaction_names = interaction_options(device_manager, device)
@@ -357,7 +754,6 @@ class ConnectionPopover(Popover):
             og.device_manager.set_capture(self._capture_names[index])
         elif index < len(self._capture_names):
             og.device_manager.set_capture("windows")
-        # The capture decides which interactions can be picked (ChildSession pairs them).
         self._refresh_device_state()
         self.changed.emit()
 
