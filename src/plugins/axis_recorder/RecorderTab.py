@@ -97,7 +97,7 @@ _TNUM_TAG = QFont.Tag('tnum') if hasattr(QFont, 'Tag') else None
 SIDEBAR_DEFAULT_W = 244
 SIDEBAR_MIN_W = 220
 SIDEBAR_MAX_W = 320
-SIDEBAR_AUTO_COLLAPSE_W = 1040
+SIDEBAR_AUTO_COLLAPSE_W = 1280
 INSPECTOR_DEFAULT_W = 340
 INSPECTOR_MIN_W = 260
 INSPECTOR_MAX_W = 480
@@ -1563,7 +1563,7 @@ class TimelineCanvas(QWidget):
         t_txt = f'{t:.3f}s'
         tw = metrics.horizontalAdvance(t_txt) + 16
         right_edge = hbar + vw - 4
-        left_edge = hbar + self.label_w + 2
+        left_edge = hbar + self.label_w + 4
         px = cx + 7
         if px + tw > right_edge and cx - 7 - tw >= left_edge:
             px = cx - 7 - tw
@@ -1581,7 +1581,7 @@ class TimelineCanvas(QWidget):
         t_txt = f'{t:.2f}s'
         tw = metrics.horizontalAdvance(t_txt) + 12
         right_edge = hbar + vw - 4
-        left_edge = hbar + self.label_w + 2
+        left_edge = hbar + self.label_w + 4
         px = hx + 6
         if px + tw > right_edge and hx - 6 - tw >= left_edge:
             px = hx - 6 - tw
@@ -2445,7 +2445,10 @@ class FramePanel(QWidget):
 
         bar_holder = QFrame()
         bar_holder.setObjectName('stageBar')
-        bar = QHBoxLayout(bar_holder)
+        bar_outer = QVBoxLayout(bar_holder)
+        bar_outer.setContentsMargins(0, 0, 0, 0)
+        bar_outer.setSpacing(0)
+        bar = QHBoxLayout()
         bar.setContentsMargins(5, 3, 8, 3)
         bar.setSpacing(2)
         self.prev_event = PushButton('上一事件', icon='chevron-left', size='small')
@@ -2508,10 +2511,38 @@ class FramePanel(QWidget):
         bar.addStretch(1)
         self.frame_label = BodyLabel('', role='mono')
         self.frame_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._bar_row = bar
+        self._compact_frame_row = QHBoxLayout()
+        self._compact_frame_row.setContentsMargins(8, 0, 8, 3)
+        self._compact_frame_row.addStretch(1)
+        self._frame_bar_wrapped = False
         bar.addWidget(self.frame_label)
+        bar_outer.addLayout(bar)
+        bar_outer.addLayout(self._compact_frame_row)
         layout.addWidget(bar_holder)
         self.view.zoomChanged.connect(lambda _: self._update_zoom_label())
         self.set_speed(DEFAULT_SPEED)
+        self._sync_bar_density()
+
+    def _sync_bar_density(self):
+        w = self.width()
+        narrow = 0 < w < 720
+        compact_text = 0 < w < 820
+        self.prev_event.setText('事件' if compact_text else '上一事件')
+        self.next_event.setText('事件' if compact_text else '下一事件')
+        if narrow != self._frame_bar_wrapped:
+            self._frame_bar_wrapped = narrow
+            if narrow:
+                self._bar_row.removeWidget(self.frame_label)
+                self._compact_frame_row.addWidget(self.frame_label)
+            else:
+                self._compact_frame_row.removeWidget(self.frame_label)
+                self._bar_row.addWidget(self.frame_label)
+            self.frame_label.setVisible(bool(self.frame_label.text()) or not narrow)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._sync_bar_density()
 
     def set_speed(self, speed):
         self.speed = speed
@@ -2739,7 +2770,7 @@ class LapStrip(QWidget):
         self.cursor_t = None
         self._dragging = False
         self._small_font_cache = None
-        self.setFixedHeight(24)
+        self.setFixedHeight(28)
         self.setMouseTracking(True)
 
     def set_run(self, run, info):
@@ -2840,7 +2871,8 @@ class LapStrip(QWidget):
                 painter.drawRoundedRect(QRectF(rect.x(), rect.y(), rect.width(), 2.0), 1.0, 1.0)
             if text and rect.width() >= 14:
                 painter.setPen(ink)
-                painter.drawText(rect, Qt.AlignCenter, metrics.elidedText(text, Qt.ElideRight, int(rect.width() - 4)))
+                trect = rect.adjusted(2, 2 if slow else 0, -2, 0)
+                painter.drawText(trect, Qt.AlignCenter, metrics.elidedText(text, Qt.ElideRight, int(trect.width())))
         if self.view is not None:
             v0, v1 = self.view
             box = QRectF(v0 * k, 1, max(4.0, (v1 - v0) * k), h - 2)
@@ -2953,19 +2985,18 @@ class NowPanel(Card):
         outer.setSpacing(0)
 
         head = QHBoxLayout()
-        head.setContentsMargins(10, 8, 12, 4)
-        head.setSpacing(6)
+        head.setContentsMargins(10, 8, 10, 4)
+        head.setSpacing(4)
         self.inspector_tabs = TabStrip('pill')
         self.inspector_tabs.add_tab('now', '此刻')
         self.inspector_tabs.add_tab('diag', '诊断')
         self.inspector_tabs.add_tab('crop', '原图')
-        _compact_tab_strip(self.inspector_tabs, height=26, pad_x=9)
+        _compact_tab_strip(self.inspector_tabs, height=26, pad_x=7)
         self.inspector_tabs.set_current('now')
-        head.addWidget(self.inspector_tabs)
-        head.addStretch(1)
-        self.time_label = BodyLabel('', role='mono')
-        head.addWidget(self.time_label)
+        head.addWidget(self.inspector_tabs, 1)
         outer.addLayout(head)
+
+        self.time_label = BodyLabel('', role='mono')
 
         self.inspector_stack = QStackedWidget()
         self.inspector_tabs.current_changed.connect(
@@ -3008,7 +3039,15 @@ class NowPanel(Card):
         layout.setContentsMargins(10, 4, 10, 10)
         layout.setSpacing(8)
 
-        _, reads_cl, _ = make_card(layout, '读屏')
+        _, reads_cl, reads_title_lbl = make_card(layout, '读屏')
+        reads_head = QHBoxLayout()
+        reads_head.setContentsMargins(0, 0, 0, 0)
+        reads_head.setSpacing(6)
+        reads_cl.removeWidget(reads_title_lbl)
+        reads_head.addWidget(reads_title_lbl)
+        reads_head.addStretch(1)
+        reads_head.addWidget(self.time_label)
+        reads_cl.insertLayout(0, reads_head)
         self.reads_label = text_label(reads_cl)
         self.more_label = text_label(reads_cl)
         self.more_label.setWordWrap(False)
@@ -3611,7 +3650,7 @@ class AxisRecorderTab(QWidget):
         self.frame_panel.eventStep.connect(self._step_event)
         self.frame_panel.playToggled.connect(self._toggle_play)
         self.now_panel = NowPanel()
-        self.now_panel.setMinimumWidth(240)
+        self.now_panel.setMinimumWidth(260)
         self.now_panel.drawerToggled.connect(self._toggle_drawer)
         self.now_panel.lanesToggled.connect(self._toggle_lanes)
         self.now_panel.timeJumpRequested.connect(self._jump_to_time)
@@ -3886,6 +3925,7 @@ class AxisRecorderTab(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._update_responsive_sidebar()
         if not self._loaded:
             self._loaded = True
             self._cold_loading = True
@@ -4323,6 +4363,8 @@ QFrame#packProgressWrap {{
 
     def _apply_sidebar_visible(self, visible, *, user_action=False):
         self._sidebar_collapsed = not visible
+        # 展开态锁住可读最小宽 220px(绝不压成 50px 碎条); 收起态放归 0 让主窗口自由缩放
+        self.run_sidebar.setMinimumWidth(SIDEBAR_MIN_W if visible else 0)
         self.run_sidebar.setVisible(visible)
         self.sidebar_toggle.set_variant('tonal' if visible else 'subtle')
         self.sidebar_toggle.setToolTip('收起记录侧栏' if visible else '展开记录侧栏')
@@ -4349,13 +4391,24 @@ QFrame#packProgressWrap {{
         if w < SIDEBAR_AUTO_COLLAPSE_W:
             if not self._sidebar_collapsed and not self._sidebar_user_expanded_narrow:
                 self._apply_sidebar_visible(False, user_action=False)
+            elif not self._sidebar_collapsed:
+                sizes = self.main_split.sizes()
+                if sizes and sizes[0] < SIDEBAR_MIN_W:
+                    total = max(self.main_split.width(), SIDEBAR_MIN_W + 480)
+                    self.main_split.setSizes([SIDEBAR_MIN_W, max(320, total - SIDEBAR_MIN_W)])
         else:
             self._sidebar_user_expanded_narrow = False
             if self._sidebar_manual_pref is not True and self._sidebar_collapsed:
                 self._apply_sidebar_visible(True, user_action=False)
-        # 未手动拖动过检视器宽度时按窗口宽度比例在 320-360px 区间微调
+            elif not self._sidebar_collapsed:
+                sizes = self.main_split.sizes()
+                if sizes and sizes[0] < SIDEBAR_MIN_W:
+                    sw = max(SIDEBAR_MIN_W, min(SIDEBAR_MAX_W, self._sidebar_width))
+                    total = max(self.main_split.width(), sw + 640)
+                    self.main_split.setSizes([sw, max(320, total - sw)])
+        # 未手动拖动过检视器宽度时按窗口宽度比例在 260-360px 区间微调
         if self._inspector_width is None and self.stage.width() > 0:
-            target = max(320, min(360, int(self.stage.width() * 0.27)))
+            target = max(INSPECTOR_MIN_W, min(360, int(self.stage.width() * 0.27)))
             sizes = self.stage.sizes()
             if len(sizes) == 2 and abs(sizes[1] - target) > 8 and self.stage.width() >= target + 360:
                 self.stage.setSizes([self.stage.width() - target, target])

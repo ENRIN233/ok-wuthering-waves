@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.5-beta.2 (2026-12-31)
+- 最佳化小比例下「跑軸復盤」可讀性，並將「抽卡紀錄」UI 樣式回退至重構前（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`src/plugins/axis_recorder/RecorderTab.py` 將 `SIDEBAR_AUTO_COLLAPSE_W` 調高至 `1280` 並於展開態鎖定最小寬 `220px`（收起歸 `0`）防止壓成碎條；將 `0.00s` 移至「讀屏」標題列右側使 `此刻 | 診斷 18 | 原圖` 零截斷（`NowPanel` 最小寬 `260px`）；`FramePanel` `<820px` 精簡按鈕、`<720px` 幀號換行；`LapStrip` 高度增至 `28px` 避讓橙條並加寬播放頭左側留白；`src/gui/GachaPanel.py`、`GachaForecast.py`、`GachaManual.py` 樣式回退至 `4.0.4-beta.2`（`4df621d`），僅保留無視覺差異的 `theme.changed` 防洩漏、武器圖示快取與 `250ms` 防抖。
+
 ## 4.0.5-beta.1 (2026-12-31)
 - 四批次 Apple Design 全站 UI 審查與重構測試版，涵蓋 `79` 個檔案（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：完成第 1 批 P0 修復與洩漏/熱路徑清零（`OtherTab` 參數、全站 `theme.changed` 閉包洩漏、武器圖示快取、抽卡預期 `250ms` 防抖、`Base.small()` LRU 快取、路線圖層快取、`EndgameTab` `int` 增幅/AA 對比/異常膠囊/死碼清理、`character_code` 預設選單解阻與工坊防抖自繪、`BackupTab` `#deniedWarnCard` 與 Delegate 膠囊、`RecorderTab` `←/→`/對比/主題同步/動態播放頭/快照抽屜/摘要膠囊、以及 `MirrorChyan`/`PluginTab`/`TemplateTab`/`ModifyListDialog`/`StartLoadingDialog`/`LogPage`/`ScheduleTaskTab`/`MarkUpWindow`/`ConnectionPopover` 修復）；第 2 批升級 `ok/ui/qt/kit/` 設計底座（雙端 AA `accent_text`/`primary_bg`、Windows 無障礙訊號、`theme.install()` 延遲與去重、6 檔同心圓角與移除 `500` 字重、`more`/`save`/`archive` 圖示、`snap_hairline` 與四角補丁、`60↔165Hz` 熱更新與裝飾降頻、`Toast` 隊列淡隱、`ComboBox` 陰影短距滑入、統一 `info` 語意與 4 個新共用元件）；第 3 批重塑主框架單標題/`RunBar`/`TasksPage`/`SettingsPage`/`AboutTab`/`PluginTab`/`DiagnosisPage`/`MultiAccount`/`GuideTargetPicker`/抽卡/大地圖/`KeyBar`/`MapOverlay`/`win32_gdi.py`/角色程式碼頁；第 4 批落地 `EndgameTab` 類內懶殼（冷啟動 `__init__` **`593.30ms → 8.69ms`**，快 `68×`）＋鍵盤/右鍵/執行中高亮、`AxisRecorderTab` 三欄 Pro 工作台、工坊 `>=880px` 右側預覽分欄、工具箱獨立「目錄權限」頁與帶自動安全備份的一鍵還原。
 

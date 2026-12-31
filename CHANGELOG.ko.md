@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.5-beta.2 (2026-12-31)
+- 작은 창에서 `AxisRecorderTab` 가독성을 개선하고 가챠 기록 UI 스타일을 리팩터링 전으로 되돌린 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `src/plugins/axis_recorder/RecorderTab.py`에서 `SIDEBAR_AUTO_COLLAPSE_W`를 `1280`으로 높이고 표시 시 최소 폭 `220px` 고정(접힘 시 `0`), `0.00s` 표시를 `读屏` 헤더 우측으로 옮겨 `此刻 | 诊断 18 | 原图` 잘림을 해소(최소 폭 `260px`), `<820px` 버튼 축약 및 `<720px` 프레임 라벨 줄바꿈, `LapStrip` 높이 `28px` 확대; `src/gui/GachaPanel.py`/`GachaForecast.py`/`GachaManual.py`의 UI를 `4.0.4-beta.2`(`4df621d`)로 복원하고 `theme.changed` 누수 수정·무기 아이콘 LRU·`250ms` 디바운스만 유지.
+
 ## 4.0.5-beta.1 (2026-12-31)
 - 4단계 Apple Design 전체 UI 감사·개편 베타(79개 파일, 배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): 1단계에서 P0 버그·`theme.changed` 누수·핫패스 제거(`OtherTab`, `Gacha*` 캐시/250ms 디바운스, `Base.small()` LRU, `MapRoutePicture` 부분 갱신, `EndgameTab` 호환/AA/레거시 정리, `character_code` 프리셋/워크숍 150ms 디바운스 델리게이트, `BackupTab` 델리게이트, `RecorderTab` 단축키/대비/동적 재생헤드, `MirrorChyan`/`PluginTab`/`TemplateTab`/`ModifyListDialog`/`StartLoadingDialog`/`LogPage`/`ScheduleTaskTab`/`MarkUpWindow`/`ConnectionPopover`); 2단계에서 `ok/ui/qt/kit/` 디자인 시스템 업그레이드(양방향 AA `accent_text`/`primary_bg`, Windows 접근성 신호, `theme.install()` 중복 억제, 동심 라운드, `more`/`save`/`archive` 아이콘, `snap_hairline`/모서리 패치, `60↔165Hz` 갱신 및 장식 스로틀, `Toast` 큐/페이드, `ComboBox` 그림자, 통합 `info` 톤, 공용 컴포넌트 4종); 3단계에서 단일 헤더/`RunBar`/`TasksPage`/`SettingsPage`/`AboutTab`/`PluginTab`/`DiagnosisPage`/다계정/`GuideTargetPicker`/가챠/지도/`KeyBar`/`MapOverlay`/`win32_gdi.py`/캐릭터 코드 재설계; 4단계에서 `EndgameTab` 지연 셸(콜드 **`593.30ms → 8.69ms`**, 68배 향상)·키보드/우클릭/실행 강조, `AxisRecorderTab` 3열 Pro 워크벤치, 워크숍 `>=880px` 우측 미리보기, 툴박스 권한 탭 및 안전 복원 기능을 추가했습니다.
 

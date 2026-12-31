@@ -4,6 +4,11 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.5-beta.2 (2026-12-31)
+- 优化小比例下「跑轴复盘」可读性，并将「抽卡记录」UI 样式回退至重构前（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **「跑轴复盘」窄宽/小比例可读性优化**（`src/plugins/axis_recorder/RecorderTab.py`）：将 `SIDEBAR_AUTO_COLLAPSE_W` 从 `1040` 提至 `1280`，展开态锁死 `run_sidebar` 最小宽 `220px`（收起归 `0`），并在 `showEvent` 与窄屏手动展开补齐兜底，彻底杜绝左侧记录栏被压成 `50px` 碎条（`1020×740` 下自动收起、手动展开 `221px`）；将 `0.00s` 时间戳迁入「读屏」卡片标题行右侧，让 `此刻 | 诊断 18 | 原图` 独享检视器整行宽并杜绝 `诊...` 截断（`NowPanel` 最小宽 `260px`）；`FramePanel` `<820px` 精简为 `事件`、`<720px` 自动把帧号换行至右下角；`LapStrip` 高度增至 `28px` 避让顶部橙条，播放头/悬停胶囊左缘留白增至 `4px`。
+  - **「抽卡记录」UI 样式回退至重构前**（`src/gui/GachaPanel.py`、`src/gui/GachaForecast.py`、`src/gui/GachaManual.py`）：视觉排版与样式完整回退至 `4.0.4-beta.2`（`4df621d`），仅保留 3 项零视觉差异的性能/防泄漏修复（`theme.changed` 绑定方法零闭包泄漏、`_weapon_pixmap_cache` 有界 LRU、`GachaForecast` `250ms` 防抖与隐藏 flush，以及 `OtherTab` 的 `parent=self`）。
+
 ## 4.0.5-beta.1 (2026-12-31)
 - 四批次 Apple Design 全站 UI 审查与重构测试版，覆盖 `79` 个文件（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **第 1 批（P0 修复、泄漏与热路径清零）**：修复 `OtherTab` `AnimatedStackedWidget(parent=self)`、`GachaPanel`/`GachaForecast`/`character_code`/`PluginTab` 全部 `theme.changed` 闭包泄漏、武器图标 LRU 缓存、抽卡预期 `250ms` 防抖、`Base.small()` 复用有界瓦片 LRU、`MapRoutePicture` 路线层缓存与 `set_title()` 仅刷底部条、`MapExport.reveal()` 改参数列表；精雕 `EndgameTab`（旧 `int` 增幅兼容、深浅胶囊 AA `>=4.65:1`、异常行警告语义、`hero_summary` 盲区、`fade rect` 等大对齐、清理 ~260 行死代码）；修复角色代码预设菜单解阻/删预设确认/读盘缓存/工坊 `150ms` 防抖与自绘操作列；修复 `BackupTab` `#deniedWarnCard` 样式与避让滚动条的 Delegate 胶囊；修复 `RecorderTab` `←/→` 搜索防抢键、AA 对比度、切主题同步、动态播放头脏矩形、快照抽屉与诊断摘要胶囊；修复 `MirrorChyan` CDK 校验竞态、`PluginTab` 静默检查锁与立即重启、`TemplateTab` `_relayout_timer` 笔误、`ModifyListDialog` 取消零副作用、`StartLoadingDialog` 取消/`Esc` 出口、`LogPage` `record_id` traceback 一致与悬浮追尾、`ScheduleTaskTab` `dispose()`/非阻塞刷新/先建后删、`MarkUpWindow` 底图缓存、`ConnectionPopover` 滚动保护与暂停按钮。

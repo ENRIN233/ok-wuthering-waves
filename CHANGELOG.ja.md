@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.5-beta.2 (2026-12-31)
+- 小サイズ時の `AxisRecorderTab` 可読性を改善し、ガチャ記録 UI スタイルをリファクタ前へ戻したベータ版（リリースビルドなし、ランチャーのテスト版チェックで表示）：`src/plugins/axis_recorder/RecorderTab.py` で `SIDEBAR_AUTO_COLLAPSE_W` を `1280` に引き上げ表示時の最小幅を `220px` 固定（格納時 `0`）、`0.00s` 時刻表示を「読屏」ヘッダー右へ移動し `此刻 | 診断 18 | 原图` の見切れを解消（最小幅 `260px`）、`<820px` でラベル短縮・`<720px` でフレーム表示を改行、`LapStrip` を `28px` へ拡大；`src/gui/GachaPanel.py` / `GachaForecast.py` / `GachaManual.py` の UI を `4.0.4-beta.2`（`4df621d`）へ戻しつつ、`theme.changed` リーク修正・武器アイコン LRU・`250ms` デバウンスを維持。
+
 ## 4.0.5-beta.1 (2026-12-31)
 - 4 バッチにわたる Apple Design 全画面 UI 監査・刷新ベータ版（79 ファイル、リリースビルドなし、ランチャーのテスト版チェックで表示）：第 1 バッチで P0 不具合・`theme.changed` リーク・ホットパスを解消（`OtherTab`、`Gacha*` キャッシュ/250ms デバウンス、`Base.small()` LRU、`MapRoutePicture` 部分更新、`EndgameTab` 互換/AA/不要コード削減、`character_code` プリセット/工房 150ms デバウンス自前描画、`BackupTab` Delegate、`RecorderTab` ショートカット/対比度/動的再生ヘッド、`MirrorChyan`/`PluginTab`/`TemplateTab`/`ModifyListDialog`/`StartLoadingDialog`/`LogPage`/`ScheduleTaskTab`/`MarkUpWindow`/`ConnectionPopover`）；第 2 バッチで `ok/ui/qt/kit/` を刷新（両端 AA `accent_text`/`primary_bg`、Windows アクセシビリティ、`theme.install()` 重複抑制、同心角丸、`more`/`save`/`archive` アイコン、`snap_hairline`/四隅パッチ、`60↔165Hz` 更新と装飾省電力、`Toast` 制限/フェード、`ComboBox` 影、統一 `info` トーン、新共通部品 4 種）；第 3 バッチで単一ヘッダー/`RunBar`/`TasksPage`/`SettingsPage`/`AboutTab`/`PluginTab`/`DiagnosisPage`/複数アカウント/`GuideTargetPicker`/ガチャ/マップ/`KeyBar`/`MapOverlay`/`win32_gdi.py`/キャラコードを再設計；第 4 バッチで `EndgameTab` 遅延初期化（冷起動 **`593.30ms → 8.69ms`**、68× 高速化）・キーボード/右クリック/実行中強調、`AxisRecorderTab` 3 カラム Pro ワークベンチ、工房 `>=880px` 右プレビュー、ツールボックス「権限」タブ＆安全復元を追加。
 

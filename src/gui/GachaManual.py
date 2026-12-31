@@ -4,12 +4,10 @@
 """
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (QAbstractSpinBox, QCompleter, QDateEdit, QFrame, QGridLayout, QHBoxLayout,
-                               QScrollArea, QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
-import shiboken6
+                               QScrollArea, QSpinBox, QVBoxLayout, QWidget)
 
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.dialogs import Dialog
-from ok.ui.qt.kit.feedback import Pill, show_toast
 from ok.ui.qt.kit.inputs import ComboBox, require_focus_for_wheel
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.smooth_scroll import install_smooth_scroll
@@ -21,33 +19,7 @@ from src.gui.GachaForecast import tnum_font
 
 GAME_START = QDate(2024, 5, 22)
 DATE_FORMAT = 'yyyy-MM-dd'
-WIDTH = 740
-
-
-class _ElidedLabel(Label):
-    """Label that smoothly elides text with an ellipsis when constrained."""
-
-    def __init__(self, text='', role='body', parent=None, *, tabular=False):
-        self._full_text = text or ''
-        super().__init__(text, role, parent, tabular=tabular)
-        self.setMinimumWidth(0)
-
-    def setText(self, text):
-        self._full_text = text or ''
-        self._apply_elide()
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._apply_elide()
-
-    def _apply_elide(self):
-        avail = self.contentsRect().width()
-        if avail <= 4:
-            super().setText(self._full_text)
-            return
-        shown = self.fontMetrics().elidedText(self._full_text, Qt.TextElideMode.ElideRight, avail)
-        super().setText(shown)
-        self.setToolTip(self._full_text if shown != self._full_text else '')
+WIDTH = 720
 
 
 def pool_kind(pool):
@@ -71,7 +43,6 @@ class ManualDialog(Dialog):
         self.account = account
         self.manual, self.gaps = list(account.manual), dict(account.gaps)
         self.editing = None  # 正在改第几条
-        self._completer = None
         self._build_form()
         self.error_label = Label('', 'secondary')
         self.error_label.setProperty('tone', 'danger')
@@ -93,7 +64,6 @@ class ManualDialog(Dialog):
         self._on_pool()
         self.pool_box.currentIndexChanged.connect(self._on_pool)
         self.gap_box.valueChanged.connect(self._on_gap)
-        theme.changed.connect(self._on_theme)
         self._show_rows()
 
     def _build_form(self):
@@ -109,21 +79,13 @@ class ManualDialog(Dialog):
         self.cost_box = self._spin(1, PITY)
         self.date_box = QDateEdit()
         self.date_box.setDisplayFormat(DATE_FORMAT)
-        self.date_box.setCalendarPopup(True)
+        self.date_box.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         self.date_box.setMinimumDate(GAME_START)
         self.date_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.date_box.setFont(tnum_font(self.date_box.font()))
         require_focus_for_wheel(self.date_box)
         self.add_star_button = Button('添加', icon='plus')
         self.add_star_button.clicked.connect(self._add)
-        self.cancel_edit_button = Button('取消编辑', variant='subtle')
-        self.cancel_edit_button.clicked.connect(self._cancel_edit)
-        self.cancel_edit_button.hide()
-        actions = QHBoxLayout()
-        actions.setContentsMargins(0, 0, 0, 0)
-        actions.setSpacing(6)
-        actions.addWidget(self.add_star_button)
-        actions.addWidget(self.cancel_edit_button)
         form = QGridLayout()
         form.setHorizontalSpacing(10)
         form.setVerticalSpacing(4)
@@ -133,7 +95,7 @@ class ManualDialog(Dialog):
             form.addWidget(Label(title, 'caption'), 0, column)
             form.addWidget(box, 1, column)
             form.setColumnStretch(column, stretch)
-        form.addLayout(actions, 1, 4)
+        form.addWidget(self.add_star_button, 1, 4)
         self.body.addLayout(form)
 
         self.gap_row = QWidget()
@@ -164,28 +126,6 @@ class ManualDialog(Dialog):
         else:
             super().keyPressEvent(event)
 
-    def _style_completer(self):
-        if self._completer is None or not shiboken6.isValid(self._completer):
-            return
-        popup = self._completer.popup()
-        if popup is None or not shiboken6.isValid(popup):
-            return
-        elevated = theme.color('elevated').name()
-        text = theme.color('text').name()
-        border = theme.color('border_strong').name()
-        accent = theme.accent().name()
-        popup.setStyleSheet(
-            f'QAbstractItemView {{ background: {elevated}; color: {text}; '
-            f'border: 1px solid {border}; border-radius: 8px; padding: 4px; outline: 0; '
-            f'selection-background-color: {accent}; selection-color: #FFFFFF; }}'
-        )
-
-    def _on_theme(self):
-        if not shiboken6.isValid(self):
-            return
-        self._style_completer()
-        self._show_rows()
-
     def _on_pool(self, *_):
         pool = self.pool_box.currentData()
         text = self.name_box.currentText()
@@ -194,8 +134,9 @@ class ManualDialog(Dialog):
         self.name_box.setCurrentIndex(self.name_box.findText(text) if text else -1)
         completer = QCompleter(self.name_box.model(), self.name_box)
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
-        self._completer = completer
-        self._style_completer()
+        completer.popup().setStyleSheet(
+            f'background: {theme.color("elevated").name()}; color: {theme.color("text").name()}; '
+            f'border: 1px solid {theme.color("border_strong").name()}; border-radius: 8px; padding: 4px;')
         self.name_box.setCompleter(completer)
         first = self.account.first_read(pool)
         last_day = QDate.fromString(first[:10], DATE_FORMAT).addDays(-1) if first else QDate.currentDate()
@@ -220,7 +161,6 @@ class ManualDialog(Dialog):
         if not name or len(name) > 40:
             self.error_label.setText('先填名字' if not name else '名字太长')
             self.error_label.show()
-            self.name_box.lineEdit().setFocus()
             return False
         self.error_label.hide()
         pool = self.pool_box.currentData()
@@ -232,7 +172,6 @@ class ManualDialog(Dialog):
         self.manual.sort(key=lambda each: each.date)
         self._stop_editing()
         self._show_rows()
-        self.name_box.lineEdit().setFocus()
         return True
 
     def validate(self):
@@ -242,16 +181,9 @@ class ManualDialog(Dialog):
     def _stop_editing(self):
         self.editing = None
         self.add_star_button.setText('添加')
-        self.cancel_edit_button.hide()
         self.name_box.setCurrentIndex(-1)
         self.name_box.clearEditText()
         self.cost_box.setValue(1)
-
-    def _cancel_edit(self):
-        self._stop_editing()
-        self.error_label.hide()
-        self._show_rows()
-        self.name_box.lineEdit().setFocus()
 
     def _edit(self, index):
         star = self.manual[index]
@@ -261,37 +193,11 @@ class ManualDialog(Dialog):
         self.date_box.setDate(QDate.fromString(star.date, DATE_FORMAT))
         self.editing = index
         self.add_star_button.setText('改好')
-        self.cancel_edit_button.show()
-        self.error_label.hide()
-        self._show_rows()
-        self.name_box.lineEdit().setFocus()
 
     def _delete(self, index):
-        removed = self.manual.pop(index)
-        editing_item = None
-        if self.editing is not None:
-            if self.editing == index:
-                self._stop_editing()
-            else:
-                if index < self.editing:
-                    self.editing -= 1
-                editing_item = self.manual[self.editing]
+        del self.manual[index]
+        self._stop_editing()
         self._show_rows()
-        restored = {'done': False}
-
-        def undo():
-            if restored['done'] or not shiboken6.isValid(self):
-                return
-            restored['done'] = True
-            current_edit = self.manual[self.editing] if self.editing is not None and 0 <= self.editing < len(self.manual) else editing_item
-            self.manual.append(removed)
-            self.manual.sort(key=lambda each: each.date)
-            if self.editing is not None and current_edit in self.manual:
-                self.editing = self.manual.index(current_edit)
-            self._show_rows()
-
-        show_toast(self.window(), f'已删除 {removed.name}（{removed.date}）', tone='neutral', duration=6000,
-                   action=('撤销', undo))
 
     def _show_rows(self):
         while self.rows.count():
@@ -300,51 +206,21 @@ class ManualDialog(Dialog):
                 row.hide()
                 row.setParent(None)
                 row.deleteLater()
-        if not self.manual:
-            empty = Label('还没有补录记录，在上方填写后按回车即可添加', 'caption', word_wrap=True)
-            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            empty.setMinimumHeight(72)
-            self.rows.addWidget(empty)
-            return
-        accent = theme.accent()
-        tint = f'rgba({accent.red()}, {accent.green()}, {accent.blue()}, {34 if theme.is_dark() else 22})'
-        border = f'rgba({accent.red()}, {accent.green()}, {accent.blue()}, 120)'
         for index in reversed(range(len(self.manual))):
             star = self.manual[index]
-            is_editing = index == self.editing
-            row = QFrame()
-            row.setObjectName('manualRow')
-            if is_editing:
-                row.setStyleSheet(
-                    f'QFrame#manualRow {{ background: {tint}; border: 1px solid {border}; border-radius: 8px; }}'
-                )
-            else:
-                row.setStyleSheet('QFrame#manualRow { background: transparent; border: 1px solid transparent; border-radius: 8px; }')
+            row = QWidget()
             layout = QHBoxLayout(row)
-            layout.setContentsMargins(8, 4, 6, 4)
-            layout.setSpacing(8)
-            date_label = Label(star.date, 'secondary', tabular=True)
-            date_label.setFixedWidth(84)
-            layout.addWidget(date_label)
-            pool_label = _ElidedLabel(POOLS.get(star.pool, str(star.pool)), 'secondary')
-            pool_label.setFixedWidth(86)
-            layout.addWidget(pool_label)
-            name_label = _ElidedLabel(star.name, 'strong')
-            name_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-            name_label.setMinimumWidth(90)
-            name_label.setMaximumWidth(180)
-            layout.addWidget(name_label, 1)
-            cost_label = Label(f'{star.cost} 抽', 'body', tabular=True)
-            cost_label.setFixedWidth(50)
-            cost_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            layout.addWidget(cost_label)
-            if is_editing:
-                layout.addWidget(Pill('编辑中', 'accent'))
-            elif not self.account.counts(star):
-                dup_label = _ElidedLabel('已有记录, 不计', 'caption')
-                dup_label.setMaximumWidth(110)
-                dup_label.setToolTip('读取记录里已有这段, 不计入统计')
-                layout.addWidget(dup_label)
+            layout.setContentsMargins(0, 0, 0, 0)
+            for text, role, width, tab in (
+                    (star.date, 'secondary', 88, True),
+                    (POOLS.get(star.pool, str(star.pool)), 'secondary', 84, False),
+                    (star.name, 'strong', 150, False),
+                    (f'{star.cost} 抽', 'body', 56, True)):
+                label = Label(text, role, tabular=tab)
+                label.setFixedWidth(width)
+                layout.addWidget(label)
+            if not self.account.counts(star):
+                layout.addWidget(Label('读取记录里已有这段, 不计', 'caption'))
             layout.addStretch(1)
             for title, action in (('修改', self._edit), ('删除', self._delete)):
                 button = Button(title, variant='subtle', size='small')

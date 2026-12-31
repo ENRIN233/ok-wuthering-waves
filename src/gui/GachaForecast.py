@@ -3,15 +3,13 @@
 算法在 src/gacha/odds.py。填的存 configs/gacha/forecast.json, 下次打开还在; 已垫和大小保底照记录填,
 手改过的只管到这个池读到新记录为止。
 """
-from functools import partial
-
+import shiboken6
 from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import (QAbstractSpinBox, QBoxLayout, QFrame, QGridLayout, QHBoxLayout, QSizePolicy, QSlider,
-                               QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractSpinBox, QFrame, QGridLayout, QHBoxLayout, QSizePolicy, QSpinBox, QVBoxLayout,
+                               QWidget)
 
 from ok import Logger
-from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.inputs import NumberBox, require_focus_for_wheel
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.tabs import TabStrip
@@ -47,34 +45,10 @@ def readable_text_accent() -> QColor:
 CHARACTER_POOL, WEAPON_POOL = 1, 2
 POOLS = {CHARACTER_POOL: '角色', WEAPON_POOL: '武器'}
 TIDES = {CHARACTER_POOL: '浮金波纹', WEAPON_POOL: '铸潮波纹'}
-# 与 GachaPanel.SHARES 保持一致: 角色=金, 武器=蓝
-POOL_COLORS = {CHARACTER_POOL: ('#F2C14E', '#BF8A0E'), WEAPON_POOL: ('#3F86EE', '#2563EB')}
 MAX_COUNT = 50
 INPUT_WIDTH = 112
-SIDE_WIDTH = 344
-NARROW_BREAKPOINT = 780
+SIDE_WIDTH = 336
 CURVE_POINTS = 400
-INPUT_DEBOUNCE_MS = 250
-
-
-def pool_color(pool):
-    """Return the theme-adaptive color matching GachaPanel (character=gold, weapon=blue)."""
-    dark, light = POOL_COLORS.get(pool, POOL_COLORS[CHARACTER_POOL])
-    return QColor(dark if theme.is_dark() else light)
-
-
-def _write_inputs(payload):
-    try:
-        save_inputs(payload)
-    except OSError as e:
-        logger.warning(f'forecast inputs not saved: {type(e).__name__}')
-
-
-def _flush_pending_state(state):
-    payload = state.get('payload')
-    if payload is not None:
-        state['payload'] = None
-        _write_inputs(payload)
 
 
 def big_label(text='', size=24, accent=False, parent=None):
@@ -104,48 +78,13 @@ class OddsCurve(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.result, self.afford = None, 0
-        self._hover_pull = None
-        self.setFixedHeight(136)
+        self.setFixedHeight(128)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setMouseTracking(True)
         theme.changed.connect(self.update)
 
     def set_result(self, result, afford):
         self.result, self.afford = result, afford
-        if result is None or len(result.curve) <= 1:
-            self._hover_pull = None
-        elif self._hover_pull is not None:
-            self._hover_pull = min(self._hover_pull, len(result.curve) - 1)
         self.update()
-
-    def _plot_rect(self):
-        return QRectF(40, 12, max(10, self.width() - 60), max(10, self.height() - 48))
-
-    def mouseMoveEvent(self, event):
-        super().mouseMoveEvent(event)
-        if self.result is None or len(self.result.curve) <= 1:
-            if self._hover_pull is not None:
-                self._hover_pull = None
-                self.update()
-            return
-        plot = self._plot_rect()
-        x = event.position().x()
-        if plot.left() - 6 <= x <= plot.right() + 6 and plot.top() - 6 <= event.position().y() <= plot.bottom() + 6:
-            last = len(self.result.curve) - 1
-            share = max(0.0, min(1.0, (x - plot.left()) / max(1.0, plot.width())))
-            pull = round(share * last)
-            if pull != self._hover_pull:
-                self._hover_pull = pull
-                self.update()
-        elif self._hover_pull is not None:
-            self._hover_pull = None
-            self.update()
-
-    def leaveEvent(self, event):
-        super().leaveEvent(event)
-        if self._hover_pull is not None:
-            self._hover_pull = None
-            self.update()
 
     def paintEvent(self, _event):
         if self.result is None:
@@ -155,9 +94,8 @@ class OddsCurve(QWidget):
         font = tnum_font(QFont(painter.font()))
         font.setPixelSize(11)
         painter.setFont(font)
-        plot = self._plot_rect()
+        plot = QRectF(40, 8, self.width() - 60, self.height() - 44)
         curve = self.result.curve
-        trivial = len(curve) <= 1
         last = max(1, len(curve) - 1)
 
         def point(pulls, chance):
@@ -170,21 +108,17 @@ class OddsCurve(QWidget):
             painter.setPen(theme.color('text_tertiary'))
             painter.drawText(QRectF(0, y - 8, 34, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                              f'{chance:.0%}')
-        if trivial:
-            painter.drawText(QRectF(plot.left() - 16, plot.bottom() + 3, 32, 16), Qt.AlignmentFlag.AlignCenter, '0')
-        else:
-            for pulls in sorted({round(last * part / 4) for part in range(5)}):
-                painter.drawText(QRectF(point(pulls, 0).x() - 20, plot.bottom() + 3, 40, 16),
-                                 Qt.AlignmentFlag.AlignCenter, str(pulls))
+        for pulls in sorted({round(last * part / 4) for part in range(5)}):
+            painter.drawText(QRectF(point(pulls, 0).x() - 20, plot.bottom() + 3, 40, 16),
+                             Qt.AlignmentFlag.AlignCenter, str(pulls))
         painter.drawText(QRectF(plot.left(), plot.bottom() + 19, plot.width(), 16), Qt.AlignmentFlag.AlignCenter,
-                         '波纹已足够' if trivial else '星声月相抽数')
+                         '星声月相抽数')
         accent = theme.accent()
-        if trivial:
-            line_points = [point(0, 1.0), point(last, 1.0)]
-        else:
-            step = len(curve) // CURVE_POINTS + 1
-            shown = [*range(0, len(curve) - 1, step), len(curve) - 1]
-            line_points = [point(pulls, float(curve[pulls])) for pulls in shown]
+        step = len(curve) // CURVE_POINTS + 1
+        shown = [*range(0, len(curve) - 1, step), len(curve) - 1]
+        line_points = [point(pulls, curve[pulls]) for pulls in shown]
+        if len(curve) == 1:  # 波纹就够了
+            line_points.append(point(last, 1))
         # Subtle Apple-Stocks vertical fade fill under the probability curve
         area_points = [QPointF(line_points[0].x(), plot.bottom()), *line_points,
                        QPointF(line_points[-1].x(), plot.bottom())]
@@ -200,72 +134,13 @@ class OddsCurve(QWidget):
         painter.drawPolygon(QPolygonF(area_points))
         painter.setPen(QPen(accent, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
         painter.drawPolyline(QPolygonF(line_points))
-        if trivial:
-            badge_text = '波纹已足够 100%'
-            fm = painter.fontMetrics()
-            bw = fm.horizontalAdvance(badge_text) + 16
-            badge = QRectF(plot.center().x() - bw / 2, plot.center().y() - 11, bw, 22)
-            fill = QColor(theme.color('elevated'))
-            fill.setAlpha(230)
-            painter.setBrush(fill)
-            painter.setPen(QPen(theme.color('border_strong'), 1))
-            painter.drawRoundedRect(badge, 6, 6)
-            painter.setPen(theme.color('text'))
-            painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, badge_text)
-        else:
-            # Expected pulls beyond tides vertical guide line
-            exp_pulls = self.result.expected_astrite / PULL_COST
-            if 0.0 <= exp_pulls <= last:
-                ex = point(exp_pulls, 0).x()
-                exp_color = theme.color('warning')
-                exp_pen = QPen(exp_color, 1, Qt.PenStyle.DotLine)
-                painter.setPen(exp_pen)
-                painter.drawLine(QPointF(ex, plot.top()), QPointF(ex, plot.bottom()))
-                exp_text = f'预期 {round(exp_pulls)}'
-                tw = painter.fontMetrics().horizontalAdvance(exp_text) + 8
-                tx = max(plot.left(), min(plot.right() - tw, ex - tw / 2))
-                tag_rect = QRectF(tx, plot.top() - 1, tw, 15)
-                tag_bg = QColor(theme.color('surface'))
-                tag_bg.setAlpha(210)
-                painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(tag_bg)
-                painter.drawRoundedRect(tag_rect, 3, 3)
-                painter.setPen(exp_color)
-                painter.drawText(tag_rect, Qt.AlignmentFlag.AlignCenter, exp_text)
-        here = 0 if trivial else min(self.afford, len(curve) - 1)
+        here = min(self.afford, len(curve) - 1)
         dot = point(here, self.result.chance)
         painter.setPen(QPen(accent, 1, Qt.PenStyle.DashLine))
         painter.drawLine(point(here, 0), dot)
         painter.setPen(QPen(theme.color('surface'), 2))
         painter.setBrush(accent)
         painter.drawEllipse(dot, 5, 5)
-        # Interactive hover crosshair & tooltip badge
-        if not trivial and self._hover_pull is not None:
-            hp = self._hover_pull
-            hc = float(curve[min(hp, len(curve) - 1)])
-            hpt = point(hp, hc)
-            guide = QColor(theme.color('text_tertiary'))
-            guide.setAlpha(155)
-            painter.setPen(QPen(guide, 1, Qt.PenStyle.DashLine))
-            painter.drawLine(QPointF(hpt.x(), plot.top()), QPointF(hpt.x(), plot.bottom()))
-            painter.drawLine(QPointF(plot.left(), hpt.y()), QPointF(plot.right(), hpt.y()))
-            painter.setPen(QPen(accent, 2))
-            painter.setBrush(theme.color('surface'))
-            painter.drawEllipse(hpt, 4.5, 4.5)
-            tip = f'{hp} 抽 · {percent(hc)}'
-            fm = painter.fontMetrics()
-            tw = fm.horizontalAdvance(tip) + 14
-            th = 20
-            tx = hpt.x() + 10
-            if tx + tw > self.width() - 4:
-                tx = hpt.x() - tw - 10
-            ty = max(2.0, min(plot.bottom() - th, hpt.y() - th - 6))
-            tip_rect = QRectF(tx, ty, tw, th)
-            painter.setPen(QPen(theme.color('border_strong'), 1))
-            painter.setBrush(theme.color('elevated'))
-            painter.drawRoundedRect(tip_rect, 5, 5)
-            painter.setPen(theme.color('text'))
-            painter.drawText(tip_rect, Qt.AlignmentFlag.AlignCenter, tip)
         painter.end()
 
 
@@ -312,7 +187,7 @@ class StepBars(QWidget):
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(theme.color('control_hover'))
                 painter.drawRoundedRect(full, 3, 3)
-                painter.setBrush(pool_color(pool))
+                painter.setBrush(theme.color('accent' if pool == CHARACTER_POOL else 'text_secondary'))
                 height = max(2.0, full.height() * chance)
                 painter.drawRoundedRect(QRectF(full.left(), bottom - height, bar, height), 3, 3)
                 if index % every == 0 or index == len(steps) - 1 and index % every > every / 2:
@@ -336,40 +211,23 @@ class ForecastView(QWidget):
         super().__init__(parent)
         self.records = {pool: (0, pool == WEAPON_POOL, '') for pool in POOLS}  # 照记录是 (已垫, 必为限定, 最后一条的时间)
         self.edited = {}  # 手改过的, 同上; 时间是改的时候的
-        self._main_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
-        self._main_layout.setContentsMargins(0, 14, 0, 6)
-        self._main_layout.setSpacing(20)
-        self._side = self._build_inputs()
-        self._vline = line(vertical=True)
-        self._hline = line(vertical=False)
-        self._hline.hide()
-        self._result_host = QWidget()
-        self._result_host.setLayout(self._build_result())
-        self._main_layout.addWidget(self._side)
-        self._main_layout.addWidget(self._vline)
-        self._main_layout.addWidget(self._hline)
-        self._main_layout.addWidget(self._result_host, 1)
-        self._is_narrow = False
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 14, 0, 6)
+        layout.setSpacing(24)
+        layout.addWidget(self._build_inputs())
+        layout.addWidget(line(vertical=True))
+        layout.addLayout(self._build_result(), 1)
         self._restore()
-        self._sync_pity_controls()
         self._show_result()
-        self._pending_state = {'payload': None}
-        self._result_dirty = False
-        self._debounce_timer = QTimer(self)
-        self._debounce_timer.setSingleShot(True)
-        self._debounce_timer.setInterval(INPUT_DEBOUNCE_MS)
-        self._debounce_timer.timeout.connect(self._flush_input)
-        self.destroyed.connect(partial(_flush_pending_state, self._pending_state))
         self.inputs = (self.astrite, self.lunite, *self.counts.values(), *self.tides.values(), *self.pity.values())
         for box in self.inputs:
             box.valueChanged.connect(self._on_input)
-        for pool in POOLS:
-            self.pity[pool].valueChanged.connect(partial(self._on_pity_box, pool))
-            self.pity_sliders[pool].valueChanged.connect(partial(self._on_pity_slider, pool))
-            self.pity_plus10[pool].clicked.connect(partial(self._bump_pity, pool, 10))
         for strip in (self.sure, self.first):
             strip.current_changed.connect(self._on_input)
-        self._apply_pity_slider_styles()
+        self._input_timer = QTimer(self)
+        self._input_timer.setSingleShot(True)
+        self._input_timer.setInterval(250)
+        self._input_timer.timeout.connect(self._flush_input)
         theme.changed.connect(self._on_theme)
 
     def _build_inputs(self):
@@ -391,42 +249,16 @@ class ForecastView(QWidget):
             grid.addWidget(box, row, 1, 1, 2, right)
         for row, title in enumerate(('想要限定', '已垫'), 5):
             grid.addWidget(Label(title, 'secondary'), row, 0)
-        self.counts, self.pity, self.pity_sliders, self.pity_plus10 = {}, {}, {}, {}
+        self.counts, self.pity = {}, {}
         for column, (pool, name) in enumerate(POOLS.items(), 1):
             grid.addWidget(Label(name, 'strong'), 4, column, Qt.AlignmentFlag.AlignCenter)
             count = self.counts[pool] = NumberBox(int(pool == CHARACTER_POOL), 0, MAX_COUNT)
             count.setFixedWidth(INPUT_WIDTH)
-            count.spin_box.setFont(tnum_font(QFont(count.spin_box.font())))
-            count.spin_box.setStyleSheet('font-size: 15px; font-weight: 600;')
             for button in (count.minus_button, count.plus_button):
                 button.setFixedWidth(32)
             self.pity[pool] = self._number(PITY - 1)
             for row, boxes in enumerate((self.counts, self.pity), 5):
                 grid.addWidget(boxes[pool], row, column)
-        pity_quick = QVBoxLayout()
-        pity_quick.setContentsMargins(0, 2, 0, 2)
-        pity_quick.setSpacing(6)
-        for pool, name in POOLS.items():
-            line_row = QHBoxLayout()
-            line_row.setContentsMargins(0, 0, 0, 0)
-            line_row.setSpacing(8)
-            tag = Label(f'{name}垫', 'caption')
-            tag.setFixedWidth(44)
-            slider = QSlider(Qt.Orientation.Horizontal)
-            slider.setRange(0, PITY - 1)
-            slider.setPageStep(10)
-            slider.setCursor(Qt.CursorShape.PointingHandCursor)
-            slider.setAccessibleName(f'{name}已垫滑条')
-            require_focus_for_wheel(slider)
-            plus10 = Button('+10抽', size='small', variant='subtle')
-            plus10.setAccessibleName(f'{name}已垫加10抽')
-            line_row.addWidget(tag)
-            line_row.addWidget(slider, 1)
-            line_row.addWidget(plus10)
-            pity_quick.addLayout(line_row)
-            self.pity_sliders[pool] = slider
-            self.pity_plus10[pool] = plus10
-        grid.addLayout(pity_quick, 7, 0, 1, 3)
         self.sure = TabStrip()
         self.sure.add_tab('', '小保底')
         self.sure.add_tab('sure', '大保底')
@@ -435,66 +267,11 @@ class ForecastView(QWidget):
             self.first.add_tab(str(pool), name)
         self.first_label = Label('先抽', 'secondary')
         for row, (label, strip) in enumerate(((Label('角色下个五星', 'secondary'), self.sure),
-                                              (self.first_label, self.first)), 8):
+                                              (self.first_label, self.first)), 7):
             grid.addWidget(label, row, 0)
             grid.addWidget(strip, row, 1, 1, 2, right)
-        grid.setRowStretch(10, 1)
+        grid.setRowStretch(9, 1)
         return side
-
-    def _apply_pity_slider_styles(self):
-        track = theme.color('border_strong').name()
-        surface = theme.color('surface').name()
-        for pool, slider in self.pity_sliders.items():
-            col = pool_color(pool).name()
-            slider.setStyleSheet(
-                f'QSlider::groove:horizontal {{ height: 4px; background: {track}; border-radius: 2px; }}'
-                f'QSlider::sub-page:horizontal {{ background: {col}; border-radius: 2px; }}'
-                f'QSlider::handle:horizontal {{ width: 14px; height: 14px; margin: -5px 0; '
-                f'border-radius: 7px; background: {col}; border: 2px solid {surface}; }}'
-            )
-
-    def _sync_pity_controls(self):
-        for pool in POOLS:
-            val = self.pity[pool].value()
-            slider = self.pity_sliders[pool]
-            slider.blockSignals(True)
-            slider.setValue(val)
-            slider.blockSignals(False)
-            self.pity_plus10[pool].setEnabled(val < PITY - 1)
-
-    def _on_pity_box(self, pool, value):
-        slider = self.pity_sliders[pool]
-        if slider.value() != value:
-            slider.blockSignals(True)
-            slider.setValue(value)
-            slider.blockSignals(False)
-        self.pity_plus10[pool].setEnabled(value < PITY - 1)
-
-    def _on_pity_slider(self, pool, value):
-        box = self.pity[pool]
-        if box.value() != value:
-            box.setValue(value)
-        self.pity_plus10[pool].setEnabled(value < PITY - 1)
-
-    def _bump_pity(self, pool, delta, *_):
-        box = self.pity[pool]
-        box.setValue(min(PITY - 1, box.value() + delta))
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        narrow = self.width() < NARROW_BREAKPOINT
-        if narrow != self._is_narrow:
-            self._is_narrow = narrow
-            self._main_layout.setDirection(
-                QBoxLayout.Direction.TopToBottom if narrow else QBoxLayout.Direction.LeftToRight
-            )
-            if narrow:
-                self._side.setMinimumWidth(0)
-                self._side.setMaximumWidth(16777215)
-            else:
-                self._side.setFixedWidth(SIDE_WIDTH)
-            self._vline.setVisible(not narrow)
-            self._hline.setVisible(narrow)
 
     @staticmethod
     def _number(maximum, width=INPUT_WIDTH):
@@ -568,7 +345,6 @@ class ForecastView(QWidget):
 
     def _on_theme(self):
         tint(self.chance_label)
-        self._apply_pity_slider_styles()
 
     # ---------------- 填数、存 ----------------
 
@@ -588,44 +364,20 @@ class ForecastView(QWidget):
             if isinstance(edited, list) and len(edited) == 3:
                 self.edited[pool] = _whole(edited[0]), pool == WEAPON_POOL or bool(edited[1]), edited[2]
 
-    def _build_payload(self):
+    def _save(self):
         pools = {}
         for pool in POOLS:
             pools[str(pool)] = {'count': self.counts[pool].value(), 'tides': self.tides[pool].value()}
             if pool in self.edited:
                 pools[str(pool)]['edited'] = self.edited[pool]
-        return {'astrite': self.astrite.value(), 'lunite': self.lunite.value(),
-                'first': int(self.first.current_key()), 'pools': pools}
-
-    def _save(self):
-        self._pending_state['payload'] = None
-        _write_inputs(self._build_payload())
-
-    def _flush_input(self, render=True):
-        if self._debounce_timer.isActive():
-            self._debounce_timer.stop()
-        _flush_pending_state(self._pending_state)
-        if render and self._result_dirty:
-            self._result_dirty = False
-            self._show_result()
-
-    def hideEvent(self, event):
-        self._flush_input(render=False)
-        super().hideEvent(event)
-
-    def closeEvent(self, event):
-        self._flush_input(render=False)
-        super().closeEvent(event)
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        if self._result_dirty:
-            self._result_dirty = False
-            self._show_result()
+        try:
+            save_inputs({'astrite': self.astrite.value(), 'lunite': self.lunite.value(),
+                         'first': int(self.first.current_key()), 'pools': pools})
+        except OSError as e:
+            logger.warning(f'forecast inputs not saved: {type(e).__name__}')
 
     def prefill(self, summary):
         """已垫、大小保底照记录填; 手改过的留着, 直到这个池读到新记录。"""
-        self._flush_input(render=False)
         for pool in POOLS:
             stats = summary.pool(pool)
             self.records[pool] = (min(stats.pity, PITY - 1) if stats else 0,
@@ -636,15 +388,10 @@ class ForecastView(QWidget):
             self.pity[pool].blockSignals(True)
             self.pity[pool].setValue(pity)
             self.pity[pool].blockSignals(False)
-            self.pity_sliders[pool].blockSignals(True)
-            self.pity_sliders[pool].setValue(pity)
-            self.pity_sliders[pool].blockSignals(False)
-            self.pity_plus10[pool].setEnabled(pity < PITY - 1)
             if pool == CHARACTER_POOL:
                 self.sure.blockSignals(True)
                 self.sure.set_current('sure' if sure else '')
                 self.sure.blockSignals(False)
-        self._result_dirty = False
         self._show_result()
 
     def _pool_state(self, pool):
@@ -657,9 +404,17 @@ class ForecastView(QWidget):
                 self.edited.pop(pool, None)
             else:
                 self.edited[pool] = *state, self.records[pool][2]
-        self._pending_state['payload'] = self._build_payload()
-        self._result_dirty = True
-        self._debounce_timer.start()
+        self._input_timer.start()
+
+    def _flush_input(self):
+        self._save()
+        self._show_result()
+
+    def hideEvent(self, event):
+        if self._input_timer.isActive():
+            self._input_timer.stop()
+            self._flush_input()
+        super().hideEvent(event)
 
     def _show_result(self):
         order = sorted(POOLS, key=lambda pool: str(pool) != self.first.current_key())
