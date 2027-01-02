@@ -1324,7 +1324,7 @@ class MatrixTask(StartCheck, FallenWatch, WWOneTimeTask, BaseCombatTask):
     def read_level(self, frame, card, k):
         """卡底下「Lv. 90」: 照疲劳牌子放大了读(直接读一位数的读不出)。读不出 None。"""
         box = self.ref_box(level_box(card.card_left / k, card.card_top / k))
-        return parse_level(_join(self.ocr(*box, frame=frame, frame_processor=fatigue_ocr_image, name='matrix_level')))
+        return parse_level(_join(self.ocr(*box, frame=frame, frame_processor=fatigue_readers(k)[0], name='matrix_level')))
 
     def switch_tab(self, tab):
         """角色编队页列表上面切到 tab 页签(TAB_OWN 角色选择 / TAB_TEMPLATE 模板角色), 已经在了不点。返回切到了没有。"""

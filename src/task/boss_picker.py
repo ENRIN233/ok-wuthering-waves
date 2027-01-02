@@ -153,7 +153,7 @@ class BossRows:
                 again = task.next_frame()
                 _, _, checked = cls.locate(task, again, sample, mode)
                 if (checked is not None and frame.shape == again.shape
-                        and abs(checked.y - hit.y) <= 3):
+                        and abs(checked.y - hit.y) <= max(3, round(3 * frame.shape[0] / 1080))):
                     return checked
                 task.sleep(.4)
                 continue

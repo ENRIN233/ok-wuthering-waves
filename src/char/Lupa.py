@@ -130,7 +130,9 @@ class Lupa(BaseChar):
 
     def judge_frequncy_and_amplitude(self, gray, min_freq, max_freq, min_amp):
         height, width = gray.shape[:]
-        if height == 0 or width < 64 or not np.array_equal(np.unique(gray), [0, 255]):
+        scale = (self.task.screen_height or 2160) / 2160.0
+        min_width = max(16, round(64 * scale))
+        if height == 0 or width < min_width or not np.array_equal(np.unique(gray), [0, 255]):
             return 0
 
         profile = np.sum(gray == 255, axis=0).astype(np.float32)
@@ -144,8 +146,9 @@ class Lupa(BaseChar):
                 amplitude = n[i]
                 frequncy = i
             i += 1
-        self.logger.info(f'forte with freq {frequncy} & amp {amplitude}')
-        return (min_freq <= frequncy <= max_freq) or amplitude >= min_amp
+        scaled_min_amp = min_amp * (scale * scale)
+        self.logger.info(f'forte with freq {frequncy} & amp {amplitude} (min_amp={scaled_min_amp:.1f})')
+        return (min_freq <= frequncy <= max_freq) or amplitude >= scaled_min_amp
 
     def calculate_forte_num(self, forte_color, box, num=1, min_freq=39, max_freq=41, min_amp=50):
         cropped = box.crop_frame(self.task.frame)

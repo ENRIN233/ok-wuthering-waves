@@ -11,7 +11,7 @@ from ok.core.notifications import alert_info
 from ok.util.GlobalConfig import basic_options
 from ok.util.logger import Logger
 from ok.util.window import (show_title_bar, hide_title_bar, get_window_frame_size, get_window_bounds,
-                           resize_window, is_foreground_window, find_hwnd)
+                           get_monitor_rect_for_hwnd, resize_window, is_foreground_window, find_hwnd)
 
 from ok.device.capture_methods.base import BaseWindowsCaptureMethod
 from ok.device.capture_methods.bitblt_utils import get_crop_point
@@ -200,8 +200,9 @@ class HwndWindow:
                 borderless_set = set(candidates)
             else:
                 borderless_set = set()
-            screen_width = win32api.GetSystemMetrics(0)
-            screen_height = win32api.GetSystemMetrics(1)
+            mon_left, mon_top, mon_right, mon_bottom = get_monitor_rect_for_hwnd(self.hwnd)
+            screen_width = mon_right - mon_left
+            screen_height = mon_bottom - mon_top
             x, y, window_width, window_height, width, height, scaling = get_window_bounds(self.hwnd)
             border, title_height = get_window_frame_size(self.hwnd)
             logger.info(
@@ -222,10 +223,15 @@ class HwndWindow:
                     if screen_width >= resize_width and screen_height >= resize_height:
                         resize_window(self.hwnd, resize_width, resize_height)
                         self.do_update_window_size()
-                        if self.window_height == resize_height and self.window_width == resize_width:
+                        if (self.window_height == resize_height and self.window_width == resize_width
+                                and self.client_width == res_w and self.client_height == res_h):
                             logger.info(f'resize hwnd success to {self.width}x{self.height}')
                             return True
-                        logger.error(f'resize hwnd failed: {self.width}x{self.height}')
+                        logger.error(
+                            f'resize hwnd failed: width={self.width}x{self.height} '
+                            f'client={self.client_width}x{self.client_height} '
+                            f'window={self.window_width}x{self.window_height}'
+                        )
                         continue
                     need_w, need_h = resize_width, resize_height
                 if (res_w, res_h) in borderless_set and screen_width >= res_w and screen_height >= res_h:

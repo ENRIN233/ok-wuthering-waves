@@ -4,6 +4,9 @@ El historial comienza en v3.0.0.
 
 > v3.9.x es la línea de versiones de este proyecto, posterior a la v3.8.21 upstream.
 
+## 4.0.7-beta.2 (2027-01-02)
+- Beta de auditoría completa de escalado/reconocimiento `2K` (`2560x1440`) y correcciones de logs recientes (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): ajusta `to_y` de OCR en `GardenTask` (`0.956→0.925`) para evitar leer glifos decorativos inferiores (3/3 capturas reales correctas); elimina `returning_to_main=True` inválido en `BaseWWTask.py:1132` y cambia `guide_targets`/`NightmareNestTask`/`DailyTask`/`MergeEchoTask` a `_find_best_feature` eliminando los avisos `too many 2`; escala `min_amp` y `min_width` FFT en `Changli`/`Lupa`/`Carlotta`/`Zhezhi`/`Phoebe`/`Ciaccona` (48/48 OK), corrige `Phoebe.confession_ready` (`hcenter=True`) y `Zani` (`257→255`); añade respaldo a resolución completa en `CombatCheck.check_f_break`, guarda post-redimensionado en `FeatureSet`, escalado de `isolate_gua_strokes`/`boss_health_box`/`click_boss_octagon`/tolerancia F2, `round()` en `wastes_run._region`, `fatigue_readers(k)[0]` en `MatrixTask.read_level`, y `get_monitor_rect_for_hwnd()` para multimonitor y `2K` sin bordes en modo `Auto` con validación de área cliente.
+
 ## 4.0.7-beta.1 (2026-12-31)
 - Beta que corrige la ocultación automática del cursor en la nube cuando la regla oficial `.custom-cursor * !important` la sobrescribía (sin paquete de lanzamiento, visible en el lanzador con versiones de prueba): `src/cloud_input.py` eleva `HIDE_CURSOR_JS` (`version: 2`) a `:root:not(#__okww_no_cursor)` (especificidad `1,1,0`, incluyendo `::before`/`::after`), actualiza estilos previos y restaura al desactivar la opción; `_evaluate()` recorre `page.frames` omitiendo iframes sin contexto de ejecución para evitar esperas de 30s.
 

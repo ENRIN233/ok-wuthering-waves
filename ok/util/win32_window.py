@@ -371,6 +371,21 @@ def hide_title_bar(hwnd):
         return False
 
 
+def get_monitor_rect_for_hwnd(hwnd):
+    """Return ``(left, top, right, bottom)`` of the monitor containing ``hwnd``."""
+    try:
+        monitor = win32api.MonitorFromWindow(hwnd, win32con.MONITOR_DEFAULTTONEAREST)
+        if monitor:
+            rect = win32api.GetMonitorInfo(monitor).get('Monitor')
+            if rect and len(rect) == 4 and rect[2] > rect[0] and rect[3] > rect[1]:
+                return rect
+    except Exception:
+        pass
+    return (0, 0,
+            win32api.GetSystemMetrics(win32con.SM_CXSCREEN),
+            win32api.GetSystemMetrics(win32con.SM_CYSCREEN))
+
+
 def resize_window(hwnd, width, height):
     if not hwnd:
         logger.info("Invalid window handle provided.")
@@ -385,11 +400,12 @@ def resize_window(hwnd, width, height):
         left, top, right, bottom = win32gui.GetWindowRect(hwnd)
         window_width = right - left
         window_height = bottom - top
-        screen_width = win32api.GetSystemMetrics(win32con.SM_CXSCREEN)
-        screen_height = win32api.GetSystemMetrics(win32con.SM_CYSCREEN)
+        mon_left, mon_top, mon_right, mon_bottom = get_monitor_rect_for_hwnd(hwnd)
+        screen_width = mon_right - mon_left
+        screen_height = mon_bottom - mon_top
 
-        center_x = (screen_width - window_width) // 2
-        center_y = (screen_height - window_height) // 2
+        center_x = mon_left + (screen_width - window_width) // 2
+        center_y = mon_top + (screen_height - window_height) // 2
         SWP_NOSIZE = 0x0001
 
         user32.SetWindowPos(hwnd, None, center_x, center_y, 0, 0,

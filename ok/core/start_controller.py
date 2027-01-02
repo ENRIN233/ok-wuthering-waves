@@ -624,7 +624,7 @@ class StartController:
                              and is_windows_capture and auto_resize_enabled):
             resize_success = False
             if resize_to and is_windows_capture and auto_resize_enabled:
-                borderless_sizes = {preferred_size} if preferred_size else None
+                borderless_sizes = {preferred_size} if preferred_size else {(2560, 1440), (1920, 1080)}
                 resize_success = capture_method.hwnd_window.try_resize_to(
                     resize_to, borderless_sizes=borderless_sizes)
             if not supported and not resize_success:

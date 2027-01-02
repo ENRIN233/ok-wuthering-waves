@@ -117,8 +117,9 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
     def _combat_nest(self, nest):
         target_box = nest.box if isinstance(nest, NestTarget) else nest
         self.click(target_box, after_sleep=2)
-        feature = self.wait_feature(['fast_travel_custom', 'gray_teleport', 'remove_custom', *TEAM_SCREEN_FEATURES],
-                                    time_out=10, settle_time=0.5, raise_if_not_found=True)
+        feature = self.wait_until(
+            lambda: self._find_best_feature(['fast_travel_custom', 'gray_teleport', 'remove_custom', *TEAM_SCREEN_FEATURES]),
+            time_out=10, settle_time=0.5, raise_if_not_found=True)
         is_team = feature.name in TEAM_SCREEN_FEATURES
         if self._use_named_nests and feature.name == 'team_close':
             # The world map also has an X in this corner.

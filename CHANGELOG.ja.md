@@ -4,6 +4,9 @@
 
 > v3.9.x は本プロジェクト独自のバージョン系列です（上流 v3.8.21 の後続）。
 
+## 4.0.7-beta.2 (2027-01-02)
+- `2K`（`2560x1440`）スケーリング認識の全倉監査修正と最新ログ不具合修正ベータ（リリースビルドなし、ランチャーのテスト版チェックで表示）：`GardenTask` の OCR 範囲 `to_y` を `0.956→0.925` に調整し下部装飾グリフ誤読を解消（実機 3 枚で検証済み）；`BaseWWTask.py:1132` の不正な `returning_to_main=True` による `TypeError` 修正と `guide_targets`/`NightmareNestTask`/`DailyTask`/`MergeEchoTask` の `_find_best_feature` 化で `too many 2` 警告を除去；`Changli`/`Lupa`/`Carlotta`/`Zhezhi`/`Phoebe`/`Ciaccona` の FFT `min_amp` と最小幅を解像度比でスケーリング（48/48 通過）、`Phoebe.confession_ready` の `hcenter=True` と `Zani` 上限 `257→255` を修正；`CombatCheck.check_f_break` の等倍フォールバック、`FeatureSet` リサイズ後サイズガード、`isolate_gua_strokes`/`boss_health_box`/`click_boss_octagon`/F2 許容差スケーリング、`wastes_run._region` 丸め、`MatrixTask.read_level` 拡大対応、および `get_monitor_rect_for_hwnd()` によるマルチモニタ／`Auto` ボーダレス `2K` リサイズとクライアントサイズ検証を追加。
+
 ## 4.0.7-beta.1 (2026-12-31)
 - クラウドゲームで「システムカーソルを隠す」が公式の `.custom-cursor * !important` に上書きされて効かない不具合を修正したベータ（リリースビルドなし、ランチャーのテスト版チェックで表示）：`src/cloud_input.py` の `HIDE_CURSOR_JS`（`version: 2`）を `:root:not(#__okww_no_cursor)`（詳細度 `1,1,0`、`::before`/`::after` 含む）へ強化し、旧版からの自動更新・オフ時の復元に対応。`_evaluate()` は `page.frames` を巡回し、`execution context` 未準備の iframe をスキップして 30 秒待機を回避します。
 

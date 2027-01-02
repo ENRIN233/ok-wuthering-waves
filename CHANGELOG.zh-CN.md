@@ -4,6 +4,14 @@
 
 > v3.9.x 为本项目的独立版本线，接在上游 v3.8.21 之后。
 
+## 4.0.7-beta.2 (2027-01-02)
+- 全仓 `2K`（`2560x1440`）缩放识别深度排查修复与近期实机日志缺陷修复（不构建发行包，请在启动器开启「检查测试版本」获取）：
+  - **修复 `GardenTask` 每周乐园进度 OCR 误读（`2K` 与 `1080p` 通用）**（`src/task/GardenTask.py`）：将 `is_weekly_garden_completed()` 识别框 `to_y` 从 `0.956` 收紧至 `0.925`，完整避开「游历值」（`y=0.8852..0.9215`）下方的装饰乱码行（`y=0.9278..0.9313`），根治 `2` / `22 7??` / `470652271484027` 导致的 `DailyTask` 报错。已在 3 张实机截图（`2K` ×2、`1080p` ×1）验证 `3/3` 通过。
+  - **修复 `BaseWWTask` 退格回弹 `TypeError` 与 `find_one(list)` 刷屏警告**（`src/task/BaseWWTask.py`、`src/task/guide_targets.py`、`src/task/NightmareNestTask.py`、`src/task/DailyTask.py`、`src/task/MergeEchoTask.py`）：移除 `super(BaseWWTask, self).back()` 误传的 `returning_to_main=True`（解决日志中的 `Skipping version mail: BaseInteraction.back() got an unexpected keyword argument 'returning_to_main'`）；将列表参数 `find_one([...])` / `wait_feature([...])` 改为 `_find_best_feature([...])`，消除单次运行 `33–38` 条 `too many 2` 刷屏。
+  - **修复 6 名角色共鸣回路 FFT 阈值与最小宽度未随分辨率缩放**（`src/char/{Changli,Lupa,Carlotta,Zhezhi,Phoebe,Ciaccona}.py`、`src/char/Zani.py`）：按 `(screen_height / 2160)²` 缩放 `min_amp`、按 `max(16, round(64 * screen_height / 2160))` 缩放最小宽度，修复 `Changli`/`Lupa`/`Carlotta`/`Zhezhi`/`Phoebe`/`Ciaccona` 在 `2K`/`1080p`/`720p` 下回路判定不可达或被截断的问题（`6` 角色 × `4` 分辨率 × `2` 波形 = `48/48` 通过）；修正 `Phoebe.confession_ready` `hcenter=True`（兼容超宽屏）；`Zani.zani_blazes_color` 上限 `257 → 255` 防 NumPy 2.x 溢出。
+  - **修复 `2K` 图像处理、奇偶行模糊兜底与取整偏差**（`src/combat/CombatCheck.py`、`src/task/BaseCombatTask.py`、`src/task/BaseWWTask.py`、`src/task/FarmEchoTask.py`、`src/task/boss_picker.py`、`src/endgame/wastes_run.py`、`src/task/MatrixTask.py`、`ok/feature/FeatureSet.py`）：`CombatCheck.check_f_break` 补齐 `target_height=720` 失败后全分辨率兜底（防 `1440p` 细图标模糊）；按比例缩放 `boss_health_box`、传送点去重容差、`isolate_gua_strokes` 顶帽核（`2K` 下 `7×7`、`1080p` 下 `5×5`）、`FarmEchoTask.click_boss_octagon` 闭运算核与搜索偏移、以及 F2 列表稳定性容差；`FeatureSet.find_one_feature` 补齐缩放后尺寸边界保护；`wastes_run._region` 改用 `round()`、`MatrixTask.read_level` 复用 `fatigue_readers(k)[0]`。
+  - **多屏与自动无边框 `2K` 窗口调整优化**（`ok/util/{window,win32_window}.py`、`ok/device/capture_methods/hwnd_window.py`、`ok/core/start_controller.py`、`ok/device/DeviceManager.py`）：新增 `get_monitor_rect_for_hwnd()` 按游戏窗口所在显示器计算尺寸与居中位置；`Auto` 模式与 `DeviceManager` 显式调整默认允许无边框 `2560x1440`/`1920x1080`；窗口化调整后补齐 `client_width`/`client_height` 校验。
+
 ## 4.0.7-beta.1 (2026-12-31)
 - 修复云游戏窗口内「隐藏系统光标」被官方 `.custom-cursor * !important` 样式覆盖失效的问题（不构建发行包，请在启动器开启「检查测试版本」获取）：
   - **提升注入 CSS 权重至 `(1, 1, 0)`**（`src/cloud_input.py`）：`HIDE_CURSOR_JS`（`version: 2`）由 `* { cursor: none !important; }` 升级为 `:root:not(#__okww_no_cursor)` 并覆盖 `::before`/`::after`，彻底压过 `mc.kurogames.com/cloud/#/` 进入会话后挂载的 `.custom-cursor * { cursor: url(...), auto !important }`（`0, 1, 0`）；支持从旧版 `v1` 无缝升级，关闭 `设置 → 云游戏 → 隐藏系统光标` 或切换设备后即时恢复原光标。

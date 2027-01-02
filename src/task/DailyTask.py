@@ -278,7 +278,7 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             if self.in_realm():
                 self.log_info('Daily Task started inside a realm, leaving it first')
                 self.esc_world_confirm()
-            elif self.find_one([Labels.confirm_btn_hcenter_vcenter, Labels.confirm_btn_highlight_hcenter_vcenter]):
+            elif self._find_best_feature([Labels.confirm_btn_hcenter_vcenter, Labels.confirm_btn_highlight_hcenter_vcenter]):
                 self.log_info('a dialog covers the HUD after login, closing it')
                 self.back(after_sleep=2)
             return False

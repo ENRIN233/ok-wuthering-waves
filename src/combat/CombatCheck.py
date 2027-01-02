@@ -109,8 +109,10 @@ class CombatCheck(BaseWWTask):
             return True
         if not self.can_break and not self._in_liberation and time.time() - self.last_break_check_time > 1:
             self.last_break_check_time = time.time()
-            if self.find_one('f_break', box=self.box_of_screen(0.2, 0.2, 0.75,
-                                                               0.8, hcenter=True, vcenter=True), target_height=720):
+            f_break_box = self.box_of_screen(0.2, 0.2, 0.75, 0.8, hcenter=True, vcenter=True)
+            # Downscaling blurs thin icons on odd rows at 1440p; retry at full size before missing.
+            if (self.find_one('f_break', box=f_break_box, target_height=720)
+                    or self.find_one('f_break', box=f_break_box)):
                 if not self.is_pick_f():
                     self.can_break = True
                     return True
@@ -439,8 +441,8 @@ class CombatCheck(BaseWWTask):
                                           threshold=0.85 if self.is_browser() else 0.95)
             if len(boxes) == 1:
                 self.boss_health_box = boxes[0]
-                self.boss_health_box.width = 10
-                self.boss_health_box.x += 6
+                self.boss_health_box.width = max(1, round(10 * self.width / 3840))
+                self.boss_health_box.x += round(6 * self.width / 3840)
                 self.boss_health = self.boss_health_box.crop_frame(self.frame)
                 self.draw_boxes('boss_health', boxes, color='blue')
                 return True

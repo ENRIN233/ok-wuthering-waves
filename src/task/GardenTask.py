@@ -115,7 +115,7 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         self.click(0.927, 0.893, after_sleep=2)
 
     def is_weekly_garden_completed(self):
-        current = self.ocr(0.102, 0.793, 0.284, 0.956)
+        current = self.ocr(0.102, 0.793, 0.284, 0.925)
         self.log_info(self.tr('Garden current: {current}').format(current=current))
         return self.is_garden_done(current, guide=True)
 

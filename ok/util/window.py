@@ -125,6 +125,10 @@ class _NoNativeWindows:
         return 0, 0
 
     @staticmethod
+    def get_monitor_rect_for_hwnd(hwnd):
+        return 0, 0, 0, 0
+
+    @staticmethod
     def resize_window(hwnd, width, height):
         return False
 

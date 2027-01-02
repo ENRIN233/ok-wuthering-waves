@@ -353,6 +353,8 @@ class FeatureSet:
                         feature.template_cache[resize_key] = template, mask
                 else:
                     template, mask = cached
+            if template.shape[1] > search_area.shape[1] or template.shape[0] > search_area.shape[0]:
+                return []
 
         # Ensure type compatibility before matchTemplate
         if search_area.dtype != template.dtype or search_area.ndim != template.ndim:

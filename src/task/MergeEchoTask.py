@@ -69,7 +69,7 @@ class MergeEchoTask(BaseWWTask):
         self.merge_echoes()
 
     def has_discard_merge_dialog(self):
-        if not self.find_one([
+        if not self._find_best_feature([
             Labels.cancel_button_hcenter_vcenter,
             Labels.cancel_button_highlight_hcenter_vcenter,
         ]):

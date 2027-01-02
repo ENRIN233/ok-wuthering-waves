@@ -1129,7 +1129,7 @@ class BaseWWTask(BaseTask):
             self.next_frame()
             if not was_esc_menu and self._is_esc_menu_open():
                 # 刚才那一下 ESC 直接从大世界打开了终端菜单, 绕过云游戏退格刹车立即关回大世界
-                super(BaseWWTask, self).back(after_sleep=1.0, returning_to_main=True)
+                super(BaseWWTask, self).back(after_sleep=1.0)
                 self.next_frame()
                 if self.in_team_and_world():
                     self.logged_in = True
@@ -1716,7 +1716,7 @@ class BaseWWTask(BaseTask):
         if button is not None:
             fresh = self.next_frame()
             confirmed, _ = locate(fresh) or (None, None)
-            if confirmed is not None and frame.shape == fresh.shape and abs(button.y - confirmed.y) <= 3:
+            if confirmed is not None and frame.shape == fresh.shape and abs(button.y - confirmed.y) <= max(3, round(3 * frame.shape[0] / 1080)):
                 return confirmed
         raise Exception(self.tr("can't find boss_proceed after scroll"))
 
@@ -1921,7 +1921,8 @@ def isolate_gua_strokes(image):
         np.array: Single channel 8-bit stroke map.
     """
     gray = image.min(axis=2) if image.ndim == 3 else image
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    ksize = max(3, int(round(9 * gray.shape[0] / 68)) | 1)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (ksize, ksize))
     return cv2.morphologyEx(gray, cv2.MORPH_TOPHAT, kernel)
 
 

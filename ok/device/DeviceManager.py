@@ -1194,7 +1194,7 @@ class DeviceManager:
                         time.sleep(0.1)
                     if self.hwnd_window.hwnd:
                         logger.info(f'update_capture try_resize_to {resolution}')
-                        res = self.hwnd_window.try_resize_to([resolution])
+                        res = self.hwnd_window.try_resize_to([resolution], borderless_sizes=[resolution])
                         if not res:
                             raise Exception(f"Failed to resize window to {resolution}")
             if getattr(self, 'hwnd_window', None):
@@ -1315,7 +1315,7 @@ class DeviceManager:
                         time.sleep(0.1)
                     if self.hwnd_window.hwnd:
                         logger.info(f'ensure_capture try_resize_to {resolution}')
-                        res = self.hwnd_window.try_resize_to([resolution])
+                        res = self.hwnd_window.try_resize_to([resolution], borderless_sizes=[resolution])
                         if not res:
                             raise Exception(f"Failed to resize window to {resolution}")
             if getattr(self, 'hwnd_window', None):

@@ -405,9 +405,10 @@ class BaseCombatTask(CombatCheck):
         for scan in range(3):
             if scan:
                 self.sleep(1)
+            dedup_tol = max(10, round(30 * self.width / 1920))
             for name in ('map_way_point', 'map_way_point_big'):
                 for box in self.find_feature(name, box=area, threshold=0.6):
-                    if all(abs(box.x - other.x) > 30 or abs(box.y - other.y) > 30
+                    if all(abs(box.x - other.x) > dedup_tol or abs(box.y - other.y) > dedup_tol
                            for other in teleports):
                         teleports.append(box)
             if teleports:

@@ -4,6 +4,9 @@
 
 > v3.9.x는 이 프로젝트의 자체 버전 라인이며 업스트림 v3.8.21 이후를 이어갑니다.
 
+## 4.0.7-beta.2 (2027-01-02)
+- `2K`(`2560x1440`) 스케일링·인식 전수 점검 수정 및 최근 로그 버그 수정 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `GardenTask` OCR `to_y`를 `0.956→0.925`로 좁혀 하단 장식 문자 오인식을 해결(실제 스크린샷 3장 통과); `BaseWWTask.py:1132`의 잘못된 `returning_to_main=True` `TypeError` 수정 및 `guide_targets`/`NightmareNestTask`/`DailyTask`/`MergeEchoTask`의 `_find_best_feature` 전환으로 `too many 2` 경고 제거; `Changli`/`Lupa`/`Carlotta`/`Zhezhi`/`Phoebe`/`Ciaccona` FFT `min_amp` 및 최소 너비 해상도 스케일링(48/48 통과), `Phoebe.confession_ready` `hcenter=True`, `Zani` 상한 `257→255` 수정; `CombatCheck.check_f_break` 원본 해상도 폴백, `FeatureSet` 리사이즈 후 경계 보호, `isolate_gua_strokes`/`boss_health_box`/`click_boss_octagon`/F2 허용 오차 스케일링, `wastes_run._region` 반올림, `MatrixTask.read_level` 확대 재사용, `get_monitor_rect_for_hwnd()` 멀티 모니터 및 `Auto` 테두리 없는 `2K` 리사이즈·클라이언트 크기 검증 추가.
+
 ## 4.0.7-beta.1 (2026-12-31)
 - 클라우드 게임 창에서 '시스템 커서 숨기기'가 공식 `.custom-cursor * !important` 규칙에 덮여 무효화되던 문제를 수정한 베타(배포 패키지 미빌드, 런처 테스트 버전 확인 시 표시): `src/cloud_input.py`의 `HIDE_CURSOR_JS`(`version: 2`)를 `:root:not(#__okww_no_cursor)`(명시도 `1,1,0`, `::before`/`::after` 포함)로 상향해 구버전 자동 업그레이드와 해제 시 복원을 지원하고, `_evaluate()`가 `execution context`가 없는 iframe을 건너뛰며 `page.frames` 전체에 적용·복원하도록 개선했습니다.
 

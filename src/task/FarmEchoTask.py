@@ -857,17 +857,16 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         # === 2. 提取白色部分（白边）===
         lower_white, upper_white = color_range_to_bound(white_color)
         mask = cv2.inRange(img, lower_white, upper_white)
-        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+        h, w = self.frame.shape[:2]
+        scale_x = w / 2560
+        scale_y = h / 1440
+        ksize = max(3, int(round(3 * min(scale_x, scale_y))) | 1)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((ksize, ksize), np.uint8))
 
         # 2. 找轮廓
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
         # 3. 生成理想梯形轮廓（用于形状比对）
-        h, w = self.frame.shape[:2]
-
-        # 缩放比例
-        scale_x = w / 2560
-        scale_y = h / 1440
 
         # 原梯形轮廓
         trapezoid = np.array([
@@ -884,11 +883,15 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         best_match = None
         best_ratio = 0
 
+        dx_lim = max(4, round(10 * scale_x))
+        dy_lim = max(4, round(10 * scale_y))
+        dx_step = max(1, round(2 * scale_x))
+        dy_step = max(1, round(2 * scale_y))
         for cnt in contours:
             cnt = cv2.convexHull(cnt)
             x, y, _, _ = cv2.boundingRect(cnt)
-            for dx in range(-10, 11, 2):
-                for dy in range(-10, 11, 2):
+            for dx in range(-dx_lim, dx_lim + 1, dx_step):
+                for dy in range(-dy_lim, dy_lim + 1, dy_step):
                     shifted = trapezoid_scaled + [x + dx, y + dy]
                     area_i, mat_i = cv2.intersectConvexConvex(cnt.astype(np.float32), shifted.astype(np.float32))
                     ratio = area_i / cv2.contourArea(trapezoid_scaled)

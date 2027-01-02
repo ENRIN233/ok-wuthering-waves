@@ -4,6 +4,9 @@
 
 > v3.9.x 為本專案的獨立版本線，接在上游 v3.8.21 之後。
 
+## 4.0.7-beta.2 (2027-01-02)
+- 全倉 `2K`（`2560x1440`）縮放辨識深度排查修復與近期實機日誌缺陷修復（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：修復 `GardenTask` 每週樂園 OCR 框 `to_y`（`0.956→0.925`）避開裝飾亂碼（`2K`/`1080p` 3 張實機圖全過）；修復 `BaseWWTask.py:1132` 誤傳 `returning_to_main=True` 的 `TypeError`，並將 `guide_targets`/`NightmareNestTask`/`DailyTask`/`MergeEchoTask` 改用 `_find_best_feature` 消除 `too many 2` 刷屏；依解析度縮放 `Changli`/`Lupa`/`Carlotta`/`Zhezhi`/`Phoebe`/`Ciaccona` FFT `min_amp` 與 `min_width`（`48/48` 通過）、修正 `Phoebe.confession_ready` `hcenter=True` 與 `Zani` `257→255`；補齊 `CombatCheck.check_f_break` 全解析度後備、`FeatureSet` 縮放後尺寸邊界保護，縮放 `boss_health_box`/傳送點去重/`isolate_gua_strokes`/`click_boss_octagon`/F2 容差，`wastes_run._region` 改用 `round()`、`MatrixTask.read_level` 複用 `fatigue_readers(k)[0]`；新增 `get_monitor_rect_for_hwnd()` 支援多螢幕與 `Auto` 無邊框 `2K` 視窗調整並校驗客戶區尺寸。
+
 ## 4.0.7-beta.1 (2026-12-31)
 - 修復雲遊戲視窗內「隱藏系統游標」被官方 `.custom-cursor * !important` 樣式覆蓋失效的問題（不建置發行包，請在啟動器開啟「檢查測試版本」取得）：`src/cloud_input.py` 將 `HIDE_CURSOR_JS`（`version: 2`）升級為 `:root:not(#__okww_no_cursor)` 並覆蓋 `::before`/`::after`（權重 `(1,1,0)` 壓過 `.custom-cursor *` `(0,1,0)`），支援舊版無縫升級與即時恢復；`_evaluate()` 改為遍歷 `page.frames` 並跳過尚無 `execution context` 的子框架以避免 `30s` 等待。
 

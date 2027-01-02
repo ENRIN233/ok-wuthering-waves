@@ -152,9 +152,10 @@ class GuideRows:
                 if checked is not None and again.shape == frame.shape and abs(y-checked) <= 3:
                     task.log_info('无音区已核对名称和套装图标 ' + label(TACET, number))
                     task.click_relative(.94, checked / 1080, after_sleep=1)
-                    feature = task.wait_feature(['fast_travel_custom', 'gray_teleport', 'remove_custom',
-                                                 *TEAM_SCREEN_FEATURES], time_out=10, settle_time=.5,
-                                                raise_if_not_found=True)
+                    feature = task.wait_until(
+                        lambda: task._find_best_feature(['fast_travel_custom', 'gray_teleport', 'remove_custom',
+                                                           *TEAM_SCREEN_FEATURES]),
+                        time_out=10, settle_time=.5, raise_if_not_found=True)
                     return feature.name in TEAM_SCREEN_FEATURES
                 task.sleep(.35)
                 continue
@@ -264,7 +265,7 @@ def tacet_destination(task):
         return 'team'
     if locked(map_text(task)):
         return 'locked'
-    button = task.find_one(['fast_travel_custom', 'gray_teleport'], threshold=0.7)
+    button = task._find_best_feature(['fast_travel_custom', 'gray_teleport'], threshold=0.7)
     if not button:
         return 'unknown'
     task.click(button, after_sleep=1)

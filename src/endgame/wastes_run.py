@@ -525,7 +525,8 @@ def magnifier_point(info):
 def _region(frame, x1, y1, x2, y2):
     """2560 下的一块 -> 画面里那块(按画面宽度缩放)。"""
     k = frame.shape[1] / REF_WIDTH
-    return frame[max(0, int(y1 * k)):max(0, int(y2 * k)), max(0, int(x1 * k)):max(0, int(x2 * k))]
+    return frame[max(0, int(round(y1 * k))):max(0, int(round(y2 * k))),
+                 max(0, int(round(x1 * k))):max(0, int(round(x2 * k)))]
 
 
 def monster_tab(frame):
